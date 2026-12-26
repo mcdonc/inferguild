@@ -131,8 +131,8 @@ func joinMint(log *slog.Logger, base, code, display string) int {
 		"that is your member token, shown once — the hall cannot re-issue it. "+
 			"Store it now: a password manager, or the config's token at mode 600.")
 	fmt.Fprintf(os.Stdout, "next: `guild issue --label myapp` mints an app's "+
-		"API key — the member token rides the config or $GUILD_TOKEN "+
-		"(GUILD_HALL=%s).\n", base)
+		"API key — the member token rides the config or $GUILD_TOKEN; "+
+		"write hall: %s into the config too, or export GUILD_HALL.\n", base)
 	return 0
 }
 

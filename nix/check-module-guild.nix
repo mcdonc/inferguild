@@ -5,8 +5,8 @@
 # unit's hardening, the user it runs as (#248: the module creates
 # no account). One credential shape (#250): the identity is always
 # the state dir's node.json. The state dir is the daemon's whole
-# configuration (#252): the flag line is --hall and --state
-# only, and the activation script seeds the dir's engine.json and
+# configuration (#252): the flag line is --hall, --config, and
+# --state only, and the activation script seeds the dir's engine.json and
 # catalog.pub. A broken module fails the evaluation itself
 # (`nix flake check` never gets past eval); the runCommand is the
 # green stamp.
@@ -202,7 +202,8 @@ let
   firstArg = builtins.elemAt unitLines (execIdx + 1);
 in
 assert lib.hasInfix "/bin/guild" exec;
-assert lib.hasInfix " --hall wss://guild.example.com/node" exec;
+assert lib.hasInfix " --hall https://guild.example.com" exec;
+assert lib.hasInfix " --config /dev/null" exec;
 assert lib.hasInfix " --state /home/alice/.local/state/guild" exec;
 assert !lib.hasInfix " --node " exec;
 assert !lib.hasInfix " --tokens " exec;
@@ -245,13 +246,15 @@ assert cfg.systemd.services.guild.wantedBy == [ "multi-user.target" ];
 # and the module adds nothing beside it.
 assert !(cfg.users.users ? alice);
 
-# The minimal shape: ws (not wss) from an http base, the derived
-# /node suffix, no manual-mode flags, no --control, the default
+# The minimal shape: the http base itself on the flag line — the
+# daemon derives the ws scheme and the /node suffix — no manual-
+# mode flags, no --control, the default
 # identity and parallel, an empty model list — the fresh install's
 # shape. Its state dir sits outside /home, so ProtectHome stays on
 # while the writable hole still opens, and the group default is the
 # conventional human-accounts group.
-assert lib.hasInfix " --hall ws://hall.lan:8080/node" execMin;
+assert lib.hasInfix " --hall http://hall.lan:8080" execMin;
+assert lib.hasInfix " --config /dev/null" execMin;
 assert !lib.hasInfix " --node " execMin;
 assert !lib.hasInfix " --tokens " execMin;
 assert !lib.hasInfix " --control " execMin;
@@ -336,7 +339,7 @@ assert lib.hasInfix "User=alice" unitText;
 assert lib.hasInfix "Group=users" unitText;
 assert lib.length execLines == 1;
 assert lib.hasSuffix "/bin/guild serve \\" execLine;
-assert lib.hasInfix " --hall wss://guild.example.com/node \\" firstArg;
+assert lib.hasInfix " --hall https://guild.example.com \\" firstArg;
 
 runCommand "guild-module-eval"
 {

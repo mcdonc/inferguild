@@ -11,6 +11,7 @@ package halladdr
 import (
 	"net"
 	"strconv"
+	"strings"
 )
 
 // Port is the hall's default port.
@@ -33,4 +34,31 @@ func Base() string {
 // --hall flag names a guildhall.
 func Node() string {
 	return "ws://" + Listen() + "/node"
+}
+
+// NodeURL derives the /node dial URL from a hall's base URL. http
+// upgrades to ws and https to wss (only as the scheme, never
+// mid-string), a path prefix survives, and /node lands at the end
+// unless the URL already ends with it. An empty base is the dev
+// base, so NodeURL("") is Node(). A URL already in socket shape —
+// ws or wss ending in /node — passes through: the serve lines
+// printed before #395 carried that shape, and they keep working.
+// The cost is one ambiguous input: a base whose own path ends in
+// /node is read as already in socket shape, and its socket is the
+// base itself.
+func NodeURL(base string) string {
+	u := strings.TrimRight(base, "/")
+	if u == "" {
+		return Node()
+	}
+	switch {
+	case strings.HasPrefix(u, "http://"):
+		u = "ws://" + strings.TrimPrefix(u, "http://")
+	case strings.HasPrefix(u, "https://"):
+		u = "wss://" + strings.TrimPrefix(u, "https://")
+	}
+	if !strings.HasSuffix(u, "/node") {
+		u += "/node"
+	}
+	return u
 }

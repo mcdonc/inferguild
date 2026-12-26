@@ -101,12 +101,12 @@ cmp -s "$tmp/guild-state/catalog.pub" "$tmp/pub.pem" \
   || fail "attach overwrote the standing trust root"
 grep -q "keeps its catalog trust root" "$tmp/attach.log" \
   || fail "attach never named the standing pin: $(cat "$tmp/attach.log")"
-grep -q "guild serve --hall ws://$addr/node --state $tmp/guild-state" "$tmp/attach.log" \
+grep -q "guild serve --hall http://$addr --state $tmp/guild-state" "$tmp/attach.log" \
   || fail "the serve line lost its shape: $(cat "$tmp/attach.log")"
 
 # The daemon serves on its first hello — the identity attach minted,
 # the config and the trust root read from the state dir alone.
-"$tmp/guild" serve --hall "ws://$addr/node" \
+"$tmp/guild" serve --hall "http://$addr" \
   --state "$tmp/guild-state" &> "$tmp/guild.log" &
 bd=$!
 ok=""
@@ -124,7 +124,7 @@ echo "attach-lane: minted, connected, serving — the one-command journey works"
 "$tmp/guildhall" member disable demo --ledger "$tmp/ledger.db" \
   >/dev/null 2>&1 || true
 kill "$bd" 2>/dev/null || true
-"$tmp/guild" serve --hall "ws://$addr/node" \
+"$tmp/guild" serve --hall "http://$addr" \
   --state "$tmp/guild-state" &> "$tmp/guild2.log" &
 bd=$!
 gone=""

@@ -90,6 +90,7 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/mcdonc/inferguild/protocol"
 	"github.com/spf13/cobra"
 )
@@ -106,21 +107,39 @@ var version = "dev"
 
 // daemonOpts is `guild serve`'s parsed flag line.
 type daemonOpts struct {
-	guildhallURL   string
+	nodeURL        string
 	stateDir       string
 	enginePath     string
 	catalogKeyPath string
 	allowedHosts   string
 }
 
+func resolveServeOpts(
+	cmd *cobra.Command, log *slog.Logger,
+) (*daemonOpts, int) {
+	// The member config's hall fills --hall when the command line
+	// left it alone (#395) — the same rule every verb follows. The
+	// NixOS unit passes --hall explicitly with --config /dev/null,
+	// so no member file can fail its boot; a hand-run daemon reads
+	// the file like every verb.
+	if _, code := applyMemberConfig(log, cmd); code != 0 {
+		return nil, code
+	}
+	return resolveDaemonOpts(cmd), 0
+}
+
 func resolveDaemonOpts(cmd *cobra.Command) *daemonOpts {
-	guildhallURL, _ := cmd.Flags().GetString("hall")
+	// The dial URL resolves like every verb's hall (#395): the
+	// flag, the member config's hall, $GUILD_HALL, then the dev
+	// base. NodeURL derives the /node socket from whichever base
+	// won.
+	hall, _ := cmd.Flags().GetString("hall")
 	stateDir, _ := cmd.Flags().GetString("state")
 	enginePath, _ := cmd.Flags().GetString("engine")
 	catalogKeyPath, _ := cmd.Flags().GetString("catalog-key")
 	allowedHosts, _ := cmd.Flags().GetString("allowed-hosts")
 	opts := &daemonOpts{
-		guildhallURL:   guildhallURL,
+		nodeURL:        halladdr.NodeURL(hallOf(hall)),
 		stateDir:       stateDir,
 		enginePath:     enginePath,
 		catalogKeyPath: catalogKeyPath,
@@ -200,7 +219,10 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		fmt.Println("guild", version)
 		return 0
 	}
-	opts := resolveDaemonOpts(cmd)
+	opts, code := resolveServeOpts(cmd, log)
+	if code != 0 {
+		return code
+	}
 	boot := daemonBoot(log, opts)
 	if boot.code != 0 {
 		return boot.code
@@ -246,7 +268,7 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		Log: log,
 	})
 	cfg := dial.Config{
-		URL:         opts.guildhallURL,
+		URL:         opts.nodeURL,
 		Credentials: ident,
 		Daemon:      daemonReport(engCfg.Identity),
 		Capacity:    sup.Capacity,
@@ -325,7 +347,7 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		nodeLabel = id
 	}
 	log.Info("guild dialing the hall",
-		"version", version, "hall", opts.guildhallURL,
+		"version", version, "hall", opts.nodeURL,
 		"node", nodeLabel, "engine", engCfg.Identity)
 	if err := waitShutdown(sig, d, cancel, dialDone, engDone); err != nil {
 		log.Error("guild: the daemon stopped with an error", "err", err)
@@ -459,7 +481,7 @@ func runStatus(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	// left it alone (#226); the daemon-local flags stay per invocation.
 	// Read the flags after the overlay so the file's hall is the one
 	// that reaches the ledger half.
-	_, code := overlayMemberConfig(log, cmd, explicitFlags(cmd), "hall")
+	_, code := applyMemberConfig(log, cmd)
 	if code != 0 {
 		return code
 	}
@@ -474,7 +496,7 @@ func runStatus(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		printServing(resp)
 		servingOK = true
 	}
-	acct, err := statusLedger(hall, stateDir)
+	acct, err := statusLedger(hallOf(hall), stateDir)
 	var usage *usageError
 	switch {
 	case err == nil:
@@ -511,7 +533,7 @@ func statusServing(stateDir string) (ctl.Response, error) {
 }
 
 func statusLedger(
-	guildhall, stateDir string,
+	hall, stateDir string,
 ) (statusAccount, error) {
 	id, tok, ok, err := statusIdentity(stateDir)
 	if err != nil {
@@ -522,7 +544,7 @@ func statusLedger(
 	}
 	req, err := http.NewRequest(
 		http.MethodGet,
-		strings.TrimRight(guildhall, "/")+"/account/status",
+		strings.TrimRight(hall, "/")+"/account/status",
 		nil,
 	)
 	if err != nil {

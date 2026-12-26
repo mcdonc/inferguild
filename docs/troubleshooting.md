@@ -72,7 +72,7 @@ Put the hall's URL in your config file, under `hall`:
 hall: https://guildhall.example
 ```
 
-Every member verb reads it there. `--hall <url>` overrides the
+Every verb reads it there. `--hall <url>` overrides the
 file for one call. `$GUILD_HALL` fills in when the file has no
 `hall`.
 

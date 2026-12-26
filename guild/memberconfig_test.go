@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mcdonc/inferguild/guild/internal/creds"
+	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/spf13/cobra"
 )
 
@@ -245,6 +246,38 @@ func TestStatusConfigHall(t *testing.T) {
 		t.Fatalf("config hall = %q, want the file's", got)
 	}
 	got := statusHall("--config", path, "--hall", "https://explicit.example")
+	if got != "https://explicit.example" {
+		t.Fatalf("explicit hall = %q, want the flag's", got)
+	}
+}
+
+func TestServeConfigHall(t *testing.T) {
+	// The daemon reads the same file (#395): an explicit flag
+	// wins, the file fills --hall otherwise, and NodeURL derives
+	// the socket from whichever base won.
+	path := writeMemberConfig(t, "hall: https://hall.example\n")
+
+	serveHall := func(args ...string) string {
+		cmd := &cobra.Command{Use: "serve"}
+		cmd.Flags().String("hall", os.Getenv("GUILD_HALL"), "")
+		cmd.Flags().String("config", "", "")
+		if err := cmd.ParseFlags(args); err != nil {
+			t.Fatal(err)
+		}
+		_, code := overlayMemberConfig(discardLog(), cmd, explicitFlags(cmd),
+			"hall")
+		if code != 0 {
+			t.Fatalf("overlay exit %d", code)
+		}
+		hall, _ := cmd.Flags().GetString("hall")
+		return hall
+	}
+
+	got := halladdr.NodeURL(hallOf(serveHall("--config", path)))
+	if got != "wss://hall.example/node" {
+		t.Fatalf("serve hall = %q, want the file's hall derived to its socket", got)
+	}
+	got = serveHall("--config", path, "--hall", "https://explicit.example")
 	if got != "https://explicit.example" {
 		t.Fatalf("explicit hall = %q, want the flag's", got)
 	}

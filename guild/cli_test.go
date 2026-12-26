@@ -49,11 +49,32 @@ func execRoot(
 
 func serveOptsFrom(t *testing.T, args ...string) *daemonOpts {
 	t.Helper()
+	// The XDG default is an empty scratch dir, so the overlay reads
+	// no file unless the args name one.
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	cmd := newServeCmd()
 	if err := cmd.ParseFlags(args); err != nil {
 		t.Fatalf("serve ParseFlags(%q): %v", args, err)
 	}
-	return resolveDaemonOpts(cmd)
+	opts, code := resolveServeOpts(cmd, discardLog())
+	if code != 0 {
+		t.Fatalf("serve opts exit %d", code)
+	}
+	return opts
+}
+
+func TestServeRefusesMalformedConfig(t *testing.T) {
+	// The daemon follows the member verbs' rule (#395): a malformed
+	// config file is a usage error, not a silent boot without it.
+	path := writeMemberConfig(t, "bogus_key: 1\n")
+	cmd := newServeCmd()
+	if err := cmd.ParseFlags([]string{"--config", path}); err != nil {
+		t.Fatal(err)
+	}
+	_, code := resolveServeOpts(cmd, discardLog())
+	if code != 2 {
+		t.Fatalf("serve with a malformed config exits %d, want 2", code)
+	}
 }
 
 func TestRootVersion(t *testing.T) {
