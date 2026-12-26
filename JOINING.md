@@ -94,11 +94,10 @@ Using pi? Install the guild's provider extension from this repo
 hall's models to pi's model list
 automatically. Pi's footer hard-codes a `$` glyph and has no currency
 field, so the extension supplies no cost rate and shows no cost
-tab. The ledger's groats stay on the guild side. Point pi's
-`settings.json` at the guild (`hall`, per `pi/README.md`) and
-restart pi. Then run `/login inferguild` in pi and paste the key
-`guild issue` minted. Pi stores the key itself. No `models.json`
-editing, ever.
+tab. The ledger's groats stay on the guild side. Restart pi and
+run `/login inferguild`. It asks for your member token (and the
+hall's address, if pi does not have it), mints a key for pi, and
+stores the key itself. No `models.json` editing, ever.
 
 The token is the app's key, not yours. It can spend your tab, and
 that is all. It cannot sign in as you, approve a machine, change

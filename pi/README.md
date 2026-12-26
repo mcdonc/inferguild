@@ -27,8 +27,32 @@ Or install the whole package from a checkout, with an absolute path:
 pi install /path/to/inferguild/pi
 ```
 
-Then add an `inferguild` key to pi's global `settings.json`
-(`~/.pi/agent/settings.json`) and restart pi:
+Then restart pi and run `/login inferguild`.
+
+The login asks for this hall's address and your member token (the
+one signup showed you), then mints pi's own key at the hall — the
+same act `guild issue --label pi` performs — and stores it in pi's
+credential store (`~/.pi/agent/auth.json`). Pi writes the hall into
+pi's `settings.json`, so you log in once and never type it again.
+The member token is used once and never stored; pi holds the
+minted app key and nothing else. Pi's TUI does not mask login
+prompts: the token shows while you paste it. That is pi's behavior
+for every provider. The key is the app's, not the member's. It spends your tab and nothing
+else. The ledger row carries the label `pi`, and `guild revoke`
+still works: the stored key is an ordinary app key. After a
+revoke, chat fails with the hall's 401 until you `/login
+inferguild` again, which mints a fresh key.
+
+You never have to configure the hall by hand — `/login inferguild`
+asks for it and remembers it. You can also set it yourself in one
+of three places, in this order: the `inferguild` block in pi's
+global `settings.json` (`~/.pi/agent/settings.json`), the `hall`
+key in the guild config file (`~/.config/guild/config.yaml`,
+optional — the same file the guild CLI reads), and the `GUILD_HALL`
+variable. If the guild config carries a `token` (or `tokenfile`),
+the login reads the member token from it and asks for nothing at
+all. `/v1` is appended when it is absent. The settings block is
+configuration, not a secret: no key lives in it.
 
 ```json
 {
@@ -37,23 +61,6 @@ Then add an `inferguild` key to pi's global `settings.json`
   }
 }
 ```
-
-`hall` is the same value the guild CLI reads. `/v1` is appended
-when it is absent. The block is configuration, not a secret: no
-key lives in it.
-
-Then run `/login inferguild` in pi. Pi asks for an API key. Mint
-one first with `guild issue --label pi`, paste what the command
-printed, and pi checks the key against the hall and stores it in
-its own credential store (`~/.pi/agent/auth.json`). The key never
-touches `settings.json` or the process environment. Pi's TUI does
-not mask login prompts: the key shows while you paste it, and the
-dialog echoes it until the check finishes. That is pi's behavior
-for every provider. The key is the app's, not the member's. It spends your tab and nothing
-else. The ledger row carries the label `pi`, and `guild revoke`
-still works: the stored key is an ordinary app key. After a
-revoke, chat fails with the hall's 401 until you `/login
-inferguild` again.
 
 The older key forms still work, for setups that predate `/login`.
 `apiKeyFile` is the path to a file whose contents are an API key.
@@ -72,18 +79,21 @@ it; the visible signal is `/login`'s "not configured" entry.
 Run `/login inferguild`, or fix the file. A block that still carries the old `tokenFile` key is
 refused by name, not read.
 
-No `hall` anywhere? The extension stays silent and pi starts as
-if it were not installed. A `hall` with no key registers the
-provider anyway: `/login` lists it as not configured, and a
-first install shows no models. A restored snapshot still lists
-its models; picking one fails as not configured until a key
-arrives.
+No `hall` anywhere? The extension still registers: `/login`
+lists it as not configured, and a first install shows no models.
+`/login inferguild` is the door — it asks for the hall and the
+member token, mints the key, and remembers the hall. A restored
+snapshot still lists its models; picking one fails as not
+configured until a key arrives.
 
 ## How it works
 
 The extension registers the `inferguild` provider in code, with
-auth that `/login` can drive: the login prompt asks for the key,
-checks it against the hall, and hands it to pi's credential store.
+auth that `/login` can drive: the login asks for the hall when
+none is configured (and writes it back to pi's `settings.json`),
+reads the member token from the guild config or asks for it, mints
+the app key at the hall's `POST /tokens`, and hands the minted key
+to pi's credential store.
 The provider hangs a `refreshModels` hook on the catalog. Every
 time the model picker opens, pi re-reads `GET /v1/models` and
 republishes the catalog, with the same credential chat uses. Each

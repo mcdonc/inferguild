@@ -37,22 +37,12 @@ hall's models to pi's model list automatically. To set it up:</p>
 <ol>
 <li>Download <code>pi/extensions/inferguild.ts</code> from the
 guild's repo (<code>github.com/mcdonc/inferguild</code>) into
-<code>~/.pi/agent/extensions/</code>.</li>
-<li>Open <code>~/.pi/agent/settings.json</code> and add an
-<code>inferguild</code> block with this hall:
-<pre>{
-  "inferguild": {
-    "hall": "{{if .Origin}}{{.Origin}}{{else}}this page's address{{end}}"
-  }
-}</pre>
-Then restart pi.</li>
-<li>Mint a key for pi: run <code>guild issue --label pi</code>.
-It prints the key once.</li>
-<li>In pi, run <code>/login inferguild</code> and paste the key.
-Pi checks it against the hall and stores it in its own
-credential store. The key does not go in
-<code>settings.json</code>. The prompt shows the key as you
-paste it; pi does not mask login prompts.</li>
+<code>~/.pi/agent/extensions/</code>, and restart pi.</li>
+<li>In pi, run <code>/login inferguild</code>. Pi asks for this
+hall's address and your member token from above, mints a key for
+pi itself, and stores it in its own credential store. Pi remembers
+the address, so you log in once. The member token is never
+stored.</li>
 </ol>
 <h2>share a GPU (optional)</h2>
 <p>Have a machine with a graphics card? Share it, if you like.</p>
