@@ -82,9 +82,19 @@ func (l Limits) Validate() error {
 
 // never is the wait no tenure reaches: the answer a percentage
 // that qualifies nobody produces. The percentage leg at pct ≥ 100
-// has no solution, and a NaN or +Inf pct converts to the
+// has no solution, and a non-finite pct converts to the
 // indefinite integer — a number every comparison reads backwards.
 const never = time.Duration(1) << 62
+
+// nonFinite reports whether pct is a value no rule can read: NaN
+// passes no comparison, and both infinities convert to the
+// indefinite integer. Validate refuses all three at the flags;
+// the guards below hold the same line for a caller that skips the
+// gate, answering never — ahead of the cap, so Threshold and Wait
+// agree on nonsense.
+func nonFinite(pct float64) bool {
+	return math.IsNaN(pct) || math.IsInf(pct, 0)
+}
 
 // Threshold is the tenure requirement at one instant: the
 // friendlier of the percentage of guild lifetime and the absolute
@@ -93,12 +103,10 @@ const never = time.Duration(1) << 62
 // passes this number, and because the number only ever grows (the
 // percentage leg grows with the guild, the cap never moves), a
 // member who qualifies never un-qualifies. A NaN or infinite pct
-// answers never: NaN passes no comparison and both convert to the
-// indefinite integer, which every tenure clears. Validate refuses
-// them at the flags; this guard holds for a caller that skips the
-// gate.
+// answers never, cap or no cap: the values convert to the
+// indefinite integer, which every tenure clears.
 func Threshold(pct float64, lifetime, maxWait time.Duration) time.Duration {
-	if math.IsNaN(pct) || math.IsInf(pct, 1) {
+	if nonFinite(pct) {
 		return never
 	}
 	if pct <= 0 {
@@ -115,7 +123,8 @@ func Threshold(pct float64, lifetime, maxWait time.Duration) time.Duration {
 // clears Threshold, given the guild's lifetime has grown to
 // join − genesis by the day they join. The percentage leg solves
 // w = pct·(join − genesis)/(100 − pct); the cap bounds the answer.
-// A NaN pct answers never, for the reason Threshold's guard gives.
+// A NaN or infinite pct answers never, cap or no cap — the guard
+// sits ahead of the cap so the answer agrees with Threshold's.
 // This function is the property tests' instrument — the surfaces
 // decide from Threshold alone.
 func Wait(
@@ -123,6 +132,9 @@ func Wait(
 	pct float64,
 	maxWait time.Duration,
 ) time.Duration {
+	if nonFinite(pct) {
+		return never
+	}
 	if pct <= 0 {
 		return 0
 	}
@@ -131,12 +143,10 @@ func Wait(
 		lag = 0
 	}
 	var w time.Duration
-	if pct >= 100 || math.IsNaN(pct) {
+	if pct >= 100 {
 		// The percentage leg never clears: lifetime ≥ tenure, so
 		// pct·lifetime ≥ tenure for every member but the one whose
 		// join is genesis itself. The cap is the only way through.
-		// NaN joins it: it solves no equation and converts to the
-		// indefinite integer, a wait every member already has.
 		w = never
 	} else {
 		w = time.Duration(float64(lag) * pct / (100 - pct))

@@ -308,29 +308,41 @@ func TestCodes(t *testing.T) {
 // TestNonFinitePercentagesFailClosed pins the local guards: the
 // Validate gate refuses NaN and the infinities at the flags, and
 // the pure functions hold the same line for a caller that skips
-// the gate. A NaN or +Inf percentage converts to the indefinite
+// the gate. A non-finite percentage converts to the indefinite
 // integer, the threshold every tenure clears — the guards answer
-// the never no tenure reaches instead.
+// the never no tenure reaches instead, cap or no cap, and the two
+// functions agree on it.
 func TestNonFinitePercentagesFailClosed(t *testing.T) {
 	year := 365 * 24 * time.Hour
-	if th := Threshold(math.NaN(), year, 0); th != never {
-		t.Fatalf("Threshold(NaN) = %s; want the never answer", th)
+	maxWait := 90 * 24 * time.Hour
+	nonFinite := []float64{
+		math.NaN(), math.Inf(1), math.Inf(-1),
 	}
-	if th := Threshold(math.Inf(1), year, 0); th != never {
-		t.Fatalf("Threshold(+Inf) = %s; want the never answer", th)
-	}
-	g := Guild{
-		Genesis: time.Now().Add(-year), Now: time.Now(),
-		Limits: Limits{SponsorPct: math.NaN()},
-	}
-	genesis := Member{
-		Name: "first", Joined: g.Genesis, GoodStanding: true,
-	}
-	if err := MayDraft(g, genesis); err == nil {
-		t.Fatal("a NaN percentage admitted the guild's first member")
-	}
-	if w := Wait(g.Now, g.Genesis, math.NaN(), 0); w != never {
-		t.Fatalf("Wait(NaN) = %s; want the never answer", w)
+	for _, pct := range nonFinite {
+		if th := Threshold(pct, year, 0); th != never {
+			t.Fatalf("Threshold(%g) = %s; want the never answer", pct, th)
+		}
+		// The guard sits ahead of the cap: the never answer is not
+		// clamped into a wait a member can sit out.
+		if th := Threshold(pct, year, maxWait); th != never {
+			t.Fatalf("Threshold(%g, capped) = %s; want never", pct, th)
+		}
+		g := Guild{
+			Genesis: time.Now().Add(-year), Now: time.Now(),
+			Limits: Limits{SponsorPct: pct},
+		}
+		first := Member{
+			Name: "first", Joined: g.Genesis, GoodStanding: true,
+		}
+		if err := MayDraft(g, first); err == nil {
+			t.Fatalf("a %g percentage admitted the guild's first member", pct)
+		}
+		if w := Wait(g.Now, g.Genesis, pct, 0); w != never {
+			t.Fatalf("Wait(%g) = %s; want the never answer", pct, w)
+		}
+		if w := Wait(g.Now, g.Genesis, pct, maxWait); w != never {
+			t.Fatalf("Wait(%g, capped) = %s; want never, not the cap", pct, w)
+		}
 	}
 }
 
