@@ -227,7 +227,7 @@ func seedDrillData(t *testing.T, db *sql.DB, v int) {
 
 	// The invitation: a minted, granted-shaped row. The fingerprint
 	// column arrives as key_hash at v7 and is renamed token_hash at
-	// v9 — the value rides the rename untouched, and the drill checks
+	// v9 — the value survives the rename untouched, and the drill checks
 	// it does after the upgrade.
 	if v >= 4 {
 		switch {
@@ -313,7 +313,6 @@ func seedDrillData(t *testing.T, db *sql.DB, v int) {
 // store's own surfaces.
 func TestMigrationDrill(t *testing.T) {
 	for v := 1; v <= len(migrations); v++ {
-		v := v
 		t.Run(fmt.Sprintf("v%d", v), func(t *testing.T) {
 			snap := seedVersionedStore(t, v)
 			dest := filepath.Join(t.TempDir(), "restored.db")
@@ -485,6 +484,10 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 			t.Fatalf("AdmitGrowth(alice) = %v, %v; want false — she counts",
 				grows, err)
 		}
+		if bal, err := s.Balance("zed"); err != nil || bal != 0 {
+			t.Fatalf("Balance(zed) = %d, %v; want 0 — no journal entry names zed",
+				bal, err)
+		}
 		r, err := s.q.GetMember(context.Background(), "zed")
 		if err != nil || r.Disabled != drillT1 {
 			t.Fatalf("zed disabled = %q, %v; want the mark standing",
@@ -617,6 +620,32 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 		Job: "drill-j1",
 	}); err == nil || !isUniqueJobViolation(err) {
 		t.Fatalf("duplicate-job append = %v; want the index's refusal", err)
+	}
+	// The partial unique indexes survive too: a second live code is
+	// refused by v4's invitations_code, and a second open draft by
+	// v5's model_proposals_open.
+	if v >= 4 {
+		_, err := s.db.Exec(`INSERT INTO invitations
+			(invitee, email, reason, sponsor, drafted_at, code)
+			VALUES ('zed', 'zed@example.com', 'the drill', 'alice', ?,
+			'DRILL-CODE')`, drillT0)
+		if err == nil ||
+			!strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			t.Fatalf("second DRILL-CODE invitation = %v; want the code "+
+				"index's refusal", err)
+		}
+	}
+	if v >= 5 {
+		_, err := s.db.Exec(`INSERT INTO model_proposals
+			(member, node, model, container, quant, context, engine, files,
+			 proposed_at)
+			VALUES ('alice', 'n_1', 'drill-model', 'drill-container', 'q4',
+			 4096, 'drill-engine', '[]', ?)`, drillT0)
+		if err == nil ||
+			!strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			t.Fatalf("second open proposal = %v; want the open-draft "+
+				"index's refusal", err)
+		}
 	}
 }
 

@@ -152,6 +152,13 @@ func TestExclusiveSurvivesCrashedWriter(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
+	// The child must not outlive the test on any path: if a check
+	// below fails before the explicit kill, the deferred kill+wait
+	// reaps it. On the success path both are no-ops on a dead child.
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
 	marker := bufio.NewScanner(stdout)
 	marker.Scan()
 	if marker.Text() != "locked" {
