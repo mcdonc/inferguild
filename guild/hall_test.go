@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -89,4 +90,89 @@ func captureVerbErr(t *testing.T, fn func() int) (got struct {
 	_ = r.Close()
 	got.err, got.code = buf.String(), code
 	return got
+}
+
+// TestPlainStderrWrap pins the emitter's contract (#356): the
+// "guild: " prefix on the first line of every note, the two-space
+// hanging indent on continuations, the 80-column bound, words kept
+// whole and in order, and empty input lines dropped. The short case
+// is a golden; the wrapping cases are properties, so the exact wrap
+// point can shift without breaking the contract they pin.
+func TestPlainStderrWrap(t *testing.T) {
+	// A short line passes through with the prefix and nothing else.
+	got := captureVerbErr(t, func() int {
+		plainStderr("if it leaks: guild revoke")
+		return 0
+	}).err
+	if want := "guild: if it leaks: guild revoke\n"; got != want {
+		t.Errorf("short line = %q, want %q", got, want)
+	}
+
+	// Empty and whitespace-only input lines produce no output.
+	got = captureVerbErr(t, func() int {
+		plainStderr("", "   ", "\t")
+		return 0
+	}).err
+	if got != "" {
+		t.Errorf("empty lines produced %q, want nothing", got)
+	}
+
+	// A long note wraps: the bound holds, the prefix and indent
+	// shape holds, and the words survive whole and in order.
+	long := "warning: /home/member/.config/guild/config.yaml carries " +
+		"the member token but is not owner-only (mode 0644). " +
+		strings.Repeat("tail ", 20)
+	got = captureVerbErr(t, func() int {
+		plainStderr(long)
+		return 0
+	}).err
+	lines := strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+	if len(lines) < 2 {
+		t.Fatalf("the long note did not wrap: %q", got)
+	}
+	if !strings.HasPrefix(lines[0], "guild: ") {
+		t.Errorf("the first line lacks the prefix: %q", lines[0])
+	}
+	for _, l := range lines {
+		if len(l) > 80 {
+			t.Errorf("a wrapped line exceeds 80 columns: %q", l)
+		}
+	}
+	for _, l := range lines[1:] {
+		if !strings.HasPrefix(l, "  ") {
+			t.Errorf("a continuation line lacks the indent: %q", l)
+		}
+	}
+	var outWords []string
+	for _, l := range lines {
+		body := strings.TrimPrefix(strings.TrimPrefix(l, "guild: "), "  ")
+		outWords = append(outWords, strings.Fields(body)...)
+	}
+	wantWords := strings.Fields(long)
+	if strings.Join(outWords, " ") != strings.Join(wantWords, " ") {
+		t.Errorf("words changed:\n got %q\nwant %q", outWords, wantWords)
+	}
+
+	// A single word wider than the width stands whole on its own
+	// line rather than splitting: the short lead stays on the first
+	// line, the wide word takes the continuation alone.
+	wide := strings.Repeat("x", 90)
+	got = captureVerbErr(t, func() int {
+		plainStderr("fix: " + wide)
+		return 0
+	}).err
+	lines = strings.Split(strings.TrimSuffix(got, "\n"), "\n")
+	if len(lines) != 2 || lines[0] != "guild: fix:" ||
+		lines[1] != "  "+wide {
+		t.Errorf("the wide word did not stand on its own line: %q", got)
+	}
+
+	// Every input line gets its own prefix and wrap.
+	got = captureVerbErr(t, func() int {
+		plainStderr("first note here", "second note here")
+		return 0
+	}).err
+	if want := "guild: first note here\nguild: second note here\n"; got != want {
+		t.Errorf("two lines = %q, want %q", got, want)
+	}
 }

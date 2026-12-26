@@ -48,17 +48,27 @@ func newTokenStub(t *testing.T, reply string, status int) *tokenStub {
 
 // TestIssueForMember pins the founder's mint: the label and
 // the path name the target, the founder key rides the header, and
-// the token prints once.
+// the token prints once. The notice rides stderr as plain lines
+// (#356): the shown-once fact and the founder's revoke command, and
+// no log record.
 func TestIssueForMember(t *testing.T) {
 	st := newTokenStub(t,
 		`{"member":"ada","label":"laptop-openai","token":"sk_test"}`,
 		http.StatusCreated)
 	t.Setenv("GUILD_TOKEN", "mt_founder_test")
 
-	code, out, _ := execGuild(t, "issue", "--member", "ada",
+	code, out, errOut := execGuild(t, "issue", "--member", "ada",
 		"--label", "laptop-openai", "--hall", st.srv.URL)
 	if code != 0 || !strings.Contains(out, "sk_test") {
 		t.Fatalf("founder mint: exit %d, output %s", code, out)
+	}
+	if !strings.Contains(errOut, "shown once") ||
+		!strings.Contains(errOut, "store it now") ||
+		!strings.Contains(errOut, "guild revoke ada laptop-openai") {
+		t.Errorf("founder mint lost the notice:\n%s", errOut)
+	}
+	if strings.Contains(errOut, "level=") {
+		t.Errorf("the notice is still a log record:\n%s", errOut)
 	}
 	if st.path != "/members/ada/tokens" {
 		t.Fatalf("founder mint hit %s", st.path)
@@ -68,6 +78,57 @@ func TestIssueForMember(t *testing.T) {
 	}
 	if !strings.Contains(st.body, "laptop-openai") {
 		t.Fatalf("founder mint body lost the label: %s", st.body)
+	}
+}
+
+// TestIssueOwnMember pins the member's own mint (#356's notice):
+// the token is the only thing on stdout, and the notice carries the
+// member's-own revoke hint — the generic `guild revoke`, never the
+// founder's pair — and no log record.
+func TestIssueOwnMember(t *testing.T) {
+	st := newTokenStub(t,
+		`{"member":"ada","label":"laptop-openai","token":"sk_test"}`,
+		http.StatusCreated)
+	t.Setenv("GUILD_TOKEN", "mt_member_test")
+
+	code, out, errOut := execGuild(t, "issue",
+		"--label", "laptop-openai", "--hall", st.srv.URL)
+	if code != 0 {
+		t.Fatalf("own mint: exit %d, stderr %s", code, errOut)
+	}
+	if out != "sk_test\n" {
+		t.Errorf("stdout = %q; the key is the only thing on it", out)
+	}
+	if !strings.Contains(errOut, "shown once") ||
+		!strings.Contains(errOut, "store it now") ||
+		!strings.Contains(errOut, "if it leaks: guild revoke\n") {
+		t.Errorf("own mint lost the generic revoke hint:\n%s", errOut)
+	}
+	if strings.Contains(errOut, "revoke ada") {
+		t.Errorf("own mint points at the founder's revoke:\n%s", errOut)
+	}
+	if strings.Contains(errOut, "level=") {
+		t.Errorf("the notice is still a log record:\n%s", errOut)
+	}
+}
+
+// TestIssueForMemberOmittingMember pins the hint's source: the
+// founder's revoke hint comes from the flags, not the reply, so a
+// hall answer that omits the member still names the founder's act
+// rather than degrading to the member's-own revoke.
+func TestIssueForMemberOmittingMember(t *testing.T) {
+	st := newTokenStub(t,
+		`{"label":"laptop-openai","token":"sk_test"}`,
+		http.StatusCreated)
+	t.Setenv("GUILD_TOKEN", "mt_founder_test")
+
+	code, out, errOut := execGuild(t, "issue", "--member", "ada",
+		"--label", "laptop-openai", "--hall", st.srv.URL)
+	if code != 0 || !strings.Contains(out, "sk_test") {
+		t.Fatalf("founder mint: exit %d, output %s", code, out)
+	}
+	if !strings.Contains(errOut, "guild revoke ada laptop-openai") {
+		t.Errorf("the hint lost the flag's member:\n%s", errOut)
 	}
 }
 

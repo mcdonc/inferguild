@@ -121,15 +121,22 @@ func runIssue(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		return 1
 	}
 	fmt.Printf("%s\n", reply.Token)
-	if member != "" {
-		log.Info("guild: the API key is shown once and stored only where "+
-			"the app reads it; revoke it with `guild revoke <member> <label>` "+
-			"when it leaks", "member", reply.Member, "label", reply.Label)
-	} else {
-		log.Info("guild: the API key is shown once and stored only where "+
-			"the app reads it; revoke it with `guild revoke` when it leaks",
-			"label", reply.Label)
+	// The notice rides stderr as plain lines (#356): the key above
+	// is the only thing on stdout, and the guidance stays short —
+	// what the hall keeps, the store-it-now nudge, and the one
+	// command that undoes the key. The founder's hint names the
+	// member and label flags: the member flag is what named the URL
+	// path the hall just minted for, so the hint never degrades to
+	// the member's-own revoke even if the reply omits the member.
+	notice := []string{
+		"the API key is shown once; the hall keeps only its hash.",
+		"store it now: it cannot be shown again.",
+		"if it leaks: guild revoke",
 	}
+	if member != "" {
+		notice[2] = "if it leaks: guild revoke " + member + " " + label
+	}
+	plainStderr(notice...)
 	return 0
 }
 
