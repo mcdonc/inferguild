@@ -58,7 +58,9 @@ Run `guild attach` once per model. A re-run keeps the models
 already in the config. Each model keeps the URL its run named. A
 run whose `--engine-url` differs from the config's shared URL
 writes that model's own URL. One machine can serve models from
-several engines this way.
+several engine processes this way. The node carries one engine
+label in its advertisement, so the processes should run the same
+engine software.
 
 ### Which container is mine
 
@@ -168,7 +170,8 @@ model at the new engine.
 
 To move the config's shared URL instead, run `guild attach` with
 the new `--engine-url` and no `--model`. The models that URL
-served leave the config. A model with its own URL keeps it. The
+served leave the config. A model with its own URL keeps it. A
+model whose URL is the old shared one leaves with it. The
 run refuses when it would drop every model, and says what to do
 instead.
 

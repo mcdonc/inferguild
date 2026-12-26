@@ -725,3 +725,29 @@ func TestRepointRefusesWhenItWouldDropEverything(t *testing.T) {
 		t.Fatalf("the refusal rewrote the config:\n%s", b)
 	}
 }
+
+// TestRepointWithNothingOnTheSharedLaneNotesNoDrop pins the empty
+// case: a config whose every model has its own URL drops nothing,
+// and the note must not claim models left when none did.
+func TestRepointWithNothingOnTheSharedLaneNotesNoDrop(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "engine.json")
+	os.WriteFile(cfgPath, []byte(`{
+  "identity": "eng",
+  "url": "http://old:8000",
+  "models": [
+    {"id": "m1", "url": "http://127.0.0.1:8501",
+     "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
+  ]
+}`), 0o644)
+	note, err := repointEngineURL(cfgPath, "http://new:9000")
+	if err != nil {
+		t.Fatalf("repoint: %v", err)
+	}
+	if strings.Contains(note, "left the offer") {
+		t.Fatalf("the note claims a drop that did not happen: %q", note)
+	}
+	if !strings.Contains(note, "engine url changed") {
+		t.Fatalf("the note lost the change: %q", note)
+	}
+}

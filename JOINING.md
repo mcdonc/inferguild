@@ -266,12 +266,13 @@ builds.)
   each followed by its `--container`, `--path`, `--quant`, and
   `--context` (#147): the club routes on proven bytes and on the
   serving facts you claim, so a model with no container is a config
-  the daemon refuses, at install and at boot. All of the models sit
-  behind the one `--engine-url`. A server that keeps
+  the daemon refuses, at install and at boot. The models sit
+  behind the `--engine-url` their run named. A server that keeps
   a separate process per model (vLLM) needs its own port per model:
-  a later hand edit gives each model its own `url` in the config.
-  Radiance keeps a fleet of models behind one port: one URL, several
-  `--model` flags. A model the fleet has not loaded yet can still be
+  give each model's run that port, and the run writes the model's
+  own `url` in the config. Radiance keeps a fleet of models behind
+  one port: one URL, several `--model` flags. A model the fleet has
+  not loaded yet can still be
   offered. The daemon's own speed test is what loads it first, and
   the load never falls on a guild job.
 - Label the engine so the club knows what it is talking to:
@@ -392,7 +393,9 @@ the state dir, and nothing needs sudo.
    the engine that serves that model. A URL that differs from the
    config's shared URL becomes the model's own. The other models
    keep the URLs they have. One machine can serve models from
-   several engines this way. A model the catalog does not
+   several engine processes this way. The node carries one engine
+   label in its advertisement, so the processes should run the same
+   engine software. A model the catalog does not
    carry yet is drafted and sent to the founder automatically —
    quant and context are what the draft carries, so name both.
 
@@ -408,7 +411,7 @@ Changed engines later? Point each model at the new one: run
 model. Each run points its model at the new engine. A run with no
 `--model` moves the config's shared URL instead, and the old URL's
 models leave the offer. That run refuses when it would drop every
-model; it says so and names the fix.
+model. It says so and names the fix.
 
 ## 5. Then… nothing
 

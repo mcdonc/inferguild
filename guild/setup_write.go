@@ -200,9 +200,11 @@ func repointEngineURL(enginePath, url string) (string, error) {
 					"the new --engine-url",
 				old, url, strings.Join(dropped, ", "))
 		}
-		res.Warnings = append(res.Warnings,
-			"the old url's models left the offer: "+
-				strings.Join(dropped, ", "))
+		if len(dropped) > 0 {
+			res.Warnings = append(res.Warnings,
+				"the old url's models left the offer: "+
+					strings.Join(dropped, ", "))
+		}
 	}
 	applyURL(cfg, url, res)
 	note := strings.Join(res.Warnings, "; ")
@@ -264,8 +266,17 @@ func applyModelURL(
 	case cfg.URL == url:
 		// the shared URL already covers this model; the own-url
 		// lane stays empty so the map reads clean
+		if spec.URL != "" {
+			res.Warnings = append(res.Warnings,
+				"model url cleared: "+spec.URL+
+					" (the shared url covers it)")
+		}
 		spec.URL = ""
 	case cfg.URL == "":
+		if spec.URL != "" && spec.URL != url {
+			res.Warnings = append(res.Warnings,
+				"model url changed: "+spec.URL+" -> "+url)
+		}
 		cfg.URL = url
 		spec.URL = ""
 	default:
