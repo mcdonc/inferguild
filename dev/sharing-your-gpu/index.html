@@ -1191,7 +1191,12 @@ work and honors <code>guild pause</code>.</p>
 config. It pins the club's catalog key. Nothing here needs root.
 The daemon runs as you.</p>
 <p>Run <code>guild attach</code> once per model. A re-run keeps the models
-already in the config.</p>
+already in the config. Each model keeps the URL its run named. A
+run whose <code>--engine-url</code> differs from the config's shared URL
+writes that model's own URL. One machine can serve models from
+several engine processes this way. The node carries one engine
+label in its advertisement, so the processes should run the same
+engine software.</p>
 <h3 id="which-container-is-mine">Which container is mine<a class="headerlink" href="#which-container-is-mine" title="Permanent link">&para;</a></h3>
 <p>Declare what your engine loads.</p>
 <table>
@@ -1286,9 +1291,15 @@ identity. All earn into the one tab. Pause each one on its own.</p>
 <p><code>guild nodes</code> lists your machines. <code>guild nodes revoke &lt;id&gt;</code> kills
 one.</p>
 <h2 id="change-engines">Change engines<a class="headerlink" href="#change-engines" title="Permanent link">&para;</a></h2>
-<p>Point the daemon at the new one. Run <code>guild attach</code> with the new
-<code>--engine-url</code>. The models already in the config stay, and now
-answer from the new engine.</p>
+<p>Point each model at the new one. Run <code>guild attach</code> with the new
+<code>--engine-url</code> and the model, once per model. Each run points its
+model at the new engine.</p>
+<p>To move the config's shared URL instead, run <code>guild attach</code> with
+the new <code>--engine-url</code> and no <code>--model</code>. The models that URL
+served leave the config. A model with its own URL keeps it. A
+model whose URL is the old shared one leaves with it. The
+run refuses when it would drop every model, and says what to do
+instead.</p>
 <h2 id="next">Next<a class="headerlink" href="#next" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../challenges/">Challenges</a></li>
