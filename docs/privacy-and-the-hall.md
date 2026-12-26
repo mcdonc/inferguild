@@ -25,10 +25,12 @@ only is a later phase.
 ## The daemon does not log
 
 The daemon has no code path that writes prompt content anywhere.
-This is tested, not promised. A test runs a full job with unique
-markers in the prompt and the completion. The markers must reach
-the client. They must appear in no log line, on no stderr, and in
-no file under the daemon's state directory.
+A test runs a full job with unique markers in the prompt and the
+completion. The markers must reach the client. They must appear in
+no log line, on no stderr, and in no file under the daemon's state
+directory. A file created and deleted between the test's two
+snapshots escapes it. The no-log claim is a claim the code backs,
+not a proof.
 
 The daemon refuses core dumps for itself.
 
@@ -48,8 +50,8 @@ node. If the marker ever surfaces, the leak is found.
 
 ## You see who served you
 
-Nodes see your prompts. You always see who served you. The
-receipts log holds it.
+Nodes see your prompts. You always see who served you. `guild tab`
+shows the node on each entry.
 
 ## The house rule
 

@@ -54,7 +54,10 @@ guild join <your-invite-code>
 ```
 
 It prints the invite, asks for your name, and prints your token
-once. Both doors make the same kind of member.
+once. It writes no config file. Save the token in your config file
+as above.
+
+Both doors make the same kind of member.
 
 ## Your member token and your API keys
 

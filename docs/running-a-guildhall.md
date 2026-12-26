@@ -12,12 +12,16 @@ hall. A small VPS is enough.
 
 ## First boot
 
-1. Mint the catalog key. Keep it at mode 600:
+1. Mint the catalog key. The private key goes to the file. The
+   public half prints to stdout:
 
    ```bash
-   guildhall catalog keygen > /var/lib/guildhall/catalog.pem
+   guildhall catalog keygen --output /var/lib/guildhall/catalog.pem
    chmod 600 /var/lib/guildhall/catalog.pem
    ```
+
+   Keep the private key in the state directory. Give the public half
+   to the members who set up a machine by hand.
 
 2. Mint your own member token. It makes you the first member:
 
@@ -44,8 +48,8 @@ Everything the hall owns lives under one directory. Keep it on the
 server's own disk.
 
 - `ledger.db` is the ledger. It is the club's memory.
-- `catalog.pem` is the signing key. Whoever holds it can sign the
-  catalog.
+- `catalog.pem` is the private signing key. Whoever holds it can sign
+  the catalog.
 - The backups, if you set `--backup-dir`.
 
 Back this directory up. The ledger cannot be rebuilt.
@@ -99,7 +103,8 @@ while you hold `--founder`.
 3. The invitee joins at the front page or with `guild join`.
 
 Every member after the first needs two signatures. A member must
-have been in for a share of the guild's lifetime to sign.
+have been in for a share of the guild's lifetime to sign. The
+`--invite-since` and `--cosign-since` flags set the shares.
 
 ## Upgrades
 
@@ -124,10 +129,16 @@ The catalog starts empty. It fills through the proposal loop:
 members attach models, the daemon drafts the entries, and you
 approve them.
 
-`guild catalog approve <id>` blesses one. `guild catalog deny <id>`
-refuses it with a reason.
+`guild catalog proposals` shows the queue. Each draft is a member
+and a model:
 
-Keep the catalog key private. It is the club's trust root.
+```bash
+guild catalog approve <member> <model>
+guild catalog deny <member> <model> --reason "<why>"
+```
+
+The reason goes to the member. Keep the catalog key private. It is
+the club's trust root.
 
 ## Next
 

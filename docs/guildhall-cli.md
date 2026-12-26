@@ -35,9 +35,10 @@ them, put a reverse proxy in front.
 | `--floor`              | -100    | the floor, in groats, for members with no row |
 | `--rate`               | 1       | groats per thousand tokens                   |
 | `--sweep-interval`     | 24h     | how often the common box is fed              |
-| `--sweep-slice-bp`     | 100     | the share of each surplus that is swept      |
+| `--sweep-slice-bp`     | 100     | the share of each surplus that is swept, in basis points (100 is 1%) |
 | `--sweep-keepback`     | 0       | groats kept exempt from the sweep            |
 | `--draw-cap-default`   | 0       | the draw cap, in groats, per sweep interval  |
+| `--max-tokens`         | 2048    | the worst case a request with no `max_tokens` is priced at |
 
 The assembly sets these numbers. The hall executes.
 
@@ -49,6 +50,10 @@ The assembly sets these numbers. The hall executes.
 | `--founder`    | none          | the member who acts as founder          |
 | `--max-members`| 0             | the most enabled members. 0 is no cap.  |
 | `--auth`       | true          | Bearer API keys on the OpenAI surface   |
+| `--invite-since`    | 10    | the share of guild lifetime a member needs to draft an invite, percent |
+| `--invite-max-wait` | 2160h | the most a member ever waits to draft                  |
+| `--cosign-since`    | 50    | the share of guild lifetime a member needs to sign     |
+| `--cosign-max-wait` | 4320h | the most a member ever waits to sign                   |
 
 ### Mail
 
@@ -104,10 +109,10 @@ Each reads the ledger directly. `--ledger <path>` is required.
 | `token issue`              | mint the first member token, or repair one       |
 | `member list`              | one line per member                              |
 | `member disable <name>`    | sweep a member out of the credential stores      |
-| `member elevate <name>`    | record a late founding-cohort elevation          |
-| `member opt-out <name>`    | exempt a member from the sweep                   |
-| `member opt-in <name>`     | end the exemption                                |
-| `member draw-cap <name>`   | set the per-cycle draw cap                       |
+| `member elevate <name> --reason "<why>"` | record a late founding-cohort elevation |
+| `member opt-out <name> --reason "<why>"`  | exempt a member from the sweep          |
+| `member opt-in <name> --reason "<why>"`   | end the exemption                       |
+| `member draw-cap <name> <cap> --reason "<why>"` | set the per-cycle draw cap     |
 | `sweep --dry-run`          | preview the sweep with the books open            |
 | `sweep --day YYYY-MM-DD`   | backfill a missed day                            |
 | `box`                      | the common box's depth                           |
@@ -116,7 +121,8 @@ Each reads the ledger directly. `--ledger <path>` is required.
 | `flagged`                  | the review queue of flagged jobs                 |
 | `reverse`                  | reverse a flagged job's credit                   |
 
-Stop the daemon before you run one.
+The assembly's reason is recorded verbatim. The hall can stay up
+while you run one.
 
 ## Next
 

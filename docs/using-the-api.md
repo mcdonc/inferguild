@@ -19,7 +19,7 @@ walks through the same download.
 
 ## Mint an API key
 
-Mint one key per app. The label names the app, so your tab shows
+Mint one key per app. The label is the app's name, so your tab shows
 which app spent what.
 
 ```bash

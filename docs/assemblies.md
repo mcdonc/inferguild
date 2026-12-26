@@ -35,7 +35,7 @@ Book of Rates labor.
 ## Opting out
 
 A member contributes to the sweep by default. An opt-out is an
-assembly decision, recorded per member. The sweep log names every
+assembly decision, recorded per member. The sweep log lists every
 exemption. The review asks who was exempted.
 
 ## Gifts

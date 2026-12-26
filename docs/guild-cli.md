@@ -3,11 +3,11 @@
 `guild` is one binary with three kinds of command. This page is the
 member's map of it.
 
-Every member verb takes `--hall <url>`. You rarely need it: the
-config file carries the hall's URL under `hall`, and every verb
-reads it there. `--hall` overrides the file for one call, and
-`$GUILD_HALL` fills in when the file has no `hall`. A URL with no
-port uses the scheme's standard port.
+Every member verb reads the hall's URL from your config file, under
+`hall`. `--hall <url>` overrides the file for one call. `$GUILD_HALL`
+fills in when the file has no `hall`. A URL with no port uses the
+scheme's standard port. The serving verbs read `--guildhall` and
+`--state` instead, from the daemon's own state.
 
 ## The config file
 
@@ -25,7 +25,7 @@ your token.
 
 The verbs read the token from `$GUILD_TOKEN`, then the config's
 `token`, then its `tokenfile`, then a pipe, then the prompt. An
-explicit flag wins over the file. `--config <path>` names another
+explicit flag wins over the file. `--config <path>` selects another
 file.
 
 A config that holds `token` belongs at mode 600. The verbs warn
@@ -49,20 +49,20 @@ when it is not.
 
 `--json` prints the hall's answer verbatim on `tab`, `leaderboard`,
 `fleet`, and `nodes`.
-
 ## Serving verbs
 
 | Command  | What it does                                    |
 | -------- | ----------------------------------------------- |
 | `serve`  | run the daemon.                                 |
-| `pause`  | stop club work on this machine. Sticky.         |
+| `pause`  | stop club work on this machine.                 |
 | `resume` | start club work again.                          |
 | `status` | the ledger numbers and the serving state.       |
-| `catalog`| the Book of Rates as your daemon last accepted it. |
+| `catalog`| the Book of Rates as your daemon last accepted it. `list` reads the hall's copy. |
 | `setup`  | the guided intake: `probe`, `locate`, `check`, `write`, `schema`. |
 
 The serving verbs read the state directory, `~/.local/state/guild`
-by default. `--state <dir>` names another.
+by default. `--state <dir>` selects another. `status` takes
+`--guildhall <url>` for the hall.
 
 ## Invitations
 
@@ -76,15 +76,16 @@ by default. `--state <dir>` names another.
 - `show` reads one back.
 
 A member must have been in the guild for a share of its lifetime
-to draft or to sign.
+to draft or to sign. The hall's `--invite-since` and
+`--cosign-since` flags set the shares.
 
 ## Founder verbs
 
 The founder uses the same binary. The founder's token from
 `$GUILD_TOKEN` unlocks the extra acts:
 
-- `guild catalog proposals`, `approve`, and `deny` work the
-  proposal queue.
+- `guild catalog proposals`, `approve`, `deny`, and `list` work the
+  proposal queue and the catalog.
 - `guild issue --member <name>` mints a key for another member.
 - `guild revoke <member> <label>` revokes one by name, with no
   plaintext.

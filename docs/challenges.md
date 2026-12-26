@@ -35,7 +35,7 @@ sharpening leaves the club.
 
 ## How to stay clear
 
-- Serve the model your config names.
+- Serve the model your config declares.
 - Declare the container your engine loads.
 - Keep the weights whole. The daemon checks every file against the
   signed entry before the model serves.
@@ -47,13 +47,17 @@ it.
 
 - **hash-verified**: the daemon checked the weights byte by byte.
   Every attach config produces this rung.
+- **declared**: the catalog lists the model and the member stands
+  behind what their engine loaded, with nothing hashed. No attach
+  config produces this rung today.
 - **challenge-verified**: the engine passes the challenge right
   now. The hall mints this rung and takes it back when the set
   rotates.
 
-The hall routes a model only when its rung meets the hall's floor.
-A member can ask for a higher rung per request. Nobody can ask for
-a lower one.
+The hall routes a model only when its rung meets the hall's
+floor. The hall's default floor is `declared`, so every rung
+routes. A member can ask for a higher rung per request. Nobody can
+ask for a lower one.
 
 ## Next
 

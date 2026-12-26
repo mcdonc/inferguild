@@ -15,7 +15,7 @@ operator who wants to see what the CLI sends.
   takes a member name.
 - No member route renders HTML. The answer is JSON.
 - A bad or missing token is the same 401 everywhere.
-- A route whose store is missing answers 503 and names it.
+- A route whose store is missing answers 503 and says which one.
 
 ## Public routes
 
@@ -27,10 +27,11 @@ operator who wants to see what the CLI sends.
 | `POST /signup/{code}`         | join at the page                                |
 | `GET /v1/models`              | the served Book of Rates                        |
 | `POST /v1/chat/completions`   | the OpenAI-compatible relay                     |
-| `GET /health`                 | the hall is up                                  |
 
 The two OpenAI routes need an API key, not a member token. The
-invite routes need the code itself.
+invite routes need the code itself. `GET /catalog` and
+`GET /sweeps` are public too: the catalog read and the sweep log,
+with the books open.
 
 ## Member routes
 
@@ -47,7 +48,6 @@ The member token authorizes every route here.
 | `POST /nodes/{id}/revoke`   | kill one of your node identities                   |
 | `GET /fleet`                | the nodes online and the models they serve         |
 | `GET /leaderboard`          | the guild's one board                              |
-| `GET /catalog`              | the accepted Book of Rates                         |
 | `GET /invitations`          | the attestation chain                              |
 | `GET /invitations/pending`  | the drafts waiting for a signature                 |
 | `GET /invitations/{id}`     | one attestation                                    |
@@ -89,17 +89,18 @@ separate from the tab.
 | Route        | What it shows                                  |
 | ------------ | ---------------------------------------------- |
 | `GET /sweeps`| the sweep log. The books are open.             |
-
 ## Status codes
 
 - **201** on a mint. The token or key is in this reply and nowhere
   else.
 - **401** for a bad or missing token. The same sentence everywhere.
+- **402** when the floor would be crossed. The body states the
+  worst case.
 - **403** for a founder route under a plain member token.
 - **404** for an unknown or spent invite code, or a node that is
   not yours.
 - **410** for an expired invite code.
-- **503** when a route's store is missing. The body names it.
+- **503** when a route's store is missing. The body says which one.
 
 ## Next
 

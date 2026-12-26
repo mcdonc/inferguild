@@ -21,14 +21,14 @@ needs an API key, not your member token.
 Your token is a plain member token. Only the founder's token opens
 the proposal queue and the member mints.
 
-## The floor refused your request
+## A 402
 
 Your balance is at the floor, or the request's worst case would
 take you past it. The refusal states the worst case.
 
 - Send a smaller `max_tokens`.
-- Wait for a sweep to reach you.
 - Serve for a while. [Sharing your GPU](sharing-your-gpu.md).
+- Ask the assembly for a draw cap, if the common box has depth.
 
 ## An empty reply
 
@@ -43,8 +43,9 @@ this machine, with no API key. Exempt loopback at your engine's
 front proxy, or point the daemon at a listener that needs no key.
 
 **The model has no container.** Every model needs `--container`,
-`--path`, `--quant`, and `--context`. [Sharing your GPU](sharing-your-gpu.md)
-has the table.
+`--path`, and `--quant`. `--context` is read from your engine when
+it states one. [Sharing your GPU](sharing-your-gpu.md) has the
+table.
 
 **The weights fail the check.** The daemon checks every file
 against the signed entry. A mismatched folder means the model never

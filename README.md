@@ -255,6 +255,11 @@ Full comparison and the empty-lane note:
 | rung           | a model's assurance level: what the club stands behind when it routes to it |
 | hash-verified  | the rung where the daemon checked the weights byte by byte |
 | challenge-verified | the rung where the engine passes the club's test questions now |
+| founder        | the member who runs the hall and blesses the catalog; the first member |
+| founding cohort | the members who can invite and vouch from day one    |
+| tab            | your ledger record: balance, floor, and every entry   |
+| proposal       | a model's draft entry, waiting for the founder's verdict |
+| verdict        | the founder's approve or deny on a proposal           |
 
 ## License
 

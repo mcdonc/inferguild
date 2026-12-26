@@ -37,11 +37,6 @@ guildhall member disable <name>
 This sweeps you out of the credential stores. A disabled member
 frees a slot if the guild is at its cap.
 
-## Your address
-
-Tell the founder if you want your address removed. The hall keeps
-the record of the change.
-
 ## Next
 
 - [The guild CLI](guild-cli.md)

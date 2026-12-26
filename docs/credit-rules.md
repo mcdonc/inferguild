@@ -11,7 +11,7 @@ need the club's trust. The limit is your **floor**.
 ## Spending
 
 Using the club takes your balance negative. Each request is priced
-at the model's rate. The price lands on your tab when the answer
+at the model's rate. The price goes on your tab when the answer
 finishes.
 
 ## Earning
@@ -50,15 +50,18 @@ the public sweep log. The books stay open.
 
 ### Draws
 
-When you are at the floor and ask to spend, the hall does not
-refuse. It draws the shortfall from the box. The box is debited,
-you are credited, in one entry.
+When you are at the floor and ask to spend, the hall tries to draw
+the shortfall from the box. The box is debited, you are credited,
+in one entry.
 
-You draw only up to a cap. The assembly grants the cap. It resets
-on the sweep interval. The cap bounds what a leaked key can take.
+A draw happens only when the assembly has granted a draw cap. With
+no cap, the hall refuses the request instead. The refusal is a 402.
+
+You draw only up to the cap. The cap resets on the sweep interval.
+The cap bounds what a leaked key can take.
 
 A founding mint seeds the box at launch. A new member at the floor
-has somewhere to draw before any sweep lands.
+has somewhere to draw before any sweep runs.
 
 ## Gifts
 

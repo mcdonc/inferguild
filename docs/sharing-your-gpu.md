@@ -9,8 +9,8 @@ Helping is optional. You might never do it.
 
 - A Linux machine, or an Apple Silicon Mac. An Intel Mac cannot
   serve.
-- An AI server you already run. vLLM, Radiance, Ollama, and
-  llama-server all work.
+- An AI server you already run. vLLM, Radiance, and llama-server
+  work. Ollama cannot attach today.
 - The `guild` binary. [Using the API](using-the-api.md) shows the
   download.
 - Your member token, in the config file or `$GUILD_TOKEN`.
@@ -87,10 +87,11 @@ Then attach with the four facts.
 
 ## Start the daemon
 
-The attach command prints the line to run. It looks like this:
+The attach command prints the line to run. For an https hall it
+looks like this:
 
 ```bash
-guild serve --guildhall ws://guildhall.example/node --state ~/.local/state/guild
+guild serve --guildhall wss://guildhall.example/node --state ~/.local/state/guild
 ```
 
 The state directory holds the identity, the engine config, and the
@@ -113,8 +114,12 @@ When you are done:
 guild resume
 ```
 
-Pause is sticky. The daemon stays paused until you resume it, even
-across a restart. Pausing is normal and never mails you.
+Pause lasts until you resume. The daemon does not save the pause
+across a restart. After a reboot, or a restart of the service, the
+daemon serves again. Check with `guild status` and pause again if
+you need to.
+
+Pausing is normal and never mails you.
 
 The daemon does not watch your GPU. It does not step aside on its
 own. You tell it.
@@ -155,8 +160,8 @@ one.
 ## Change engines
 
 Point the daemon at the new one. Run `guild attach` with the new
-`--engine-url`. The old models leave the offer. The new ones
-arrive.
+`--engine-url`. The models already in the config stay, and now
+answer from the new engine.
 
 ## Next
 

@@ -28,13 +28,17 @@ on. It also shows whether that machine is serving.
 ## Near the floor
 
 When your balance reaches the floor, the hall refuses a request
-that would take you past it. The refusal states the worst case.
+that would take you past it. The refusal is a 402. It states the
+worst case.
+
+If the assembly has granted you a draw cap, the hall draws the
+shortfall from the common box instead, up to your cap.
 
 At the floor you have three choices:
 
-1. Wait. Sweeps from the common box may reach you.
-2. Help more. Serving earns credit back.
-3. Chip in. Some guilds take a few dollars a month, like club dues.
+1. Serve for a while. Serving earns credit back.
+2. Chip in. Some guilds take a few dollars a month, like club dues.
+3. Ask the assembly for a draw cap, if the box has depth.
 
 [Credit rules](credit-rules.md) explains the floor, sweeps, and
 draws.
@@ -48,9 +52,8 @@ dies, re-point it:
 guild address set you@newplace.example
 ```
 
-The change lands in your tab. Nobody confirms it. Nothing else
+The change is recorded in your tab. Nobody confirms it. Nothing else
 moves.
-
 ## Next
 
 - [Credit rules](credit-rules.md)
