@@ -130,7 +130,8 @@ func TestSignupFormMints(t *testing.T) {
 		"machine with a graphics card to use the guild",
 		"Using pi?",
 		"settings.json",
-		"apiKeyFile",
+		"guild issue --label pi",
+		"/login inferguild",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)
@@ -255,6 +256,7 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 		"Using pi?",
 		"settings.json",
 		"this page's address",
+		"/login inferguild",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)

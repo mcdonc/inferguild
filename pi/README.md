@@ -33,39 +33,53 @@ Then add an `inferguild` key to pi's global `settings.json`
 ```json
 {
   "inferguild": {
-    "hall": "https://your-guildhall.example",
-    "apiKeyFile": "/run/agenix/your-guild-api-key"
+    "hall": "https://your-guildhall.example"
   }
 }
 ```
 
-`hall` is the same value the guild CLI reads. `/v1` is appended when
-it is absent. The key has two forms. `apiKeyFile` is the path to a
-file; the file's contents are an API key. `apiKey` embeds the key
-directly in the block, with no separate file. When both are present,
-`apiKey` wins. Mint the key with `guild issue`. The key is the app's,
-not the member's. It spends your tab and nothing else. Reading the
-key from a file keeps the secret out of `settings.json` and out of
-the process environment, where it would be world-readable; `apiKey`
-trades that for convenience.
+`hall` is the same value the guild CLI reads. `/v1` is appended
+when it is absent. The block is configuration, not a secret: no
+key lives in it.
 
-The `GUILD_HALL` and `GUILD_TOKEN` environment variables still work,
-as a fallback for setups that predate `settings.json` configuration.
-The `settings.json` block wins over the matching variable, field by
-field. An `apiKeyFile` that is unreadable or empty is an error. The
-provider does not register, and it does not fall back to a different
-key. A block that still carries the old `tokenFile` key is refused
-by name, not read.
+Then run `/login inferguild` in pi. Pi asks for an API key. Mint
+one first with `guild issue --label pi`, paste what the command
+printed, and pi checks the key against the hall and stores it in
+its own credential store (`~/.pi/agent/auth.json`). The key never
+touches `settings.json` or the process environment. The key is
+the app's, not the member's. It spends your tab and nothing
+else. The ledger row carries the label `pi`, and `guild revoke`
+still works: the stored key is an ordinary app key.
 
-Configured nowhere? The extension stays silent and pi starts as if
-it were not installed.
+The older key forms still work, for setups that predate `/login`.
+`apiKeyFile` is the path to a file whose contents are an API key.
+`apiKey` embeds the key directly in the block, with no separate
+file. When both are present, `apiKey` wins. `GUILD_TOKEN` and
+`GUILD_HALL` work too, as a fallback for setups that predate
+`settings.json` configuration. The settings block wins over the
+matching variable, field by field. A key stored by `/login` wins
+over all of the ambient forms: pi resolves the stored credential
+first, so chat and the model catalog use one key. An
+`apiKeyFile` that is unreadable or empty is an error. The
+provider registers without a key, logs why, and does not fall
+back to a different key. Run `/login inferguild`, or fix the
+file. A block that still carries the old `tokenFile` key is
+refused by name, not read.
+
+No `hall` anywhere? The extension stays silent and pi starts as
+if it were not installed. A `hall` with no key registers the
+provider anyway: `/login` lists it as not configured, and
+`/model` shows no models for it until a key arrives.
 
 ## How it works
 
-The extension registers the `inferguild` provider in code and hangs
-a `refreshModels` hook on it. Every time the model picker opens, pi
-re-reads `GET /v1/models` and republishes the catalog. Each entry
-maps: id verbatim, the hall's label verbatim with the declared
+The extension registers the `inferguild` provider in code, with
+auth that `/login` can drive: the login prompt asks for the key,
+checks it against the hall, and hands it to pi's credential store.
+The provider hangs a `refreshModels` hook on the catalog. Every
+time the model picker opens, pi re-reads `GET /v1/models` and
+republishes the catalog, with the same credential chat uses. Each
+entry maps: id verbatim, the hall's label verbatim with the declared
 context window appended (`· 256K`; a hall that publishes no window
 gets no suffix), rank clamped for pi's search scale, zero cost,
 `reasoning` on for models with a reasoning budget hint, and the
