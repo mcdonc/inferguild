@@ -135,7 +135,7 @@ func blessingMail(
 	guild, member, node string,
 	p *protocol.ModelPropose,
 ) (string, string) {
-	subject := guild + ": catalog blessing pending — " +
+	subject := guild + ": catalog blessing pending - " +
 		member + " / " + p.Model
 	var b strings.Builder
 	fmt.Fprintf(&b,

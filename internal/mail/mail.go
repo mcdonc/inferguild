@@ -72,7 +72,13 @@ type SMTP struct {
 // subject are header content: a line break in either is an
 // injection, not a typo, and the send refuses both before the
 // conversation starts. The body is safe by construction (DATA is
-// dot-stuffed by render).
+// dot-stuffed by render). The subject is stripped to ASCII before
+// it goes on the wire: a high-order byte in a header value makes the
+// relay classify the message as requiring SMTPUTF8 delivery, and a
+// recipient whose MX does not advertise SMTPUTF8 is then refused
+// with a permanent 5.6.7 — the mail bounces, and the bounce, which
+// embeds the same header, bounces with it, so the loss is invisible
+// (#401).
 //
 // The message carries the
 // headers a real mail client expects — From, To, Subject, Date,
@@ -83,6 +89,7 @@ func (s *SMTP) Send(to, subject, body string) error {
 	if s.Addr == "" || s.From == "" || to == "" {
 		return fmt.Errorf("mail: send needs relay, from, and to, not empties")
 	}
+	subject = stripHighOrder(subject)
 	if breaks(to) || breaks(subject) {
 		return fmt.Errorf(
 			"mail: recipient and subject cannot carry a line break",
@@ -179,6 +186,36 @@ func sendOn(
 
 func breaks(s string) bool {
 	return strings.ContainsAny(s, "\r\n")
+}
+
+// stripHighOrder removes every non-ASCII byte from a subject. A
+// subject carrying a high-order byte — an em-dash, an accent, an
+// emoji — makes the relay classify the message as requiring SMTPUTF8
+// delivery, and a recipient whose MX does not advertise SMTPUTF8 is
+// refused with a permanent 5.6.7 (#401). Multi-byte runes are made of
+// high-order bytes, so a byte sweep drops whole runes and never
+// splits one; invalid UTF-8 loses its stray bytes, and the result is
+// pure ASCII either way. An ASCII subject comes back unchanged, byte
+// for byte.
+func stripHighOrder(s string) string {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x80 {
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
 }
 
 func render(from, to, subject, body string) []byte {

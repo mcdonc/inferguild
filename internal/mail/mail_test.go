@@ -371,7 +371,58 @@ func TestSendRefusesHeaderBreaks(t *testing.T) {
 	); err == nil {
 		t.Error("a line-broken subject was accepted")
 	}
+	// The strip runs before this refusal, and stripping can never
+	// create a line break: \r and \n are ASCII and survive it. A
+	// subject carrying both a high-order byte and a CRLF must
+	// still be refused, not laundered by the strip.
+	if err := sender.Send(
+		"cy@example.com", "subject —\r\nBcc: x@y", "body",
+	); err == nil {
+		t.Error(
+			"a subject carrying a high-order byte and a line " +
+				"break was accepted",
+		)
+	}
 	if s.from != "" {
 		t.Errorf("a refused mail reached the relay (%q)", s.from)
+	}
+}
+
+func TestStripHighOrder(t *testing.T) {
+	for _, tc := range []struct{ name, in, want string }{
+		{"ascii passes through", "your invitation", "your invitation"},
+		{"empty stays empty", "", ""},
+		{"em dash drops", "blessing pending — chrism9", "blessing pending  chrism9"},
+		{"all-non-ascii empties", "—", ""},
+		{"accents drop", "café modèle", "caf modle"},
+		{"emoji drops", "model 🚀", "model "},
+		{"stray utf8 bytes drop", "bad\xffbyte", "badbyte"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := stripHighOrder(tc.in); got != tc.want {
+				t.Errorf("stripHighOrder(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSendStripsHighOrderFromSubject(t *testing.T) {
+	s := serveScratch(t, false)
+	sender := &SMTP{Addr: s.ln.Addr().String(), From: "hall@guild.example"}
+	if err := sender.Send(
+		"cy@example.com",
+		"gemma: catalog blessing pending — chrism9 / gemma-4",
+		"héllo — wörld body",
+	); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if !strings.Contains(
+		s.data,
+		"Subject: gemma: catalog blessing pending  chrism9 / gemma-4\n",
+	) {
+		t.Errorf("subject not stripped to ascii:\n%s", s.data)
+	}
+	if !strings.Contains(s.data, "héllo — wörld body") {
+		t.Errorf("body lost its utf8:\n%s", s.data)
 	}
 }
