@@ -25,35 +25,20 @@ func startSignupPage(
 	prefix string,
 ) *httptest.Server {
 	t.Helper()
-	s := &foyer.Surface{
+	return startSignupSurface(t, &foyer.Surface{
 		Name: "Longhall", Origin: "http://127.0.0.1:8080",
 		InviteLookup: lookup, Signup: signup, Prefix: prefix,
-	}
-	mux := http.NewServeMux()
-	mux.Handle("GET "+prefix+"/signup/{code}", s.SignupPageHandler())
-	mux.Handle("POST "+prefix+"/signup/{code}", s.SignupHandler())
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return srv
+	})
 }
 
-// startSignupPageAt mounts the same routes over a named origin — the
-// fallback branch of the cash-in page needs an origin the canned
-// helper never builds (#330).
-func startSignupPageAt(
-	t *testing.T,
-	lookup func(string) (foyer.InviteView, error),
-	signup func(string, string) (foyer.SignupGrant, error),
-	prefix, origin string,
-) *httptest.Server {
+// startSignupSurface mounts the signup routes over a ready Surface
+// — the origin, release channel, and prefix a test needs live in
+// the surface itself.
+func startSignupSurface(t *testing.T, s *foyer.Surface) *httptest.Server {
 	t.Helper()
-	s := &foyer.Surface{
-		Name: "Longhall", Origin: origin,
-		InviteLookup: lookup, Signup: signup, Prefix: prefix,
-	}
 	mux := http.NewServeMux()
-	mux.Handle("GET "+prefix+"/signup/{code}", s.SignupPageHandler())
-	mux.Handle("POST "+prefix+"/signup/{code}", s.SignupHandler())
+	mux.Handle("GET "+s.Prefix+"/signup/{code}", s.SignupPageHandler())
+	mux.Handle("POST "+s.Prefix+"/signup/{code}", s.SignupHandler())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
@@ -148,15 +133,41 @@ func TestSignupFormMints(t *testing.T) {
 		"token: mt_one",
 		"chmod 600",
 		"guild issue",
-		"guild attach",
+		// #342: joining and sharing a GPU are separate sections; a
+		// hall with no release channel keeps the ask-the-founder
+		// lines and prints no fetch or attach command.
+		"use the guild",
+		"share a GPU (optional)",
+		"serves no guild binary",
+		"Ask the founder for the install command",
+		// #342's property: the join needs no hardware, and the pi
+		// path lives with the member verbs, not the share.
+		"machine with a graphics card to use the guild",
+		"Using pi?",
+		"settings.json",
+		"apiKeyFile",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)
 		}
 	}
+	if strings.Contains(body, "curl -fsSL") {
+		t.Error("no release channel, yet the joined page printed a fetch line")
+	}
 	if strings.Count(body, "mt_one") != 1 {
 		t.Errorf("the token renders %d times; once is the contract",
 			strings.Count(body, "mt_one"))
+	}
+	// #342's collision guard: the CLI reads GUILD_TOKEN as the
+	// member token, so the page must never teach it as the pi key.
+	if strings.Contains(body, "GUILD_TOKEN") ||
+		strings.Contains(body, "GUILD_HALL") {
+		t.Error("the joined page teaches the CLI's member-token env vars to pi")
+	}
+	// The origin branch stamps the hall address into the pi block;
+	// the no-origin phrasing stays out of it.
+	if strings.Contains(body, "this page's address") {
+		t.Error("the origin branch used the no-origin hall phrasing")
 	}
 
 	// A machine client (no Accept header) reads the mint as JSON —
@@ -188,15 +199,71 @@ func TestSignupFormMints(t *testing.T) {
 	}
 }
 
+// TestSignupJoinedInstallBranch pins #342's other half: a hall
+// that serves the release channel stamps the install line under the
+// optional "share a GPU" section — separate from the token and the
+// site's own verbs — and the ask-the-founder fallback stays away.
+func TestSignupJoinedInstallBranch(t *testing.T) {
+	srv := startSignupSurface(t, &foyer.Surface{
+		Name: "Longhall", Origin: "http://127.0.0.1:8080",
+		InviteLookup: liveLookup,
+		Signup: func(code, name string) (foyer.SignupGrant, error) {
+			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
+		},
+		Releases: true,
+	})
+	status, body := postForm(t,
+		srv.URL+"/signup/inv_GOODCODE23", "text/html",
+		map[string][]string{"name": {"cy"}, "agree": {"yes"}},
+	)
+	if status != http.StatusOK {
+		t.Fatalf("POST signup: %d %s", status, body)
+	}
+	for _, want := range []string{
+		"use the guild",
+		"share a GPU (optional)",
+		"sudo curl -fsSL http://127.0.0.1:8080/release/guild-$(uname -s",
+		"guild issue --label myapp",
+		"then: nothing",
+		"guild attach",
+		"Using pi?",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("joined page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "Ask the founder") {
+		t.Error("the install branch rendered the ask-the-founder fallback")
+	}
+	// #342: the binary download belongs to the member verbs (the
+	// keys come from it), so the fetch must come before the share's
+	// attach command — fetching is not part of attaching.
+	fetch := strings.Index(body, "sudo curl")
+	attach := strings.Index(body, "sudo ./guild attach")
+	if fetch < 0 || attach < 0 || fetch > attach {
+		t.Errorf("the binary fetch (index %d) must come before the "+
+			"attach command (index %d)", fetch, attach)
+	}
+	if strings.Count(body, "mt_one") != 1 {
+		t.Errorf("the token renders %d times; once is the contract",
+			strings.Count(body, "mt_one"))
+	}
+}
+
 // TestSignupJoinedFallbackNoOrigin pins #330's fallback branch: a hall
 // that stamps no usable web origin hands the member the bare token and
 // the password-manager advice — the config block stays away, and the
-// token still renders exactly once.
+// token still renders exactly once. The pi paragraph still renders
+// (#342's nits), and with no origin to stamp its hall is the page's
+// own address.
 func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
-	srv := startSignupPageAt(t, liveLookup,
-		func(code, name string) (foyer.SignupGrant, error) {
+	srv := startSignupSurface(t, &foyer.Surface{
+		Name: "Longhall", Origin: "ftp://127.0.0.1:8080",
+		InviteLookup: liveLookup,
+		Signup: func(code, name string) (foyer.SignupGrant, error) {
 			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
-		}, "", "ftp://127.0.0.1:8080")
+		},
+	})
 
 	status, body := postForm(t,
 		srv.URL+"/signup/inv_GOODCODE23", "text/html",
@@ -208,6 +275,12 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 	for _, want := range []string{
 		"password manager",
 		"<pre>mt_one</pre>",
+		// #342's nits: the pi paragraph renders in the fallback
+		// branch too, and with no origin to stamp, its hall is
+		// the page's own address.
+		"Using pi?",
+		"settings.json",
+		"this page's address",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)

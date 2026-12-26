@@ -3,13 +3,14 @@
 # scratch processes: the founder drafts a self-executing invitation,
 # the invitee's browser opens the signup page (GET /signup/<code>
 # renders the attestation, the house rules, and the form), the form
-# POST mints the member token — shown exactly once — and from there
-# the page's own pointers carry the journey: the minted token opens
-# the member API's tab, `guild attach` mints the machine's node
-# identity with the same token, the daemon connects on its first
-# hello, `guild issue` mints an API key, and the key answers 200
-# on /v1. No founder message after
-# the draft; the only founder act is the draft itself. Run:
+# POST mints the member token — shown exactly once — and the page's
+# pointers carry the member journey from there: the minted token
+# opens the member API's tab, `guild issue` mints an API key, and
+# the key answers 200 on /v1. The lane drives the machine half
+# itself: `guild attach` mints the machine's node identity with the
+# same token, and the daemon connects on its first hello. No
+# founder message after the draft; the only founder act is the
+# draft itself. Run:
 # signup-lane in the devenv shell — the Go toolchain is
 # nix-provisioned and exists only there.
 set -euo pipefail
@@ -118,7 +119,10 @@ tokens_in_page=$(grep -o 'mt_[0-9a-f]*' <<<"$joined" | sort -u | wc -l)
 [ "$tokens_in_page" = "1" ] || fail "the joined page printed $tokens_in_page tokens, want exactly one"
 grep -q "shown once, and never again" <<<"$joined" \
   || fail "the joined page does not say the token shows once: $joined"
-grep -q "guild attach" <<<"$joined" \
+# #342: the page's next-step pointer is the member half of the
+# journey (the API key the lane mints next); attaching a machine is
+# an optional share, not the join's continuation.
+grep -q "guild issue" <<<"$joined" \
   || fail "the joined page lost the next-step pointer"
 
 # The token never rides the hall's log or its stores in plaintext.

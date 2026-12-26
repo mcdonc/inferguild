@@ -46,8 +46,9 @@ one-file config that carries it: the `hall` URL and the `token`,
 for `~/.config/guild/config.yaml`. Save the file, then `chmod 600`
 it. That's it. You're a member.
 
-The same page points you at the next step: the one command that
-attaches a machine with a graphics card (`guild attach`).
+The same page points you at the next steps. Section 3 is using the
+guild: it needs no hardware. Section 4 is sharing a machine with a
+graphics card: optional, and you might never do it.
 
 Rather do it in a terminal? `guild join <your-invite-code>` drives
 the same mint: the attestation prints, a prompt offers your name,
@@ -71,8 +72,11 @@ file.
 
 ## 3. If you just want to use AI
 
-Your apps get their own credential: an **API key**. You mint
-one per app, with your member token:
+Your apps get their own credential: an **API key**. The keys come
+from the `guild` binary, so fetch it first if you do not have it.
+Section 4 below has the download with its checksum check, and the
+agent recipe walks it end to end. With the binary in hand, mint one
+key per app, with your member token:
 
 ```
 guild issue --label laptop-openai
@@ -89,9 +93,10 @@ Using pi? Install the guild's provider extension from this repo
 the served model list live from the guildhall, so the picker never
 rots. Pi's footer hard-codes a `$` glyph and has no currency
 field, so the extension supplies no cost rate and shows no cost
-tab. The ledger's groats stay on the guild side. Set
-`GUILD_HALL` and `GUILD_TOKEN` (the API key) and restart pi.
-No `models.json` editing, ever.
+tab. The ledger's groats stay on the guild side. Point pi's
+`settings.json` at the guild (`hall`, and the key as `apiKey` or via
+`apiKeyFile`, per `pi/README.md`) and restart pi. No `models.json`
+editing, ever.
 
 The token is the app's key, not yours. It can spend your tab, and
 that is all. It cannot sign in as you, approve a machine, change

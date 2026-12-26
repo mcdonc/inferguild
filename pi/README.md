@@ -40,11 +40,14 @@ Then add an `inferguild` key to pi's global `settings.json`
 ```
 
 `hall` is the same value the guild CLI reads. `/v1` is appended when
-it is absent. `apiKeyFile` is the path to a file. The file's contents
-are an API key. Mint it with `guild issue`. The key is the app's,
+it is absent. The key has two forms. `apiKeyFile` is the path to a
+file; the file's contents are an API key. `apiKey` embeds the key
+directly in the block, with no separate file. When both are present,
+`apiKey` wins. Mint the key with `guild issue`. The key is the app's,
 not the member's. It spends your tab and nothing else. Reading the
 key from a file keeps the secret out of `settings.json` and out of
-the process environment, where it would be world-readable.
+the process environment, where it would be world-readable; `apiKey`
+trades that for convenience.
 
 The `GUILD_HALL` and `GUILD_TOKEN` environment variables still work,
 as a fallback for setups that predate `settings.json` configuration.

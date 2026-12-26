@@ -195,7 +195,7 @@ func (s *Surface) SignupHandler() http.Handler {
 		}
 		joinedPage.Execute(w, http.StatusOK, joinedData{
 			Base: s.Prefix, Name: s.Name, Member: grant.Member,
-			Token: grant.Token, Install: s.installLine(),
+			Token: grant.Token, Fetch: s.fetchLine(), Attach: s.attachLine(),
 			Origin: s.cashInOrigin(),
 		})
 	})
@@ -238,15 +238,13 @@ func (s *Surface) signupAction(code string) string {
 	return s.Prefix + "/signup/" + url.PathEscape(code)
 }
 
-// installLine is the success page's stamped pointer: the release
-// fetch for a bare machine and the attach command's shape (#242 —
-// guild.sh is retired; the binary the member runs attach from is
-// the installer). The model facts are the member's own — the page
-// names the flags, the member fills them from their engine; an
-// id-only example would be a command attach refuses (#147's floor
-// applies here too). Empty when the hall advertises no usable
-// origin.
-func (s *Surface) installLine() string {
+// fetchLine is the joined page's stamped download: the release
+// fetch for a bare machine (#242 — guild.sh is retired; the binary
+// the member runs is the installer). The member needs it to mint
+// API keys, so it lives with the "use the guild" verbs, not only
+// with the optional share. Empty when the hall advertises no usable
+// origin or serves no release channel.
+func (s *Surface) fetchLine() string {
 	origin := s.stampedOrigin()
 	if origin == originPlaceholder || !s.Releases {
 		return ""
@@ -254,8 +252,21 @@ func (s *Surface) installLine() string {
 	return "sudo curl -fsSL " + origin +
 		"/release/guild-$(uname -s | tr A-Z a-z)-$(uname -m | " +
 		"sed 's/x86_64/amd64/;s/aarch64\\|arm64/arm64/').tar.gz | " +
-		"tar -xz guild\n" +
-		"sudo ./guild attach --engine-url http://127.0.0.1:8000 \\\n" +
+		"tar -xz guild"
+}
+
+// attachLine is the joined page's stamped share command: the attach
+// shape (#242), run from the binary fetchLine downloaded. The model
+// facts are the member's own — the page names the flags, the member
+// fills them from their engine; an id-only example would be a
+// command attach refuses (#147's floor applies here too). Empty
+// under the same conditions as fetchLine.
+func (s *Surface) attachLine() string {
+	origin := s.stampedOrigin()
+	if origin == originPlaceholder || !s.Releases {
+		return ""
+	}
+	return "sudo ./guild attach --engine-url http://127.0.0.1:8000 \\\n" +
 		"  --model <model-id> --container <gguf|rad|safetensors> \\\n" +
 		"  --path <weights-dir> --quant <quant> --context <tokens> \\\n" +
 		"  --hall " + origin
@@ -280,8 +291,9 @@ type signupData struct {
 // cashInOrigin is the origin the cash-in page's config block
 // carries (#330): the stamped origin when it is a usable web URL,
 // else empty — the page falls back to the bare token. Unlike
-// installLine, the release channel is no condition: the member
-// verbs work against the hall whether or not it serves binaries.
+// fetchLine and attachLine, the release channel is no condition: the
+// member verbs work against the hall whether or not it serves
+// binaries.
 func (s *Surface) cashInOrigin() string {
 	origin := s.stampedOrigin()
 	if origin == originPlaceholder {
@@ -291,12 +303,13 @@ func (s *Surface) cashInOrigin() string {
 }
 
 // joinedData is the outcome page: the account exists, the token is
-// on it — shown once, then never again. Install is the stamped
-// one-liner, empty when the hall serves no installer. Origin is the
-// hall's URL for the one-file config the page hands over (#330),
-// empty when the hall stamps no usable origin.
+// on it — shown once, then never again. Fetch is the stamped
+// download and Attach the stamped share command, both empty when
+// the hall serves no installer. Origin is the hall's URL for the
+// one-file config the page hands over (#330), empty when the hall
+// stamps no usable origin.
 type joinedData struct {
 	Base, Name, Member, Token string
-	Install                   string
+	Fetch, Attach             string
 	Origin                    string
 }

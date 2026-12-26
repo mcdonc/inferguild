@@ -14,20 +14,48 @@ as <code>token</code> — and <code>chmod 600</code> a config that
 carries one.</p>
 <pre>{{.Token}}</pre>
 {{end}}
-<p>the token is your account: it opens your tab
-(<code>guild tab</code>) and mints your machines' identities
-(<code>guild attach</code>). Apps never get it — each app gets its
-own API key (<code>guild issue --label myapp</code>).</p>
-{{if .Install}}<h2>have a computer with a graphics card?</h2>
-<p>run this on it — the member token is prompted, and your engine
-stays yours. The model facts are yours to fill: the container your
-engine loads, the folder holding the weights, the quant, the
-context window:</p>
-<pre>{{.Install}}</pre>
-{{end}}<h2>then: nothing</h2>
-<p><code>guild attach</code> mints the machine's identity with
-your member token and writes its config — the machine joins your
-account the moment the command returns. There is nothing to
-approve and no founder in the loop; start the daemon with the
+<h2>use the guild</h2>
+<p>the token is your account: it opens your tab (<code>guild tab</code>).
+You do not need a machine with a graphics card to use the guild.</p>
+{{if .Fetch}}
+<p>The keys come from the guild binary. Fetch it:</p>
+<pre>{{.Fetch}}</pre>
+<p>Then <code>guild issue --label myapp</code> mints a key for that
+app — one per app. It reads your member token (the config you saved,
+or a prompt) and prints the key once. Apps never get the member
+token.</p>
+{{else}}
+<p>The hall serves no guild binary — ask the founder for one. The keys
+come from <code>guild issue</code>, which reads your member token and
+prints an API key per app.</p>
+{{end}}
+<p>Point any OpenAI-compatible app at the hall's <code>/v1</code> with
+your API key.</p>
+<p>Using pi? The guild ships a pi extension that discovers the
+served model list live, so the picker never rots. Download
+<code>pi/extensions/inferguild.ts</code> from the guild's repo
+(<code>github.com/mcdonc/inferguild</code>) into
+<code>~/.pi/agent/extensions/</code>, mint a key for pi
+(<code>guild issue --label pi</code>), and point pi's
+<code>settings.json</code> (<code>~/.pi/agent/settings.json</code>)
+at the guild: the <code>inferguild</code> block's <code>hall</code>
+is {{if .Origin}}<code>{{.Origin}}</code>{{else}}this page's address{{end}}
+and its <code>apiKey</code> is the key you minted (or
+<code>apiKeyFile</code>, the path to a file holding it). Restart pi.</p>
+<h2>share a GPU (optional)</h2>
+<p>Have a machine with a graphics card? Share it, if you like.</p>
+{{if .Attach}}
+<p>Attach the machine you fetched — the member token is prompted, and
+your engine stays yours. The model facts are yours to fill: the
+container your engine loads, the folder holding the weights, the
+quant, the context window:</p>
+<pre>{{.Attach}}</pre>
+<p>then: nothing. <code>guild attach</code> mints the machine's
+identity with your member token and writes its config — the machine
+joins your account the moment the command returns. There is nothing
+to approve and no founder in the loop; start the daemon with the
 serve line the command prints.</p>
+{{else}}
+<p>Ask the founder for the install command.</p>
+{{end}}
 {{end}}
