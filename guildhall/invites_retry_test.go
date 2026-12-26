@@ -10,6 +10,8 @@ package main
 // reply answers at once, and the success line rides the send.
 
 import (
+	"io"
+	"net"
 	"net/http"
 	"net/textproto"
 	"strings"
@@ -47,27 +49,55 @@ func (g *greylistSender) callCount() int {
 // loop runs on its own goroutine inside the default budget — a
 // handler that waited on the loop would take the whole budget,
 // not this reply.
+//
+// The server is a raw http.Server, not httptest: httptest's Close
+// waits on active connections, and a synchronous deliver would
+// block its handler for the whole retry budget — a cleanup that
+// joined it would hang the test until Go's timeout, the very
+// failure mode this test exists to catch. http.Server.Close
+// force-closes the connections and returns; the blocked handler
+// goroutine leaks, which the test binary shrugs off. The client's
+// 2s deadline turns the synchronous regression into a fast
+// failure: the request dies at 2s instead of the handler answering
+// at the end of the budget.
 func TestInviteMailRetryDoesNotBlockTheHandler(t *testing.T) {
 	grey := &greylistSender{}
-	srv, _, memberTokens := inviteHall(
-		t, strict(), "founder", grey, "founder",
+	mux, _, memberTokens := inviteMux(
+		t, strict(), "founder", grey, discardLogger(), "founder",
 	)
-	// A synchronous deliver would hold this request for the whole
-	// 15-minute budget, and the test would die at Go's timeout ten
-	// minutes out — a hang, not a failure. The client's deadline
-	// turns that regression into inviteDo's fast fatal.
-	srv.Client().Timeout = 2 * time.Second
-	start := time.Now()
-	status, body := inviteDo(t, srv, memberTokens["founder"],
-		http.MethodPost, "/invitations",
-		`{"invitee":"cy","email":"cy@example.com","reason":"my brother"}`)
-	elapsed := time.Since(start)
-	if status != http.StatusCreated || !strings.Contains(body, `"code"`) {
-		t.Fatalf("mint under a soft-rejecting relay: %d %s", status, body)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
 	}
-	if elapsed > 2*time.Second {
-		t.Errorf("the draft took %s; the retry budget blocked the reply",
-			elapsed)
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+
+	client := &http.Client{Timeout: 2 * time.Second}
+	req, err := http.NewRequest(http.MethodPost,
+		"http://"+ln.Addr().String()+"/invitations",
+		strings.NewReader(
+			`{"invitee":"cy","email":"cy@example.com","reason":"my brother"}`,
+		))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+memberTokens["founder"])
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("the draft did not answer within 2s — the retry "+
+			"budget blocked the handler: %v", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusCreated ||
+		!strings.Contains(string(body), `"code"`) {
+		t.Fatalf("mint under a soft-rejecting relay: %d %s",
+			resp.StatusCode, body)
 	}
 	// The first attempt did fire: the send rides its own
 	// goroutine, and the loop's first knock reaches the relay.
