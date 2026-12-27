@@ -1,15 +1,17 @@
 package ledger_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
 func TestEntriesForCapsAtTheTabLimit(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	for _, m := range []string{"ada", "dev"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
@@ -17,7 +19,7 @@ func TestEntriesForCapsAtTheTabLimit(t *testing.T) {
 	const n = 25
 	var ids []int64
 	for i := 0; i < n; i++ {
-		id, err := s.Append(ledger.Entry{
+		id, err := s.Append(ctx, ledger.Entry{
 			Debit: "ada", Credit: "dev", Groats: 1, Kind: "test-spend",
 		})
 		if err != nil {
@@ -25,7 +27,7 @@ func TestEntriesForCapsAtTheTabLimit(t *testing.T) {
 		}
 		ids = append(ids, id)
 	}
-	rows, err := s.EntriesFor("ada", 0)
+	rows, err := s.EntriesFor(ctx, "ada", 0)
 	if err != nil {
 		t.Fatalf("EntriesFor: %v", err)
 	}
@@ -44,7 +46,7 @@ func TestEntriesForCapsAtTheTabLimit(t *testing.T) {
 			rows[19].ID, ids[n-20])
 	}
 
-	rows, err = s.EntriesFor("ada", 5)
+	rows, err = s.EntriesFor(ctx, "ada", 5)
 	if err != nil {
 		t.Fatalf("EntriesFor limit 5: %v", err)
 	}

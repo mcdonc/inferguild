@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -11,8 +12,9 @@ import (
 )
 
 func openStore(t *testing.T) *ledger.Store {
+	ctx := context.Background()
 	t.Helper()
-	s, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	s, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -30,29 +32,30 @@ func storePath(t *testing.T) string {
 // EnsureMember is idempotent — the relay's per-request "dev" naming
 // must not grow duplicate rows.
 func TestMembersPersistAcrossReopen(t *testing.T) {
+	ctx := context.Background()
 	path := storePath(t)
-	s, err := ledger.Open(path)
+	s, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := s.EnsureMember("dev"); err != nil {
+		if err := s.EnsureMember(ctx, "dev"); err != nil {
 			t.Fatalf("EnsureMember #%d: %v", i, err)
 		}
 	}
-	if err := s.EnsureMember("alice"); err != nil {
+	if err := s.EnsureMember(ctx, "alice"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 	if err := s.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
-	s2, err := ledger.Open(path)
+	s2, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer s2.Close()
-	names, err := s2.Members()
+	names, err := s2.Members(ctx)
 	if err != nil {
 		t.Fatalf("Members: %v", err)
 	}
@@ -63,48 +66,50 @@ func TestMembersPersistAcrossReopen(t *testing.T) {
 }
 
 func TestFloors(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	for _, m := range []string{"dev", "alice"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	if err := s.SetFloor("alice", -5); err != nil {
+	if err := s.SetFloor(ctx, "alice", -5); err != nil {
 		t.Fatalf("SetFloor: %v", err)
 	}
-	g, ok, err := s.Floor("alice")
+	g, ok, err := s.Floor(ctx, "alice")
 	if err != nil || !ok || g != -5 {
 		t.Fatalf("Floor(alice) = %d, %v, %v; want -5, true, nil", g, ok, err)
 	}
 
-	if g, ok, err := s.Floor("dev"); err != nil || ok || g != 0 {
+	if g, ok, err := s.Floor(ctx, "dev"); err != nil || ok || g != 0 {
 		t.Fatalf("Floor(dev) = %d, %v, %v; want 0, false, nil", g, ok, err)
 	}
 
-	if err := s.SetFloor("alice", -10); err != nil {
+	if err := s.SetFloor(ctx, "alice", -10); err != nil {
 		t.Fatalf("SetFloor again: %v", err)
 	}
-	if g, _, _ := s.Floor("alice"); g != -10 {
+	if g, _, _ := s.Floor(ctx, "alice"); g != -10 {
 		t.Fatalf("Floor after move = %d; want -10", g)
 	}
 
-	if err := s.SetFloor("alice", 1); err == nil {
+	if err := s.SetFloor(ctx, "alice", 1); err == nil {
 		t.Fatal("SetFloor(+1) succeeded; a floor is negative or zero")
 	}
 
-	if err := s.SetFloor("ghost", -5); err == nil {
+	if err := s.SetFloor(ctx, "ghost", -5); err == nil {
 		t.Fatal("SetFloor on an unknown member succeeded")
 	}
 }
 
 func TestAppendBalancesAndZeroSum(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit:  "alice",
 		Credit: "bob",
 		Groats: 5,
@@ -115,7 +120,7 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit:  "bob",
 		Credit: "alice",
 		Groats: 3,
@@ -132,7 +137,7 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 	}{
 		{"alice", -2}, {"bob", 2},
 	} {
-		if got, err := s.Balance(tc.member); err != nil || got != tc.want {
+		if got, err := s.Balance(ctx, tc.member); err != nil || got != tc.want {
 			t.Fatalf(
 				"Balance(%s) = %d, %v; want %d, nil",
 				tc.member,
@@ -143,7 +148,7 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 		}
 	}
 
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit:  "alice",
 		Credit: "alice",
 		Groats: 4,
@@ -154,11 +159,11 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Append same-account: %v", err)
 	}
-	if got, _ := s.Balance("alice"); got != -2 {
+	if got, _ := s.Balance(ctx, "alice"); got != -2 {
 		t.Fatalf("Balance(alice) after same-account entry = %d; want -2", got)
 	}
 
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit:  "alice",
 		Credit: "bob",
 		Groats: 0,
@@ -175,7 +180,7 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 	}{
 		{"alice", -2}, {"bob", 2},
 	} {
-		if got, _ := s.Balance(tc.member); got != tc.want {
+		if got, _ := s.Balance(ctx, tc.member); got != tc.want {
 			t.Fatalf(
 				"Balance(%s) after zero entry = %d; want %d",
 				tc.member,
@@ -188,14 +193,15 @@ func TestAppendBalancesAndZeroSum(t *testing.T) {
 }
 
 func zeroSum(t *testing.T, s *ledger.Store) {
+	ctx := context.Background()
 	t.Helper()
-	names, err := s.Members()
+	names, err := s.Members(ctx)
 	if err != nil {
 		t.Fatalf("Members: %v", err)
 	}
 	var sum int64
 	for _, m := range names {
-		bal, err := s.Balance(m)
+		bal, err := s.Balance(ctx, m)
 		if err != nil {
 			t.Fatalf("Balance(%s): %v", m, err)
 		}
@@ -207,8 +213,9 @@ func zeroSum(t *testing.T, s *ledger.Store) {
 }
 
 func TestAppendRefusesMalformedEntries(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
-	if err := s.EnsureMember("alice"); err != nil {
+	if err := s.EnsureMember(ctx, "alice"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 	for name, e := range map[string]ledger.Entry{
@@ -218,7 +225,7 @@ func TestAppendRefusesMalformedEntries(t *testing.T) {
 		"negative":     {Debit: "alice", Credit: "alice", Groats: -1, Kind: "spend"},
 		"ghost member": {Debit: "alice", Credit: "ghost", Groats: 1, Kind: "spend"},
 	} {
-		if _, err := s.Append(e); err == nil {
+		if _, err := s.Append(ctx, e); err == nil {
 			t.Errorf("Append accepted a %s entry", name)
 		}
 	}
@@ -231,13 +238,14 @@ func TestAppendRefusesMalformedEntries(t *testing.T) {
 // Entries without a job are exempt: the index is partial, and
 // manual adjustments carry no job.
 func TestAppendRefusesSecondEntryForJob(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit:  "alice",
 		Credit: "bob",
 		Groats: 1,
@@ -246,7 +254,7 @@ func TestAppendRefusesSecondEntryForJob(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("first append: %v", err)
 	}
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit:  "alice",
 		Credit: "bob",
 		Groats: 1,
@@ -255,7 +263,7 @@ func TestAppendRefusesSecondEntryForJob(t *testing.T) {
 	}); err == nil {
 		t.Fatal("second append for the same job: want refusal, got nil")
 	}
-	if _, err := s.Append(
+	if _, err := s.Append(ctx,
 		ledger.Entry{Debit: "alice", Credit: "bob", Groats: 1, Kind: "void"},
 	); err != nil {
 		t.Fatalf("jobless append: %v", err)
@@ -263,18 +271,19 @@ func TestAppendRefusesSecondEntryForJob(t *testing.T) {
 }
 
 func TestVoidedEntryBurnsCredit(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	if _, err := s.Append(
+	if _, err := s.Append(ctx,
 		ledger.Entry{Debit: "alice", Credit: "bob", Groats: 5, Kind: "spend"},
 	); err != nil {
 		t.Fatalf("honest append: %v", err)
 	}
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit:  "alice",
 		Credit: "bob",
 		Groats: 3,
@@ -283,21 +292,21 @@ func TestVoidedEntryBurnsCredit(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("voided append: %v", err)
 	}
-	if got, err := s.Balance("alice"); err != nil || got != -8 {
+	if got, err := s.Balance(ctx, "alice"); err != nil || got != -8 {
 		t.Fatalf(
 			"Balance(alice) = %d, %v; want −8 — both debit legs stand",
 			got,
 			err,
 		)
 	}
-	if got, err := s.Balance("bob"); err != nil || got != 5 {
+	if got, err := s.Balance(ctx, "bob"); err != nil || got != 5 {
 		t.Fatalf(
 			"Balance(bob) = %d, %v; want 5 — the voided credit earned nothing",
 			got,
 			err,
 		)
 	}
-	bals, err := s.ReplayBalances()
+	bals, err := s.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -311,7 +320,7 @@ func TestVoidedEntryBurnsCredit(t *testing.T) {
 			sum,
 		)
 	}
-	es, err := s.Entries()
+	es, err := s.Entries(ctx)
 	if err != nil || len(es) != 2 {
 		t.Fatalf("Entries = %v (err %v), want two", es, err)
 	}
@@ -325,14 +334,15 @@ func TestVoidedEntryBurnsCredit(t *testing.T) {
 }
 
 func TestRandomizedProjectionEqualsReplay(t *testing.T) {
+	ctx := context.Background()
 	path := storePath(t)
-	s, err := ledger.Open(path)
+	s, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	members := []string{"alice", "bob", "carol", "dave"}
 	for _, m := range members {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
@@ -354,17 +364,17 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 		if e.Voided {
 			burned += e.Groats
 		}
-		if _, err := s.Append(e); err != nil {
+		if _, err := s.Append(ctx, e); err != nil {
 			t.Fatalf("Append %d: %v", i, err)
 		}
 	}
-	replay, err := s.ReplayBalances()
+	replay, err := s.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("ReplayBalances: %v", err)
 	}
 	var sum int64
 	for _, m := range members {
-		bal, err := s.Balance(m)
+		bal, err := s.Balance(ctx, m)
 		if err != nil {
 			t.Fatalf("Balance(%s): %v", m, err)
 		}
@@ -389,12 +399,12 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	s2, err := ledger.Open(path)
+	s2, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer s2.Close()
-	replay2, err := s2.ReplayBalances()
+	replay2, err := s2.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("ReplayBalances after reopen: %v", err)
 	}
@@ -404,8 +414,9 @@ func TestRandomizedProjectionEqualsReplay(t *testing.T) {
 }
 
 func TestOpenRefusesDSNMetacharacters(t *testing.T) {
+	ctx := context.Background()
 	for _, name := range []string{"wei?rd.db", "ha#sh.db", "pct%2F.db"} {
-		if _, err := ledger.Open(filepath.Join(t.TempDir(), name)); err == nil {
+		if _, err := ledger.Open(ctx, filepath.Join(t.TempDir(), name)); err == nil {
 			t.Errorf(
 				"Open accepted %q; want a refusal — DSN metacharacters must not pass "+
 					"silently",
@@ -416,18 +427,19 @@ func TestOpenRefusesDSNMetacharacters(t *testing.T) {
 }
 
 func TestMeteredRows(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
-	if err := s.EnsureMember("dev"); err != nil {
+	if err := s.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 	reported := int64(9001)
-	if err := s.InsertMetered(ledger.Metered{
+	if err := s.InsertMetered(ctx, ledger.Metered{
 		Job: "job-1", Member: "dev", Node: "n_1", Model: "m1",
 		Prompt: 10, Output: 20, NodePrompt: &reported,
 	}); err != nil {
 		t.Fatalf("InsertMetered: %v", err)
 	}
-	got, err := s.Metered("job-1")
+	got, err := s.Metered(ctx, "job-1")
 	if err != nil || got == nil {
 		t.Fatalf("Metered(job-1) = %v, %v; want a row", got, err)
 	}
@@ -440,7 +452,7 @@ func TestMeteredRows(t *testing.T) {
 		)
 	}
 
-	if err := s.InsertMetered(ledger.Metered{
+	if err := s.InsertMetered(ctx, ledger.Metered{
 		Job:    "job-2",
 		Member: "dev",
 		Node:   "n_1",
@@ -450,19 +462,19 @@ func TestMeteredRows(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("InsertMetered: %v", err)
 	}
-	got, err = s.Metered("job-2")
+	got, err = s.Metered(ctx, "job-2")
 	if err != nil || got == nil || got.NodePrompt != nil ||
 		got.NodeOutput != nil {
 		t.Fatalf("Metered(job-2) = %+v, %v; want nil node counts", got, err)
 	}
 
-	if err := s.InsertMetered(
+	if err := s.InsertMetered(ctx,
 		ledger.Metered{Job: "job-2", Member: "dev", Node: "n_1", Model: "m1"},
 	); err == nil {
 		t.Fatal("InsertMetered accepted a second row for job-2")
 	}
 
-	if got, err := s.Metered("job-404"); err != nil || got != nil {
+	if got, err := s.Metered(ctx, "job-404"); err != nil || got != nil {
 		t.Fatalf("Metered(job-404) = %v, %v; want nil, nil", got, err)
 	}
 
@@ -472,16 +484,17 @@ func TestMeteredRows(t *testing.T) {
 		"negative": {Job: "job-4", Member: "dev", Node: "n", Model: "m",
 			Prompt: -1},
 	} {
-		if err := s.InsertMetered(m); err == nil {
+		if err := s.InsertMetered(ctx, m); err == nil {
 			t.Errorf("InsertMetered accepted a %s row", name)
 		}
 	}
 }
 
 func TestEarningsMatchesJournal(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob", "dev"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
@@ -496,16 +509,16 @@ func TestEarningsMatchesJournal(t *testing.T) {
 		{Debit: "alice", Credit: "bob", Groats: 7, Kind: "gift"},
 	}
 	for i, e := range appends {
-		if _, err := s.Append(e); err != nil {
+		if _, err := s.Append(ctx, e); err != nil {
 			t.Fatalf("append #%d: %v", i, err)
 		}
 	}
 
-	replay, err := s.ReplayBalances()
+	replay, err := s.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
-	es, err := s.Entries()
+	es, err := s.Entries(ctx)
 	if err != nil {
 		t.Fatalf("entries: %v", err)
 	}
@@ -516,7 +529,7 @@ func TestEarningsMatchesJournal(t *testing.T) {
 		}
 	}
 	for _, m := range []string{"alice", "bob", "dev"} {
-		got, err := s.Earnings(m)
+		got, err := s.Earnings(ctx, m)
 		if err != nil {
 			t.Fatalf("Earnings(%s): %v", m, err)
 		}
@@ -528,7 +541,7 @@ func TestEarningsMatchesJournal(t *testing.T) {
 				earned[m],
 			)
 		}
-		if bal, err := s.Balance(m); err != nil || bal != replay[m] {
+		if bal, err := s.Balance(ctx, m); err != nil || bal != replay[m] {
 			t.Errorf(
 				"Balance(%s) = %d, %v; replay says %d",
 				m,
@@ -539,31 +552,32 @@ func TestEarningsMatchesJournal(t *testing.T) {
 		}
 	}
 
-	if got, _ := s.Earnings("bob"); got != 15 {
+	if got, _ := s.Earnings(ctx, "bob"); got != 15 {
 		t.Errorf("Earnings(bob) = %d, want 15", got)
 	}
 
-	if got, _ := s.Balance("bob"); got != 14 {
+	if got, _ := s.Balance(ctx, "bob"); got != 14 {
 		t.Errorf("Balance(bob) = %d, want 14", got)
 	}
 
-	if _, err := s.Earnings(""); err == nil {
+	if _, err := s.Earnings(ctx, ""); err == nil {
 		t.Error("Earnings(\"\") = nil error, want a refusal")
 	}
 }
 
 func TestMaxJobNum(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
-	if got, err := s.MaxJobNum(); err != nil || got != 0 {
+	if got, err := s.MaxJobNum(ctx); err != nil || got != 0 {
 		t.Fatalf("MaxJobNum() = %d, %v on an empty store; want 0, nil",
 			got, err)
 	}
-	if err := s.EnsureMember("dev"); err != nil {
+	if err := s.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("ensure dev: %v", err)
 	}
 	mustMetered := func(job string) {
 		t.Helper()
-		if err := s.InsertMetered(ledger.Metered{
+		if err := s.InsertMetered(ctx, ledger.Metered{
 			Job: job, Member: "dev", Node: "n_x", Model: "m-q4",
 			Prompt: 1, Output: 0,
 		}); err != nil {
@@ -572,17 +586,17 @@ func TestMaxJobNum(t *testing.T) {
 	}
 	mustMetered("j_3")
 	mustMetered("j_11")
-	if got, err := s.MaxJobNum(); err != nil || got != 11 {
+	if got, err := s.MaxJobNum(ctx); err != nil || got != 11 {
 		t.Fatalf("MaxJobNum() = %d, %v; want 11 — the numeric max, "+
 			"not the lexicographic one", got, err)
 	}
 
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: "dev", Groats: 1, Kind: "spend", Job: "j_27",
 	}); err != nil {
 		t.Fatalf("append: %v", err)
 	}
-	if got, err := s.MaxJobNum(); err != nil || got != 27 {
+	if got, err := s.MaxJobNum(ctx); err != nil || got != 27 {
 		t.Fatalf("MaxJobNum() = %d, %v; want 27 — the journal counts too",
 			got, err)
 	}

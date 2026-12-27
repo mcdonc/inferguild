@@ -16,12 +16,13 @@ import (
 )
 
 func openTestLedger(t *testing.T) *ledger.Store {
+	ctx := context.Background()
 	t.Helper()
-	s, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	s, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger open: %v", err)
 	}
-	if err := s.EnsureMember("dev"); err != nil {
+	if err := s.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("ensure dev: %v", err)
 	}
 	t.Cleanup(func() { s.Close() })
@@ -32,10 +33,11 @@ func openTestLedger(t *testing.T) *ledger.Store {
 // paths write it after the client's answer, so the test waits for
 // the row, not the response.
 func waitMetered(t *testing.T, s *ledger.Store, job string) *ledger.Metered {
+	ctx := context.Background()
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		m, err := s.Metered(job)
+		m, err := s.Metered(ctx, job)
 		if err != nil {
 			t.Fatalf("metered %s: %v", job, err)
 		}

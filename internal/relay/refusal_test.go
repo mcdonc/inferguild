@@ -1,6 +1,7 @@
 package relay_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"testing"
@@ -22,10 +23,11 @@ import (
 // call's own goroutine, so a poll window after the row lands is long
 // enough to catch one if one is ever going to post.
 func wantNoSpendEntry(t *testing.T, s *ledger.Store, job string) {
+	ctx := context.Background()
 	t.Helper()
 	deadline := time.Now().Add(500 * time.Millisecond)
 	for time.Now().Before(deadline) {
-		es, err := s.Entries()
+		es, err := s.Entries(ctx)
 		if err != nil {
 			t.Fatalf("entries: %v", err)
 		}

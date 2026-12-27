@@ -78,7 +78,7 @@ func (s *Surface) InvitePageHandler() http.Handler {
 			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 			return
 		}
-		switch v, err := s.InviteLookup(code); {
+		switch v, err := s.InviteLookup(req.Context(), code); {
 		case err == nil:
 			if wantsHTML(req) {
 				d := inviteData{

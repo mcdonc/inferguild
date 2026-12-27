@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -14,23 +15,24 @@ func proposeInto(
 	t *testing.T,
 	s *ledger.Store,
 	member, model, container, sha string,
-	context int,
+	contextWindow int,
 ) ledger.ModelProposal {
+	ctx := context.Background()
 	t.Helper()
-	if err := s.EnsureMember(member); err != nil {
+	if err := s.EnsureMember(ctx, member); err != nil {
 		t.Fatalf("EnsureMember(%s): %v", member, err)
 	}
 	p := &protocol.ModelPropose{
 		Model:     model,
 		Container: container,
 		Quant:     "q4_k_m",
-		Context:   context,
+		Context:   contextWindow,
 		Engine:    "llama.cpp",
 		Files: []protocol.ModelFile{
 			{Name: model + ".gguf", SHA256: sha, Bytes: 1000},
 		},
 	}
-	row, err := s.ProposeModel(member, "n_"+member, p, time.Now())
+	row, err := s.ProposeModel(ctx, member, "n_"+member, p, time.Now())
 	if err != nil {
 		t.Fatalf("propose %s/%s: %v", member, model, err)
 	}
@@ -40,10 +42,11 @@ func proposeInto(
 func shaOf(c byte) string { return strings.Repeat(string(c), 64) }
 
 func TestProposalLifecycle(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
 
-	pending, err := s.PendingProposals()
+	pending, err := s.PendingProposals(ctx)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -59,16 +62,16 @@ func TestProposalLifecycle(t *testing.T) {
 		t.Fatalf("queued draft is wrong: %+v", pending[0])
 	}
 
-	one, err := s.PendingProposal("daemon", "qwen3-14b-q4")
+	one, err := s.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
 	if err != nil || one == nil {
 		t.Fatalf("lookup: %v (row %v)", err, one)
 	}
-	none, err := s.PendingProposal("daemon", "other-model")
+	none, err := s.PendingProposal(ctx, "daemon", "other-model")
 	if err != nil || none != nil {
 		t.Fatalf("absent lookup: %v (row %v)", err, none)
 	}
 
-	decided, err := s.DecideProposal(
+	decided, err := s.DecideProposal(ctx,
 		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
 	)
 	if err != nil {
@@ -77,11 +80,14 @@ func TestProposalLifecycle(t *testing.T) {
 	if decided.Status != ledger.ProposalApproved {
 		t.Fatalf("decided status = %q", decided.Status)
 	}
-	if again, err := s.PendingProposal("daemon", "qwen3-14b-q4"); err != nil ||
-		again != nil {
+	if again, err := s.PendingProposal(
+		ctx,
+		"daemon",
+		"qwen3-14b-q4",
+	); err != nil || again != nil {
 		t.Fatalf("approved row still answers the queue: %v %v", again, err)
 	}
-	if _, err := s.DecideProposal(
+	if _, err := s.DecideProposal(ctx,
 		"daemon", "qwen3-14b-q4", ledger.ProposalDenied, "too late",
 		time.Now(),
 	); !errors.Is(err, ledger.ErrNotPending) {
@@ -90,12 +96,13 @@ func TestProposalLifecycle(t *testing.T) {
 }
 
 func TestProposalReplacePinsNewestWord(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	proposeInto(t, s, "daemon", "glm-4.7-flash", "gguf", shaOf('a'), 32768)
 	proposeInto(t, s, "daemon", "glm-4.7-flash", "safetensors", shaOf('b'),
 		131072)
 
-	pending, err := s.PendingProposals()
+	pending, err := s.PendingProposals(ctx)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -108,13 +115,13 @@ func TestProposalReplacePinsNewestWord(t *testing.T) {
 		t.Fatalf("the replaced draft kept the old word: %+v", pending[0])
 	}
 
-	if _, err := s.DecideProposal(
+	if _, err := s.DecideProposal(ctx,
 		"daemon", "glm-4.7-flash", ledger.ProposalApproved, "", time.Now(),
 	); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
 	proposeInto(t, s, "daemon", "glm-4.7-flash", "gguf", shaOf('c'), 32768)
-	pending, err = s.PendingProposals()
+	pending, err = s.PendingProposals(ctx)
 	if err != nil {
 		t.Fatalf("list after re-propose: %v", err)
 	}
@@ -131,15 +138,16 @@ func TestProposalReplacePinsNewestWord(t *testing.T) {
 // visible events carry it too. A fresh draft after a deny opens
 // clean — the decision never blocks a corrected proposal.
 func TestProposalDenyCarriesReason(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	proposeInto(t, s, "daemon", "mistral-7b-q4", "gguf", shaOf('a'), 32768)
 
-	if _, err := s.DecideProposal(
+	if _, err := s.DecideProposal(ctx,
 		"daemon", "mistral-7b-q4", ledger.ProposalDenied, "", time.Now(),
 	); err == nil {
 		t.Fatal("a deny without a reason was accepted")
 	}
-	decided, err := s.DecideProposal(
+	decided, err := s.DecideProposal(ctx,
 		"daemon", "mistral-7b-q4", ledger.ProposalDenied,
 		"that id names a model the guild does not stand behind",
 		time.Now(),
@@ -151,7 +159,7 @@ func TestProposalDenyCarriesReason(t *testing.T) {
 		decided.Reason == "" {
 		t.Fatalf("denied row lost its reason: %+v", decided)
 	}
-	events, err := s.Events("daemon")
+	events, err := s.Events(ctx, "daemon")
 	if err != nil {
 		t.Fatalf("events: %v", err)
 	}
@@ -160,19 +168,19 @@ func TestProposalDenyCarriesReason(t *testing.T) {
 	}
 
 	proposeInto(t, s, "daemon", "mistral-7b-q4", "gguf", shaOf('d'), 8192)
-	pending, err := s.PendingProposals()
+	pending, err := s.PendingProposals(ctx)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
 	if len(pending) != 1 {
 		t.Fatalf("queue holds %d drafts after the deny, want 1", len(pending))
 	}
-	if _, err := s.DecideProposal(
+	if _, err := s.DecideProposal(ctx,
 		"daemon", "mistral-7b-q4", ledger.ProposalApproved, "", time.Now(),
 	); err != nil {
 		t.Fatalf("approve after deny: %v", err)
 	}
-	events, err = s.Events("daemon")
+	events, err = s.Events(ctx, "daemon")
 	if err != nil {
 		t.Fatalf("events: %v", err)
 	}
@@ -182,11 +190,12 @@ func TestProposalDenyCarriesReason(t *testing.T) {
 }
 
 func TestProposalCollisionRead(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
 	proposeInto(t, s, "other", "qwen3-14b-q4", "gguf", shaOf('b'), 32768)
 
-	collide, err := s.PendingProposalsForModel("qwen3-14b-q4")
+	collide, err := s.PendingProposalsForModel(ctx, "qwen3-14b-q4")
 	if err != nil {
 		t.Fatalf("for-model read: %v", err)
 	}
@@ -196,28 +205,29 @@ func TestProposalCollisionRead(t *testing.T) {
 	if collide[0].Member == collide[1].Member {
 		t.Fatalf("both drafts name %q", collide[0].Member)
 	}
-	if lone, err := s.PendingProposalsForModel("nothing"); err != nil ||
+	if lone, err := s.PendingProposalsForModel(ctx, "nothing"); err != nil ||
 		len(lone) != 0 {
 		t.Fatalf("absent model read: %d %v", len(lone), err)
 	}
 }
 
 func TestProposalDecidedRowIsImmutable(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
-	if _, err := s.DecideProposal(
+	if _, err := s.DecideProposal(ctx,
 		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
 	); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if _, err := s.DecideProposal(
+	if _, err := s.DecideProposal(ctx,
 		"daemon", "qwen3-14b-q4", ledger.ProposalDenied, "rewrite",
 		time.Now(),
 	); !errors.Is(err, ledger.ErrNotPending) {
 		t.Fatalf("second decision gave %v, want ErrNotPending", err)
 	}
 
-	if _, err := s.DecideProposal(
+	if _, err := s.DecideProposal(ctx,
 		"nobody", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
 	); !errors.Is(err, ledger.ErrNotPending) {
 		t.Fatalf("decision on another member gave %v, want ErrNotPending", err)

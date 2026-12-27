@@ -6,6 +6,7 @@ package main
 // tree lives in cli.go; the daemon's body in main.go.
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"math"
@@ -30,8 +31,9 @@ func openAuthStores(
 		log.Error("auth on needs the ledger — --ledger names no store")
 		return nil, nil, 1
 	}
+	ctx := context.Background()
 	if n, err := credstore.ImportMemberTokensFile(
-		led, cfg.memberTokensPath,
+		ctx, led, cfg.memberTokensPath,
 	); err != nil {
 		log.Error("the member-token seed import failed", "err", err)
 		return nil, nil, 1
@@ -39,7 +41,9 @@ func openAuthStores(
 		log.Info("seeded member-token hashes from the file into the "+
 			"ledger", "count", n)
 	}
-	if n, err := credstore.ImportAPIKeysFile(led, cfg.apiKeysPath); err != nil {
+	if n, err := credstore.ImportAPIKeysFile(
+		ctx, led, cfg.apiKeysPath,
+	); err != nil {
 		log.Error("the API-key seed import failed", "err", err)
 		return nil, nil, 1
 	} else if n > 0 {

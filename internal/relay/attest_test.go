@@ -1,6 +1,7 @@
 package relay_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"testing"
@@ -13,9 +14,10 @@ import (
 )
 
 func TestUnknownDigestGetsNoDispatch(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	cat := &fakeRates{entries: map[string]fakeEntry{
@@ -138,9 +140,10 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 }
 
 func TestRepublishedCatalogRoutesNewDispatches(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	cat := &fakeRates{entries: map[string]fakeEntry{}}

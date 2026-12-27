@@ -1,6 +1,7 @@
 package relay_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"sort"
@@ -130,9 +131,10 @@ func groatsInOut(prompt, output, in, out int64) int64 {
 }
 
 func TestManifestPriceBillsInOut(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	cat := &fakeRates{entries: map[string]fakeEntry{
@@ -179,10 +181,10 @@ func TestManifestPriceBillsInOut(t *testing.T) {
 		want := groatsInOut(wantPrompt, wantOutput, 600, 300)
 		es := waitEntries(t, led, 1)
 		wantSpendEntry(t, es[0], "dev", "op", row.Job, "m-man", want)
-		if bal, err := led.Balance("dev"); err != nil || bal != -want {
+		if bal, err := led.Balance(ctx, "dev"); err != nil || bal != -want {
 			t.Fatalf("dev balance %d (err %v), want −%d", bal, err, want)
 		}
-		if bal, err := led.Balance("op"); err != nil || bal != want {
+		if bal, err := led.Balance(ctx, "op"); err != nil || bal != want {
 			t.Fatalf(
 				"op balance %d (err %v), want %d — the manifest's halves bill both legs",
 				bal,
@@ -196,9 +198,10 @@ func TestManifestPriceBillsInOut(t *testing.T) {
 }
 
 func TestManifestBandIsTheCeiling(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	cat := &fakeRates{entries: map[string]fakeEntry{
@@ -253,7 +256,7 @@ func TestManifestBandIsTheCeiling(t *testing.T) {
 		if es[0].Voided {
 			t.Fatal("the entry voided the credit — #336 posts it as earned")
 		}
-		if bal, err := led.Balance("op"); err != nil || bal != want {
+		if bal, err := led.Balance(ctx, "op"); err != nil || bal != want {
 			t.Fatalf(
 				"op earned %d (err %v), want %d — the credit posts as earned",
 				bal,

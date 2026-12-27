@@ -23,19 +23,20 @@ type sweepFixture struct {
 }
 
 func newSweepFixture(t *testing.T) *sweepFixture {
+	ctx := context.Background()
 	t.Helper()
 	start := time.Date(2026, 6, 7, 12, 0, 0, 0, time.UTC)
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	t.Cleanup(func() { led.Close() })
 	for _, m := range []string{"alice", "dev"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("ensure %s: %v", m, err)
 		}
 	}
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: "alice", Groats: 50, Kind: "earn",
 	}); err != nil {
 		t.Fatalf("append earn: %v", err)
@@ -55,8 +56,9 @@ func newSweepFixture(t *testing.T) *sweepFixture {
 }
 
 func sweepLogsOf(t *testing.T, led *ledger.Store) []ledger.SweepLogRow {
+	ctx := context.Background()
 	t.Helper()
-	logs, err := led.SweepLogs()
+	logs, err := led.SweepLogs(ctx)
 	if err != nil {
 		t.Fatalf("sweep logs: %v", err)
 	}
@@ -64,6 +66,7 @@ func sweepLogsOf(t *testing.T, led *ledger.Store) []ledger.SweepLogRow {
 }
 
 func TestSweepDaemonFeedsTheBox(t *testing.T) {
+	ctx := context.Background()
 	f := newSweepFixture(t)
 	f.sw.sweepOnce()
 	logs := sweepLogsOf(t, f.led)
@@ -73,10 +76,10 @@ func TestSweepDaemonFeedsTheBox(t *testing.T) {
 	if logs[0].Day != "2026-06-07T00:00:00Z" || logs[0].Groats != 5 {
 		t.Errorf("log row = %+v, want the day's 5 groats", logs[0])
 	}
-	if bal, _ := f.led.Balance("alice"); bal != 45 {
+	if bal, _ := f.led.Balance(ctx, "alice"); bal != 45 {
 		t.Errorf("alice balance = %d, want 45", bal)
 	}
-	if bal, _ := f.led.Balance(ledger.BoxMember); bal != 5 {
+	if bal, _ := f.led.Balance(ctx, ledger.BoxMember); bal != 5 {
 		t.Errorf("box balance = %d, want 5", bal)
 	}
 
@@ -90,15 +93,16 @@ func TestSweepDaemonFeedsTheBox(t *testing.T) {
 		t.Errorf("second log row = %q, want the next day's bucket", logs[1].Day)
 	}
 
-	if bal, _ := f.led.Balance("alice"); bal != 41 {
+	if bal, _ := f.led.Balance(ctx, "alice"); bal != 41 {
 		t.Errorf("alice balance = %d, want 41 after the second sweep", bal)
 	}
-	if bal, _ := f.led.Balance(ledger.BoxMember); bal != 9 {
+	if bal, _ := f.led.Balance(ctx, ledger.BoxMember); bal != 9 {
 		t.Errorf("box balance = %d, want 9", bal)
 	}
 }
 
 func TestSweepDaemonRestartWithinTheDayDedups(t *testing.T) {
+	ctx := context.Background()
 	f := newSweepFixture(t)
 	f.sw.sweepOnce()
 
@@ -116,7 +120,7 @@ func TestSweepDaemonRestartWithinTheDayDedups(t *testing.T) {
 		t.Errorf("log rows after the restart = %d, want 1 — "+
 			"each interval is swept once", len(logs))
 	}
-	if bal, _ := f.led.Balance("alice"); bal != 45 {
+	if bal, _ := f.led.Balance(ctx, "alice"); bal != 45 {
 		t.Errorf("alice balance = %d, want 45 — the restart swept nothing", bal)
 	}
 }
@@ -158,18 +162,19 @@ func TestSweepDaemonMultiDayCatchUp(t *testing.T) {
 }
 
 func TestSweepDaemonRetryRidesOutALock(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	t.Cleanup(func() { led.Close() })
 	for _, m := range []string{"alice", "dev"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("ensure %s: %v", m, err)
 		}
 	}
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: "alice", Groats: 50, Kind: "earn",
 	}); err != nil {
 		t.Fatalf("append earn: %v", err)
@@ -223,18 +228,19 @@ func TestSweepDaemonRetryRidesOutALock(t *testing.T) {
 	if strings.Contains(out, "loses its sweep") {
 		t.Errorf("log reports a lost sweep despite the retry: %s", out)
 	}
-	logs, _ := led.SweepLogs()
+	logs, _ := led.SweepLogs(ctx)
 	if len(logs) != 1 || logs[0].Day != day {
 		t.Errorf("log rows = %+v, want the one bucket %s", logs, day)
 	}
-	if bal, _ := led.Balance("alice"); bal != 45 {
+	if bal, _ := led.Balance(ctx, "alice"); bal != 45 {
 		t.Errorf("alice balance = %d, want 45 — the retry landed the sweep", bal)
 	}
 }
 
 func TestSweepDaemonRetryExhaustedLogsTheLoss(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
@@ -261,19 +267,20 @@ func TestSweepDaemonRetryExhaustedLogsTheLoss(t *testing.T) {
 		t.Errorf("log lacks the attempt count (retries+1 = 3): %s", out)
 	}
 
-	led2, err := ledger.Open(path)
+	led2, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen ledger: %v", err)
 	}
 	defer led2.Close()
-	if logs, _ := led2.SweepLogs(); len(logs) != 0 {
+	if logs, _ := led2.SweepLogs(ctx); len(logs) != 0 {
 		t.Errorf("log rows = %d, want 0 — a lost bucket writes nothing", len(logs))
 	}
 }
 
 func TestSweepRetryCancelDuringWait(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
@@ -305,9 +312,10 @@ func TestSweepRetryCancelDuringWait(t *testing.T) {
 }
 
 func TestSweepDaemonNoSurplusStillLogsTheDay(t *testing.T) {
+	ctx := context.Background()
 	f := newSweepFixture(t)
 
-	if _, err := f.led.Gift(
+	if _, err := f.led.Gift(ctx,
 		"alice", ledger.BoxMember, 50, "donation", -100,
 	); err != nil {
 		t.Fatalf("gift: %v", err)
@@ -324,33 +332,35 @@ func TestSweepDaemonNoSurplusStillLogsTheDay(t *testing.T) {
 }
 
 func TestSweepDaemonCancelledWritesNothing(t *testing.T) {
+	ctx := context.Background()
 	f := newSweepFixture(t)
 	f.sw.sweepOnce()
-	ctx, cancel := context.WithCancel(context.Background())
+	deadCtx, cancel := context.WithCancel(context.Background())
 	cancel()
-	f.sw.ctx = ctx
+	f.sw.ctx = deadCtx
 	f.sw.sweepOnce()
 	if logs := sweepLogsOf(t, f.led); len(logs) != 1 {
 		t.Errorf("log rows after the cancelled sweep = %d, want 1", len(logs))
 	}
-	if bal, _ := f.led.Balance("alice"); bal != 45 {
+	if bal, _ := f.led.Balance(ctx, "alice"); bal != 45 {
 		t.Errorf("alice balance = %d, want 45 — "+
 			"the cancelled sweep wrote nothing", bal)
 	}
 }
 
 func TestSweepCLI(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	for _, m := range []string{"alice", "dev"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("ensure %s: %v", m, err)
 		}
 	}
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: "alice", Groats: 50, Kind: "earn",
 	}); err != nil {
 		t.Fatalf("append earn: %v", err)
@@ -379,7 +389,7 @@ func TestSweepCLI(t *testing.T) {
 	if !strings.Contains(out, "preview") || !strings.Contains(out, "gives up 5") {
 		t.Fatalf("dry-run output %q lacks the plan", out)
 	}
-	entries, _ := led.Entries()
+	entries, _ := led.Entries(ctx)
 	for _, e := range entries {
 		if e.Kind == "sweep" {
 			t.Fatal("dry-run wrote a sweep entry")
@@ -394,7 +404,7 @@ func TestSweepCLI(t *testing.T) {
 	if !strings.Contains(out, "written") || !strings.Contains(out, "5 groats") {
 		t.Fatalf("sweep output %q lacks the feed", out)
 	}
-	if bal, _ := led.Balance(ledger.BoxMember); bal != 5 {
+	if bal, _ := led.Balance(ctx, ledger.BoxMember); bal != 5 {
 		t.Errorf("box balance = %d, want 5", bal)
 	}
 
@@ -416,7 +426,7 @@ func TestSweepCLI(t *testing.T) {
 	if !strings.Contains(out, "no member has a surplus") {
 		t.Fatalf("backfill output %q lacks the quiet day", out)
 	}
-	logs, _ := led.SweepLogs()
+	logs, _ := led.SweepLogs(ctx)
 	if len(logs) != 2 {
 		t.Errorf("log rows = %d, want 2 (today's feed + the backfill)", len(logs))
 	}
@@ -433,29 +443,34 @@ func TestSweepCLI(t *testing.T) {
 }
 
 func TestSweepLogRoute(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	defer led.Close()
 	for _, m := range []string{"alice", "dev"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("ensure %s: %v", m, err)
 		}
 	}
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: "alice", Groats: 50, Kind: "earn",
 	}); err != nil {
 		t.Fatalf("append earn: %v", err)
 	}
-	if _, err := led.Sweep(ledger.SweepOpts{
+	if _, err := led.Sweep(ctx, ledger.SweepOpts{
 		Day: "2026-06-07T00:00:00Z", Interval: "24h0m0s",
 		SliceBP: 1000, Now: time.Date(2026, 6, 7, 12, 0, 0, 0, time.UTC),
 	}); err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
-	if err := led.SetSweepOptOut("alice", "the assembly's decision"); err != nil {
+	if err := led.SetSweepOptOut(
+		ctx,
+		"alice",
+		"the assembly's decision",
+	); err != nil {
 		t.Fatalf("opt-out: %v", err)
 	}
 
@@ -495,17 +510,18 @@ func TestSweepLogRoute(t *testing.T) {
 }
 
 func TestSweepOptOutCLI(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	for _, m := range []string{"alice", "dev"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("ensure %s: %v", m, err)
 		}
 	}
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: "alice", Groats: 50, Kind: "earn",
 	}); err != nil {
 		t.Fatalf("append earn: %v", err)
@@ -518,7 +534,7 @@ func TestSweepOptOutCLI(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("opt-out exit = %d, want 0", code)
 	}
-	events, _ := led.Events("alice")
+	events, _ := led.Events(ctx, "alice")
 	if len(events) != 1 || events[0].Kind != ledger.EventSweepOptOut ||
 		events[0].Detail != "the assembly's decision" {
 		t.Fatalf("alice events = %+v, want the recorded decision", events)
@@ -528,7 +544,7 @@ func TestSweepOptOutCLI(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("sweep exit = %d, want 0", code)
 	}
-	if bal, _ := led.Balance("alice"); bal != 50 {
+	if bal, _ := led.Balance(ctx, "alice"); bal != 50 {
 		t.Errorf("alice balance = %d, want 50 — the opt-out holds", bal)
 	}
 
@@ -538,7 +554,7 @@ func TestSweepOptOutCLI(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("opt-in exit = %d, want 0", code)
 	}
-	if out, _ := led.SweepOptOuts(); len(out) != 0 {
+	if out, _ := led.SweepOptOuts(ctx); len(out) != 0 {
 		t.Errorf("opt-outs = %v, want empty after the opt-in", out)
 	}
 	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format("2006-01-02")
@@ -547,7 +563,7 @@ func TestSweepOptOutCLI(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("post-opt-in sweep exit = %d, want 0", code)
 	}
-	if bal, _ := led.Balance("alice"); bal != 45 {
+	if bal, _ := led.Balance(ctx, "alice"); bal != 45 {
 		t.Errorf("alice balance = %d, want 45 — the opt-in restored the sweep", bal)
 	}
 

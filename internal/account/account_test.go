@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -39,14 +40,15 @@ func newSurface(
 }
 
 func startAccountStack(t *testing.T) *accountStack {
+	ctx := context.Background()
 	t.Helper()
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
 	for _, m := range []string{"alice", "bob", "carol"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("ensure %s: %v", m, err)
 		}
 	}
@@ -56,21 +58,21 @@ func startAccountStack(t *testing.T) *accountStack {
 		{Debit: "alice", Credit: "bob", Groats: 12, Kind: "spend"},
 		{Debit: "bob", Credit: "carol", Groats: 2, Kind: "spend"},
 	} {
-		if _, err := led.Append(e); err != nil {
+		if _, err := led.Append(ctx, e); err != nil {
 			t.Fatalf("append: %v", err)
 		}
 	}
-	if err := led.SetFloor("alice", -50); err != nil {
+	if err := led.SetFloor(ctx, "alice", -50); err != nil {
 		t.Fatalf("set floor: %v", err)
 	}
 
 	idm := identity.NewMap(
 		map[string]string{"n_a": "ntok_a", "n_b": "ntok_b", "n_u": "ntok_u"},
 	)
-	if err := idm.Bind("n_a", "alice"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "alice"); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
-	if err := idm.Bind("n_b", "bob"); err != nil {
+	if err := idm.Bind(ctx, "n_b", "bob"); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
 
@@ -188,23 +190,24 @@ func TestAccountStatusRoute(t *testing.T) {
 }
 
 func TestAccountStatusRouteAgainstFingerprintStore(t *testing.T) {
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	ctx := context.Background()
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
 	for _, m := range []string{"alice", "bob"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("ensure %s: %v", m, err)
 		}
 	}
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "alice", Credit: "bob", Groats: 5, Kind: "spend",
 	}); err != nil {
 		t.Fatalf("append: %v", err)
 	}
 	nodes := credstore.NewNodeTokens(led)
-	if err := nodes.MintBound("n_a", "ntok_a", "alice", ""); err != nil {
+	if err := nodes.MintBound(ctx, "n_a", "ntok_a", "alice", ""); err != nil {
 		t.Fatalf("mint: %v", err)
 	}
 	h := hub.New(hub.Config{Store: nodes})
@@ -246,21 +249,22 @@ func TestAccountStatusRouteAgainstFingerprintStore(t *testing.T) {
 }
 
 func TestViewOfJoinsOwnNodesOnly(t *testing.T) {
+	ctx := context.Background()
 	s := startAccountStack(t)
 	idm := identity.NewMap(
 		map[string]string{"n_a": "ntok_a", "n_b": "ntok_b"},
 	)
-	if err := idm.Bind("n_a", "alice"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "alice"); err != nil {
 		t.Fatal(err)
 	}
-	if err := idm.Bind("n_b", "bob"); err != nil {
+	if err := idm.Bind(ctx, "n_b", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	h := hub.New(hub.Config{Store: idm})
 	t.Cleanup(h.Close)
 	acct := newSurface(idm, s.led, h)
 
-	v, err := acct.ViewOf("alice")
+	v, err := acct.ViewOf(ctx, "alice")
 	if err != nil {
 		t.Fatalf("ViewOf(alice): %v", err)
 	}
@@ -275,13 +279,13 @@ func TestViewOfJoinsOwnNodesOnly(t *testing.T) {
 	if v.Address != "" {
 		t.Errorf("alice's address = %q, want none on file", v.Address)
 	}
-	if err := s.led.RecordAddress("alice", "alice@example.com"); err != nil {
+	if err := s.led.RecordAddress(ctx, "alice", "alice@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.led.RecordAddress("bob", "bob@example.com"); err != nil {
+	if err := s.led.RecordAddress(ctx, "bob", "bob@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	v, err = acct.ViewOf("alice")
+	v, err = acct.ViewOf(ctx, "alice")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,8 +295,9 @@ func TestViewOfJoinsOwnNodesOnly(t *testing.T) {
 }
 
 func TestAccountWithoutLedgerIsUnavailable(t *testing.T) {
+	ctx := context.Background()
 	idm := identity.NewMap(map[string]string{"n_a": "ntok_a"})
-	if err := idm.Bind("n_a", "alice"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "alice"); err != nil {
 		t.Fatal(err)
 	}
 	h := hub.New(hub.Config{Store: idm})
@@ -332,32 +337,45 @@ func TestAccountWithoutLedgerIsUnavailable(t *testing.T) {
 // no oracle — instead of failing open (#412).
 type faultingStore struct{ err error }
 
-func (s *faultingStore) Lookup(string) (string, string, bool, error) {
+func (s *faultingStore) Lookup(
+	context.Context, string,
+) (string, string, bool, error) {
 	return "", "", false, s.err
 }
 
-func (s *faultingStore) Mint(string, string) error { return nil }
+func (s *faultingStore) Mint(context.Context, string, string) error {
+	return nil
+}
 
-func (s *faultingStore) Bind(string, string) error { return nil }
+func (s *faultingStore) Bind(context.Context, string, string) error {
+	return nil
+}
 
-func (s *faultingStore) Revoke(string) error { return nil }
+func (s *faultingStore) Revoke(context.Context, string) error {
+	return nil
+}
 
-func (s *faultingStore) RevokeMember(string) (int, error) { return 0, nil }
+func (s *faultingStore) RevokeMember(context.Context, string) (int, error) {
+	return 0, nil
+}
 
-func (s *faultingStore) List() ([]identity.Binding, error) { return nil, nil }
+func (s *faultingStore) List(context.Context) ([]identity.Binding, error) {
+	return nil, nil
+}
 
 // TestStatusRefusesAFaultedLookup pins the auth seam's half of the
 // fault split: the gate claims nothing about a credential, so a
 // fault answers the same 401 an unknown node does — with the
 // fault logged as the operator's signal (#412).
 func TestStatusRefusesAFaultedLookup(t *testing.T) {
+	ctx := context.Background()
 	var logs syncBuffer
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
-	if err := led.EnsureMember("ada"); err != nil {
+	if err := led.EnsureMember(ctx, "ada"); err != nil {
 		t.Fatalf("ensure ada: %v", err)
 	}
 

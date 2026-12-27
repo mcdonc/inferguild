@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -123,8 +124,9 @@ func inviteMux(
 	log *slog.Logger,
 	members ...string,
 ) (http.Handler, *ledger.Store, map[string]string) {
+	ctx := context.Background()
 	t.Helper()
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger.Open: %v", err)
 	}
@@ -137,10 +139,10 @@ func inviteMux(
 	t.Cleanup(func() { _ = os.Remove(memberTokensPath) })
 	keyBy := map[string]string{}
 	for _, m := range members {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember(%s): %v", m, err)
 		}
-		k, err := memberTokens.Issue(m)
+		k, err := memberTokens.Issue(ctx, m)
 		if err != nil {
 			t.Fatalf("Issue(%s): %v", m, err)
 		}
@@ -161,7 +163,7 @@ func inviteMux(
 		if limits.CosignerPct > pct {
 			pct = limits.CosignerPct
 		}
-		genesis, err := led.Genesis()
+		genesis, err := led.Genesis(ctx)
 		if err != nil {
 			t.Fatalf("Genesis: %v", err)
 		}
@@ -169,7 +171,7 @@ func inviteMux(
 		for {
 			tenured := true
 			for _, m := range members {
-				joined, _, _, err := led.MemberFacts(m)
+				joined, _, _, err := led.MemberFacts(ctx, m)
 				if err != nil {
 					t.Fatalf("MemberFacts(%s): %v", m, err)
 				}

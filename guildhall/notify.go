@@ -10,6 +10,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -113,6 +114,7 @@ func (m *founderMail) proposed(
 	subject, body := blessingMail(m.guild, member, node, p)
 	go func() {
 		if err := mail.SendWithRetry(
+			context.Background(),
 			m.sender, m.to, subject, body, mail.RetryCfg{},
 		); err != nil {
 			m.log.Warn(

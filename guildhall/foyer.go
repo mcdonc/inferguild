@@ -6,6 +6,7 @@ package main
 // this file is the seam between the flags and them.
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -24,8 +25,8 @@ func foyerSurfaceOf(
 	cat *catalog.Service,
 	base, name string,
 	rel *release.Channel,
-	inviteLookup func(string) (foyer.InviteView, error),
-	signup func(string, string) (foyer.SignupGrant, error),
+	inviteLookup func(context.Context, string) (foyer.InviteView, error),
+	signup func(context.Context, string, string) (foyer.SignupGrant, error),
 ) *foyer.Surface {
 	return &foyer.Surface{
 		Hub:          h,

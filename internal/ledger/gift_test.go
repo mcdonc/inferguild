@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"context"
 	"math"
 	"testing"
 
@@ -8,33 +9,34 @@ import (
 )
 
 func TestGiftMovesBalances(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob", "dev"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
 
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: "alice", Groats: 50, Kind: "earn",
 	}); err != nil {
 		t.Fatalf("append earn: %v", err)
 	}
-	id, err := s.Gift("alice", "bob", 30, "thanks for the help", -100)
+	id, err := s.Gift(ctx, "alice", "bob", 30, "thanks for the help", -100)
 	if err != nil {
 		t.Fatalf("Gift: %v", err)
 	}
 	if id <= 0 {
 		t.Fatalf("Gift id = %d, want a positive entry id", id)
 	}
-	if bal, _ := s.Balance("alice"); bal != 20 {
+	if bal, _ := s.Balance(ctx, "alice"); bal != 20 {
 		t.Errorf("alice balance = %d, want 20", bal)
 	}
-	if bal, _ := s.Balance("bob"); bal != 30 {
+	if bal, _ := s.Balance(ctx, "bob"); bal != 30 {
 		t.Errorf("bob balance = %d, want 30", bal)
 	}
 
-	replay, err := s.ReplayBalances()
+	replay, err := s.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -46,7 +48,7 @@ func TestGiftMovesBalances(t *testing.T) {
 		t.Errorf("replay sum = %d, want 0", sum)
 	}
 
-	entries, err := s.Entries()
+	entries, err := s.Entries(ctx)
 	if err != nil {
 		t.Fatalf("entries: %v", err)
 	}
@@ -67,7 +69,7 @@ func TestGiftMovesBalances(t *testing.T) {
 	}
 
 	for _, m := range []string{"alice", "bob"} {
-		rows, err := s.EntriesFor(m, 0)
+		rows, err := s.EntriesFor(ctx, m, 0)
 		if err != nil {
 			t.Fatalf("entries for %s: %v", m, err)
 		}
@@ -82,51 +84,53 @@ func TestGiftMovesBalances(t *testing.T) {
 		}
 	}
 
-	if e, _ := s.Earnings("bob"); e != 0 {
+	if e, _ := s.Earnings(ctx, "bob"); e != 0 {
 		t.Errorf("bob earnings = %d, want 0 — a gift is not earned", e)
 	}
 }
 
 func TestGiftFloorBound(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob", "dev"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
 
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: "alice", Groats: 50, Kind: "earn",
 	}); err != nil {
 		t.Fatalf("append earn: %v", err)
 	}
-	if err := s.SetFloor("alice", -5); err != nil {
+	if err := s.SetFloor(ctx, "alice", -5); err != nil {
 		t.Fatalf("SetFloor: %v", err)
 	}
 
-	if _, err := s.Gift("alice", "bob", 60, "", -100); err == nil {
+	if _, err := s.Gift(ctx, "alice", "bob", 60, "", -100); err == nil {
 		t.Error("gift past the floor accepted, want a refusal")
 	}
-	if bal, _ := s.Balance("alice"); bal != 50 {
+	if bal, _ := s.Balance(ctx, "alice"); bal != 50 {
 		t.Errorf("alice balance = %d after the refused gift, want 50", bal)
 	}
 
-	if _, err := s.Gift("alice", "bob", 55, "", -100); err != nil {
+	if _, err := s.Gift(ctx, "alice", "bob", 55, "", -100); err != nil {
 		t.Errorf("gift to the floor refused: %v", err)
 	}
 
-	if _, err := s.Gift("bob", "alice", 156, "", -100); err == nil {
+	if _, err := s.Gift(ctx, "bob", "alice", 156, "", -100); err == nil {
 		t.Error("gift past the default floor accepted, want a refusal")
 	}
-	if _, err := s.Gift("bob", "alice", 155, "", -100); err != nil {
+	if _, err := s.Gift(ctx, "bob", "alice", 155, "", -100); err != nil {
 		t.Errorf("gift to the default floor refused: %v", err)
 	}
 }
 
 func TestGiftRefusals(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
@@ -153,7 +157,7 @@ func TestGiftRefusals(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if _, err := s.Gift(c.from, c.to, c.groats, c.note,
+			if _, err := s.Gift(ctx, c.from, c.to, c.groats, c.note,
 				c.floorDefault); err == nil {
 				t.Errorf("Gift(%q, %q, %d) accepted, want a refusal",
 					c.from, c.to, c.groats)
@@ -162,7 +166,7 @@ func TestGiftRefusals(t *testing.T) {
 	}
 
 	for _, m := range []string{"alice", "bob"} {
-		if bal, _ := s.Balance(m); bal != 0 {
+		if bal, _ := s.Balance(ctx, m); bal != 0 {
 			t.Errorf("%s balance = %d after the refusals, want 0", m, bal)
 		}
 	}

@@ -32,6 +32,7 @@
 package foyer
 
 import (
+	"context"
 	"embed"
 	"net/http"
 	"regexp"
@@ -89,14 +90,14 @@ type Surface struct {
 	// word behind it. Nil means the route is not mounted: a
 	// guildhall with no ledger mints no invitations and answers no
 	// codes.
-	InviteLookup func(code string) (InviteView, error)
+	InviteLookup func(context.Context, string) (InviteView, error)
 	// Signup redeems one live invite code — the signup page's mint
 	// seam (#120), the guildhall's word behind the form: the gate,
 	// the grant, the key mint, all the redemption route's mechanics
 	// with pages instead of JSON. Nil means the signup routes are
 	// not mounted: a guildhall with no ledger or no key store mints
 	// nothing.
-	Signup func(code, name string) (SignupGrant, error)
+	Signup func(context.Context, string, string) (SignupGrant, error)
 }
 
 // ModelPulse is one row of the front door's live table: the

@@ -10,6 +10,7 @@ package apikey
 // is internal because the store's entry shape is unexported.
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -22,7 +23,8 @@ const (
 )
 
 func TestFuzzSeedKeyResolves(t *testing.T) {
-	member, label, ok, _ := fuzzStore().Lookup(fuzzKey)
+	ctx := context.Background()
+	member, label, ok, _ := fuzzStore().Lookup(ctx, fuzzKey)
 	if !ok || member != "demo" || label != "laptop" {
 		t.Fatalf("Lookup(fuzzKey) = (%q, %q, %v), want (demo, laptop, true)",
 			member, label, ok)
@@ -36,6 +38,7 @@ func fuzzStore() *Map {
 }
 
 func FuzzPresented(f *testing.F) {
+	ctx := context.Background()
 	f.Add("")
 	f.Add(" ")
 	f.Add(fuzzKey)
@@ -57,7 +60,7 @@ func FuzzPresented(f *testing.F) {
 			t.Fatalf("Fingerprint(%q) = %q, want 64 characters", s, fp)
 		}
 
-		member, label, ok, _ := fuzzStore().Lookup(s)
+		member, label, ok, _ := fuzzStore().Lookup(ctx, s)
 		if ok && (member != "demo" || label != "laptop") {
 			t.Fatalf("Lookup(%q) = (%q, %q), want the seed's member and "+
 				"label", s, member, label)

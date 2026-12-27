@@ -64,10 +64,12 @@ func (e AbsenceEpisode) Mailed() bool {
 }
 
 // SetAbsenceSeen moves one observed presence's last-seen forward.
-func (s *Store) SetAbsenceSeen(node, model string, at time.Time) error {
+func (s *Store) SetAbsenceSeen(
+	ctx context.Context, node, model string, at time.Time,
+) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.q.UpsertAbsenceSeen(context.Background(),
+	if err := s.q.UpsertAbsenceSeen(ctx,
 		queries.UpsertAbsenceSeenParams{
 			Node: node, Model: model, LastSeen: formatTS(at),
 		}); err != nil {
@@ -77,10 +79,10 @@ func (s *Store) SetAbsenceSeen(node, model string, at time.Time) error {
 }
 
 // AbsenceSeen returns every observation, ordered by node then model.
-func (s *Store) AbsenceSeen() ([]AbsenceSeen, error) {
+func (s *Store) AbsenceSeen(ctx context.Context) ([]AbsenceSeen, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.q.ListAbsenceSeen(context.Background())
+	rows, err := s.q.ListAbsenceSeen(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: absence seen list: %w", err)
 	}
@@ -101,10 +103,10 @@ func (s *Store) AbsenceSeen() ([]AbsenceSeen, error) {
 // DropAbsenceNode forgets every observation of one node — the
 // revoked or unbound node's rows are the sweep's garbage, not its
 // history.
-func (s *Store) DropAbsenceNode(node string) error {
+func (s *Store) DropAbsenceNode(ctx context.Context, node string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.q.DeleteAbsenceSeenNode(context.Background(), node); err != nil {
+	if err := s.q.DeleteAbsenceSeenNode(ctx, node); err != nil {
 		return fmt.Errorf("ledger: absence drop node %s: %w", node, err)
 	}
 	return nil
@@ -113,10 +115,12 @@ func (s *Store) DropAbsenceNode(node string) error {
 // DropAbsenceSeen forgets one model's observation on one node — the
 // model left the catalog, so the slot is no longer the guild's to
 // promise.
-func (s *Store) DropAbsenceSeen(node, model string) error {
+func (s *Store) DropAbsenceSeen(
+	ctx context.Context, node, model string,
+) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.q.DeleteAbsenceSeenModel(context.Background(),
+	if _, err := s.q.DeleteAbsenceSeenModel(ctx,
 		queries.DeleteAbsenceSeenModelParams{Node: node, Model: model}); err != nil {
 		return fmt.Errorf("ledger: absence drop seen %s/%s: %w",
 			node, model, err)
@@ -127,14 +131,17 @@ func (s *Store) DropAbsenceSeen(node, model string) error {
 // SetAbsenceEpisode stores one episode whole: the upsert is the
 // episode's only writer shape — the sweep reads, decides, and writes
 // the row back, so no field-level partial update exists to drift.
-func (s *Store) SetAbsenceEpisode(ep AbsenceEpisode) error {
+func (s *Store) SetAbsenceEpisode(
+	ctx context.Context,
+	ep AbsenceEpisode,
+) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	mailed := ""
 	if ep.Mailed() {
 		mailed = formatTS(ep.MailedAt)
 	}
-	if err := s.q.UpsertAbsenceEpisode(context.Background(),
+	if err := s.q.UpsertAbsenceEpisode(ctx,
 		queries.UpsertAbsenceEpisodeParams{
 			Subject: ep.Subject, Kind: ep.Kind, Detail: ep.Detail,
 			OpenedAt: formatTS(ep.OpenedAt), MailedAt: mailed,
@@ -147,11 +154,11 @@ func (s *Store) SetAbsenceEpisode(ep AbsenceEpisode) error {
 
 // AbsenceEpisode reads one episode; ok is false when none is open.
 func (s *Store) AbsenceEpisode(
-	subject, kind string,
+	ctx context.Context, subject, kind string,
 ) (AbsenceEpisode, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.q.GetAbsenceEpisode(context.Background(),
+	r, err := s.q.GetAbsenceEpisode(ctx,
 		queries.GetAbsenceEpisodeParams{Subject: subject, Kind: kind})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -171,10 +178,10 @@ func (s *Store) AbsenceEpisode(
 // AbsenceEpisodes returns every open episode, ordered by kind then
 // subject — the sweep's GC pass walks it to forget episodes whose
 // subject the hall no longer tracks.
-func (s *Store) AbsenceEpisodes() ([]AbsenceEpisode, error) {
+func (s *Store) AbsenceEpisodes(ctx context.Context) ([]AbsenceEpisode, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.q.ListAbsenceEpisodes(context.Background())
+	rows, err := s.q.ListAbsenceEpisodes(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: absence episodes: %w", err)
 	}
@@ -192,10 +199,12 @@ func (s *Store) AbsenceEpisodes() ([]AbsenceEpisode, error) {
 // DropAbsenceEpisode closes one episode: the subject reappeared, or
 // the hall no longer tracks it. Nothing keeps a closed episode —
 // recurrence after a fresh hold opens a fresh row.
-func (s *Store) DropAbsenceEpisode(subject, kind string) error {
+func (s *Store) DropAbsenceEpisode(
+	ctx context.Context, subject, kind string,
+) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.q.DeleteAbsenceEpisode(context.Background(),
+	if err := s.q.DeleteAbsenceEpisode(ctx,
 		queries.DeleteAbsenceEpisodeParams{
 			Subject: subject, Kind: kind,
 		}); err != nil {
@@ -208,10 +217,12 @@ func (s *Store) DropAbsenceEpisode(subject, kind string) error {
 // AbsenceOwnerMailDay reads the UTC day of the member's last owner
 // mail — the daily cap's memory. ok is false when the member has
 // been mailed nothing yet.
-func (s *Store) AbsenceOwnerMailDay(member string) (string, bool, error) {
+func (s *Store) AbsenceOwnerMailDay(
+	ctx context.Context, member string,
+) (string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	day, err := s.q.GetAbsenceOwnerDay(context.Background(), member)
+	day, err := s.q.GetAbsenceOwnerDay(ctx, member)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", false, nil
@@ -226,10 +237,12 @@ func (s *Store) AbsenceOwnerMailDay(member string) (string, bool, error) {
 // went out — the cap's write. The sweep sets it only after the send
 // succeeded, so a dead relay holds the episode open instead of
 // spending the member's day on nothing.
-func (s *Store) SetAbsenceOwnerMailDay(member, day string) error {
+func (s *Store) SetAbsenceOwnerMailDay(
+	ctx context.Context, member, day string,
+) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.q.SetAbsenceOwnerDay(context.Background(),
+	if err := s.q.SetAbsenceOwnerDay(ctx,
 		queries.SetAbsenceOwnerDayParams{Member: member, Day: day}); err != nil {
 		return fmt.Errorf("ledger: absence owner day %s: %w", member, err)
 	}

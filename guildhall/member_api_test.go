@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -23,15 +24,16 @@ func memberHall(t *testing.T) (
 	membertoken.Store,
 	apikey.Store,
 ) {
+	ctx := context.Background()
 	t.Helper()
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
 	memberTokens := credstore.NewMemberTokens(led)
 	toks := credstore.NewAPIKeys(led)
-	if err := led.EnsureMember("ada"); err != nil {
+	if err := led.EnsureMember(ctx, "ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil, 0,
@@ -70,11 +72,12 @@ func memberDo(
 func mintedInvitation(
 	t *testing.T, led *ledger.Store, invitee, code string,
 ) *ledger.Invitation {
+	ctx := context.Background()
 	t.Helper()
-	if err := led.EnsureMember("founder"); err != nil {
+	if err := led.EnsureMember(ctx, "founder"); err != nil {
 		t.Fatalf("EnsureMember(founder): %v", err)
 	}
-	inv, err := led.SelfExecuteInvitation(
+	inv, err := led.SelfExecuteInvitation(ctx,
 		invitee, invitee+"@example.com", "climbing partner",
 		"founder", code, time.Now().Add(24*time.Hour),
 	)
@@ -85,6 +88,7 @@ func mintedInvitation(
 }
 
 func TestRedeemMintsOnce(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, _ := memberHall(t)
 	inv := mintedInvitation(t, led, "cy", "inv_TESTCREW23")
 
@@ -104,7 +108,7 @@ func TestRedeemMintsOnce(t *testing.T) {
 		!strings.HasPrefix(reply.Token, membertoken.Prefix) {
 		t.Fatalf("mint shape: %+v", reply)
 	}
-	if _, ok := memberTokens.Lookup(reply.Token); !ok {
+	if _, ok := memberTokens.Lookup(ctx, reply.Token); !ok {
 		t.Fatal("the minted token does not answer its account")
 	}
 
@@ -118,7 +122,7 @@ func TestRedeemMintsOnce(t *testing.T) {
 		t.Fatalf("second redeem: %d %s, want 404", sc, body)
 	}
 
-	if err := led.EnsureMember("cy"); err != nil {
+	if err := led.EnsureMember(ctx, "cy"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 }
@@ -194,6 +198,7 @@ func TestRedeemGrantsExactlyOnceUnderRace(t *testing.T) {
 }
 
 func TestRedeemRefuses(t *testing.T) {
+	ctx := context.Background()
 	srv, led, _, _ := memberHall(t)
 	wrong := mintedInvitation(t, led, "cy", "inv_WR9NGNAME2")
 
@@ -203,7 +208,7 @@ func TestRedeemRefuses(t *testing.T) {
 		t.Fatalf("wrong name: %d %s", rsc, rbody)
 	}
 	expired := mintedInvitation(t, led, "old", "inv_SPENTAGE23")
-	if err := led.GrantInvitation(expired.ID, "aa64"); err != nil {
+	if err := led.GrantInvitation(ctx, expired.ID, "aa64"); err != nil {
 		t.Fatalf("grant: %v", err)
 	}
 	rsc, rbody = memberDo(t, srv, "", "POST",
@@ -224,6 +229,7 @@ func TestRedeemRefuses(t *testing.T) {
 }
 
 func TestTokenMintIsMemberScoped(t *testing.T) {
+	ctx := context.Background()
 	srv, _, memberTokens, toks := memberHall(t)
 
 	adaToken := mustMemberToken(t, memberTokens, "ada")
@@ -241,7 +247,7 @@ func TestTokenMintIsMemberScoped(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &mint); err != nil {
 		t.Fatalf("decode mint: %v (%s)", err, body)
 	}
-	member, label, ok, _ := toks.Lookup(mint.Token)
+	member, label, ok, _ := toks.Lookup(ctx, mint.Token)
 	if !ok || member != "ada" || label != "laptop-openai" {
 		t.Fatalf("minted token bound wrong: %q %q %v", member, label, ok)
 	}
@@ -250,7 +256,7 @@ func TestTokenMintIsMemberScoped(t *testing.T) {
 		`{"token":"`+mint.Token+`"}`); sc != http.StatusNotFound {
 		t.Fatalf("foreign revoke: %d %s, want 404", sc, body)
 	}
-	if _, _, ok, _ := toks.Lookup(mint.Token); !ok {
+	if _, _, ok, _ := toks.Lookup(ctx, mint.Token); !ok {
 		t.Fatal("a foreign revoke killed the token")
 	}
 
@@ -258,17 +264,18 @@ func TestTokenMintIsMemberScoped(t *testing.T) {
 		`{"token":"`+mint.Token+`"}`); sc != http.StatusOK {
 		t.Fatalf("owner revoke: %d %s", sc, body)
 	}
-	if _, _, ok, _ := toks.Lookup(mint.Token); ok {
+	if _, _, ok, _ := toks.Lookup(ctx, mint.Token); ok {
 		t.Fatal("the owner's revoke left the token standing")
 	}
 }
 
 func TestTabIsTheMembersOwn(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, _ := memberHall(t)
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("EnsureMember(dev): %v", err)
 	}
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "ada", Credit: "dev", Groats: 5, Kind: "test-spend",
 	}); err != nil {
 		t.Fatalf("append: %v", err)
@@ -301,15 +308,16 @@ func TestTabIsTheMembersOwn(t *testing.T) {
 }
 
 func TestTabCarriesOnlyTheNewestEntries(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, _ := memberHall(t)
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("EnsureMember(dev): %v", err)
 	}
 
 	const n = 25
 	var ids []int64
 	for i := 0; i < n; i++ {
-		id, err := led.Append(ledger.Entry{
+		id, err := led.Append(ctx, ledger.Entry{
 			Debit: "ada", Credit: "dev", Groats: 1, Kind: "test-spend",
 		})
 		if err != nil {
@@ -342,6 +350,7 @@ func TestTabCarriesOnlyTheNewestEntries(t *testing.T) {
 }
 
 func TestAddressLandsInTheLedger(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 
@@ -350,7 +359,7 @@ func TestAddressLandsInTheLedger(t *testing.T) {
 	if sc != http.StatusOK {
 		t.Fatalf("address: %d %s", sc, body)
 	}
-	events, err := led.Events("ada")
+	events, err := led.Events(ctx, "ada")
 	if err != nil {
 		t.Fatalf("events: %v", err)
 	}
@@ -388,7 +397,7 @@ func TestAddressLandsInTheLedger(t *testing.T) {
 		`{"address":"bob@example.com"}`); sc != http.StatusOK {
 		t.Fatalf("bob's re-point: %d %s", sc, body)
 	}
-	adaEvents, err := led.Events("ada")
+	adaEvents, err := led.Events(ctx, "ada")
 	if err != nil {
 		t.Fatalf("ada events: %v", err)
 	}
@@ -417,6 +426,7 @@ func TestAddressLandsInTheLedger(t *testing.T) {
 }
 
 func TestNodeMintRoutePinsTheShapes(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 
@@ -436,7 +446,7 @@ func TestNodeMintRoutePinsTheShapes(t *testing.T) {
 		t.Fatalf("mint reply = %s (%v), want ada's node identity", body, err)
 	}
 
-	tok, member, ok, _ := credstore.NewNodeTokens(led).Lookup(minted.NodeID)
+	tok, member, ok, _ := credstore.NewNodeTokens(led).Lookup(ctx, minted.NodeID)
 	_ = tok
 	if !ok || member != "ada" {
 		t.Fatalf("the minted identity did not bind: lookup (%q, %q, %v)",
@@ -486,8 +496,9 @@ func TestNodeMintRoutePinsTheShapes(t *testing.T) {
 func mustMemberToken(
 	t *testing.T, memberTokens membertoken.Store, member string,
 ) string {
+	ctx := context.Background()
 	t.Helper()
-	k, err := memberTokens.Issue(member)
+	k, err := memberTokens.Issue(ctx, member)
 	if err != nil {
 		t.Fatalf("Issue(%s): %v", member, err)
 	}
@@ -495,11 +506,12 @@ func mustMemberToken(
 }
 
 func TestFounderTokenRoutes(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, toks := memberHall(t)
-	if err := led.EnsureMember("brin"); err != nil {
+	if err := led.EnsureMember(ctx, "brin"); err != nil {
 		t.Fatalf("EnsureMember(brin): %v", err)
 	}
-	if err := led.Elevate("brin", "the assembly's decision"); err != nil {
+	if err := led.Elevate(ctx, "brin", "the assembly's decision"); err != nil {
 		t.Fatalf("Elevate(brin): %v", err)
 	}
 	brinToken := mustMemberToken(t, memberTokens, "brin")
@@ -522,7 +534,7 @@ func TestFounderTokenRoutes(t *testing.T) {
 		minted.Token == "" {
 		t.Fatalf("mint reply lost the mint: %s", body)
 	}
-	if m, label, ok, _ := toks.Lookup(minted.Token); !ok ||
+	if m, label, ok, _ := toks.Lookup(ctx, minted.Token); !ok ||
 		m != "ada" || label != "laptop-openai" {
 		t.Fatalf("the minted token does not answer as ada's")
 	}
@@ -553,7 +565,7 @@ func TestFounderTokenRoutes(t *testing.T) {
 	if !strings.Contains(body, `"revoked": 1`) {
 		t.Fatalf("revoke reply lost the count: %s", body)
 	}
-	if _, _, ok, _ := toks.Lookup(minted.Token); ok {
+	if _, _, ok, _ := toks.Lookup(ctx, minted.Token); ok {
 		t.Fatal("the revoked token still answers")
 	}
 	sc, _ = memberDo(t, srv, brinToken, "POST",
@@ -570,13 +582,14 @@ func TestFounderTokenRoutes(t *testing.T) {
 }
 
 func TestFounderGateHonorsTheFounderName(t *testing.T) {
+	ctx := context.Background()
 
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
-	if err := led.EnsureMember("first"); err != nil {
+	if err := led.EnsureMember(ctx, "first"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 	memberTokens, err := membertoken.CreateFile(

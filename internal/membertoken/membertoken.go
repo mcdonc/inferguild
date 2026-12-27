@@ -26,6 +26,7 @@
 package membertoken
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -57,10 +58,10 @@ type entry struct {
 // lookup, revoke, sweep. The file store and the ledger-backed
 // store in internal/credstore both implement it (#232).
 type Store interface {
-	Issue(member string) (string, error)
-	Lookup(presented string) (string, bool)
-	Revoke(presented string) error
-	RevokeMember(member string) (int, error)
+	Issue(ctx context.Context, member string) (string, error)
+	Lookup(ctx context.Context, presented string) (string, bool)
+	Revoke(ctx context.Context, presented string) error
+	RevokeMember(ctx context.Context, member string) (int, error)
 }
 
 // Mint mints a member token and its storage hash without touching
@@ -91,7 +92,7 @@ func NewMap(m map[string]string) *Map {
 
 // Issue mints a key for member and records its hash. The plaintext
 // is returned once — nothing in the store can reproduce it.
-func (s *Map) Issue(member string) (string, error) {
+func (s *Map) Issue(ctx context.Context, member string) (string, error) {
 	key, h, err := generate(member)
 	if err != nil {
 		return "", err
@@ -109,7 +110,7 @@ func (s *Map) Issue(member string) (string, error) {
 // an unknown, revoked, or empty key — every failure is the same
 // failure, and the caller answers every one of them with the same
 // 401 (no oracle).
-func (s *Map) Lookup(presented string) (string, bool) {
+func (s *Map) Lookup(ctx context.Context, presented string) (string, bool) {
 	if presented == "" {
 		return "", false
 	}
@@ -125,7 +126,7 @@ func (s *Map) Lookup(presented string) (string, bool) {
 // Revoke deletes a key by its plaintext. An unknown key is an
 // error — the operator's typo should not succeed silently
 // (identity.Store's rule, kept here).
-func (s *Map) Revoke(presented string) error {
+func (s *Map) Revoke(ctx context.Context, presented string) error {
 	if presented == "" {
 		return fmt.Errorf("membertoken: revoke needs a key, not an empty string")
 	}
@@ -142,7 +143,7 @@ func (s *Map) Revoke(presented string) error {
 // RevokeMember deletes every key bound to member and returns the
 // count (#186). Zero is a normal answer — the disable sweep wants
 // one honest number per store — not an error.
-func (s *Map) RevokeMember(member string) (int, error) {
+func (s *Map) RevokeMember(ctx context.Context, member string) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf(
 			"membertoken: revoke needs a member, not an empty string")
@@ -221,7 +222,7 @@ func CreateFile(path string) (*File, error) {
 // redemption route — so the write takes internal/lockfile's
 // exclusive lock across load, mutate, and save: concurrent mints
 // serialize, and neither credential is lost.
-func (s *File) Issue(member string) (string, error) {
+func (s *File) Issue(ctx context.Context, member string) (string, error) {
 	key, h, err := generate(member)
 	if err != nil {
 		return "", err
@@ -250,7 +251,7 @@ func (s *File) Issue(member string) (string, error) {
 // lock covers the read too — every request's auth serializes
 // behind this mutex plus one disk read (phase-0 scale, deliberate:
 // the fresh read is what makes revocation immediate).
-func (s *File) Lookup(presented string) (string, bool) {
+func (s *File) Lookup(ctx context.Context, presented string) (string, bool) {
 	if presented == "" {
 		return "", false
 	}
@@ -268,7 +269,7 @@ func (s *File) Lookup(presented string) (string, bool) {
 }
 
 // Revoke implements the shared method set; see Map.Revoke.
-func (s *File) Revoke(presented string) error {
+func (s *File) Revoke(ctx context.Context, presented string) error {
 	if presented == "" {
 		return fmt.Errorf("membertoken: revoke needs a key, not an empty string")
 	}
@@ -289,7 +290,7 @@ func (s *File) Revoke(presented string) error {
 }
 
 // RevokeMember implements the shared method set; see Map.RevokeMember.
-func (s *File) RevokeMember(member string) (int, error) {
+func (s *File) RevokeMember(ctx context.Context, member string) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf(
 			"membertoken: revoke needs a member, not an empty string")

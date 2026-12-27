@@ -61,6 +61,7 @@ func startMisbehavStack(
 	engineHandler http.Handler,
 	wantActive bool,
 ) *misbehavStack {
+	ctx := context.Background()
 	t.Helper()
 
 	cl := newCatalogLoop(t)
@@ -72,20 +73,20 @@ func startMisbehavStack(
 		Catalog: cl.Hub,
 		Log:     log,
 	})
-	led, err := ledger.Open(t.TempDir() + "/ledger.db")
+	led, err := ledger.Open(ctx, t.TempDir()+"/ledger.db")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
 	// Fund the member so the preflight floor gate does not refuse
 	// before dispatch — the harness is about the engine, not credits.
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatal(err)
 	}
-	if err := led.EnsureMember("sponsor"); err != nil {
+	if err := led.EnsureMember(ctx, "sponsor"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "sponsor", Credit: "dev", Groats: 1_000_000, Kind: "gift",
 	}); err != nil {
 		t.Fatal(err)
@@ -190,10 +191,11 @@ const mbBody = `{"model":"mock-8b-q4","stream":true,` +
 
 // findRow scans the relay's job-id space for the first metering row.
 func findRow(t *testing.T, led *ledger.Store) (string, *ledger.Metered) {
+	ctx := context.Background()
 	t.Helper()
 	for i := 1; i < 50; i++ {
 		id := fmt.Sprintf("j_%d", i)
-		row, err := led.Metered(id)
+		row, err := led.Metered(ctx, id)
 		if err == nil && row != nil {
 			return id, row
 		}

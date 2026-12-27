@@ -1,6 +1,7 @@
 package foyer_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -13,8 +14,8 @@ import (
 
 func startSignupPage(
 	t *testing.T,
-	lookup func(string) (foyer.InviteView, error),
-	signup func(string, string) (foyer.SignupGrant, error),
+	lookup func(context.Context, string) (foyer.InviteView, error),
+	signup func(context.Context, string, string) (foyer.SignupGrant, error),
 	prefix string,
 ) *httptest.Server {
 	t.Helper()
@@ -34,7 +35,7 @@ func startSignupSurface(t *testing.T, s *foyer.Surface) *httptest.Server {
 	return srv
 }
 
-func liveLookup(code string) (foyer.InviteView, error) {
+func liveLookup(_ context.Context, code string) (foyer.InviteView, error) {
 	if code != "inv_TESTCREW23" {
 		if code == "inv_DEADCAFE99" {
 			return foyer.InviteView{}, foyer.ErrInviteExpired
@@ -101,7 +102,7 @@ func TestSignupPageRefusals(t *testing.T) {
 // a code the ledger may well hold, and one the invitee then takes
 // to their sponsor, who can find nothing wrong.
 func TestSignupPageBrokenLedgerRefusal(t *testing.T) {
-	broken := func(string) (foyer.InviteView, error) {
+	broken := func(context.Context, string) (foyer.InviteView, error) {
 		return foyer.InviteView{}, foyer.ErrInviteUnreadable
 	}
 	srv := startSignupPage(t, broken, nil, "")
@@ -119,7 +120,7 @@ func TestSignupPageBrokenLedgerRefusal(t *testing.T) {
 func TestSignupFormMints(t *testing.T) {
 	var gotCode, gotName string
 	srv := startSignupPage(t, liveLookup,
-		func(code, name string) (foyer.SignupGrant, error) {
+		func(_ context.Context, code, name string) (foyer.SignupGrant, error) {
 			gotCode, gotName = code, name
 			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
 		}, "")
@@ -213,7 +214,10 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 	srv := startSignupSurface(t, &foyer.Surface{
 		Name: "Longhall", Origin: "http://127.0.0.1:8080",
 		InviteLookup: liveLookup,
-		Signup: func(code, name string) (foyer.SignupGrant, error) {
+		Signup: func(
+			_ context.Context,
+			code, name string,
+		) (foyer.SignupGrant, error) {
 			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
 		},
 		Releases: true,
@@ -266,7 +270,10 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 	srv := startSignupSurface(t, &foyer.Surface{
 		Name: "Longhall", Origin: "ftp://127.0.0.1:8080",
 		InviteLookup: liveLookup,
-		Signup: func(code, name string) (foyer.SignupGrant, error) {
+		Signup: func(
+			_ context.Context,
+			code, name string,
+		) (foyer.SignupGrant, error) {
 			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
 		},
 	})
@@ -307,7 +314,7 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 
 func TestSignupFormFaults(t *testing.T) {
 	srv := startSignupPage(t, liveLookup,
-		func(code, name string) (foyer.SignupGrant, error) {
+		func(_ context.Context, code, name string) (foyer.SignupGrant, error) {
 			switch code {
 			case "inv_DEADCAFE99":
 				return foyer.SignupGrant{}, foyer.ErrInviteExpired
@@ -391,7 +398,7 @@ func TestSignupFormFaults(t *testing.T) {
 
 func TestSignupPrefixTwins(t *testing.T) {
 	srv := startSignupPage(t, liveLookup,
-		func(string, string) (foyer.SignupGrant, error) {
+		func(context.Context, string, string) (foyer.SignupGrant, error) {
 			return foyer.SignupGrant{Member: "cy", Token: "mt_one"}, nil
 		}, "/my/hall")
 	status, body := get(t, srv.URL+"/my/hall/signup/inv_TESTCREW23")
@@ -419,13 +426,13 @@ func TestInvitePageLinksSignup(t *testing.T) {
 
 func startInvitePageFull(
 	t *testing.T,
-	lookup func(string) (foyer.InviteView, error),
+	lookup func(context.Context, string) (foyer.InviteView, error),
 ) *httptest.Server {
 	t.Helper()
 	s := &foyer.Surface{
 		Name: "Longhall", Origin: "http://127.0.0.1:8080",
 		InviteLookup: lookup,
-		Signup: func(string, string) (foyer.SignupGrant, error) {
+		Signup: func(context.Context, string, string) (foyer.SignupGrant, error) {
 			return foyer.SignupGrant{}, nil
 		},
 	}

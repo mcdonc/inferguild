@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -43,6 +44,43 @@ func (s *scriptedSender) callCount() int {
 	return s.calls
 }
 
+// cancelOnFirstSender answers with a temporary refusal and cancels
+// the captured ctx on its first call — a shutdown landing while the
+// first attempt is in flight, so the loop reaches the backoff wait
+// with the ctx already done.
+type cancelOnFirstSender struct {
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (s *cancelOnFirstSender) Send(_, _, _ string) error {
+	s.calls++
+	s.cancel()
+	return softReject
+}
+
+func TestSendWithRetryCancelledInterruptsBackoff(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := &cancelOnFirstSender{cancel: cancel}
+	// The backoff is long enough that a loop ignoring the ctx would
+	// answer with the budget sentence after another attempt, not the
+	// cancellation; the select must cut the wait short instead.
+	err := SendWithRetry(ctx, s, "cy@example.com", "your invitation",
+		"body", RetryCfg{
+			Budget:     2 * time.Second,
+			Backoff:    1 * time.Second,
+			MaxBackoff: 1 * time.Second,
+		})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v; want the cancellation wrapped", err)
+	}
+	if s.calls != 1 {
+		t.Fatalf("%d attempts; want exactly one — the wait was cut short",
+			s.calls)
+	}
+}
+
 var fastRetry = RetryCfg{
 	Budget:     500 * time.Millisecond,
 	Backoff:    10 * time.Millisecond,
@@ -54,7 +92,7 @@ func TestSendWithRetryRetriesTemporary(t *testing.T) {
 		replies: []error{softReject},
 		repeat:  nil,
 	}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		s, "cy@example.com", "your invitation", "body", fastRetry,
 	)
 	if err != nil {
@@ -71,7 +109,7 @@ func TestSendWithRetryRetriesTemporary(t *testing.T) {
 
 func TestSendWithRetryStopsAtPermanent(t *testing.T) {
 	s := &scriptedSender{repeat: hardReject}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		s, "cy@example.com", "your invitation", "body", fastRetry,
 	)
 	if err == nil {
@@ -89,7 +127,7 @@ func TestSendWithRetryStopsAtPermanent(t *testing.T) {
 func TestSendWithRetryTransportFailureNoRetry(t *testing.T) {
 	blip := errors.New("mail: dial 127.0.0.1:25: connection refused")
 	s := &scriptedSender{repeat: blip}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		s, "cy@example.com", "your invitation", "body", fastRetry,
 	)
 	if !errors.Is(err, blip) {
@@ -102,7 +140,7 @@ func TestSendWithRetryTransportFailureNoRetry(t *testing.T) {
 
 func TestSendWithRetryBudgetExhausted(t *testing.T) {
 	s := &scriptedSender{repeat: softReject}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		s, "cy@example.com", "your invitation", "body", fastRetry,
 	)
 	if err == nil {
@@ -160,7 +198,7 @@ func TestSendWithRetryQuitPhaseNoRetry(t *testing.T) {
 	quitFail := fmt.Errorf("%w: %w", errQuitDelivered,
 		&textproto.Error{Code: 421, Msg: "closing transmission channel"})
 	s := &scriptedSender{repeat: quitFail}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		s, "cy@example.com", "your invitation", "body", fastRetry,
 	)
 	if !errors.Is(err, errQuitDelivered) {
@@ -323,7 +361,7 @@ func TestSendWithRetryAgainstGreylistRelay(t *testing.T) {
 	sender := &SMTP{
 		Addr: g.ln.Addr().String(), From: "hall@guild.example",
 	}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		sender, "cy@example.com", "your invitation",
 		"You are invited.\n",
 		RetryCfg{
@@ -365,7 +403,7 @@ func TestSendWithRetryStopsAtQuitRefusal(t *testing.T) {
 	sender := &SMTP{
 		Addr: g.ln.Addr().String(), From: "hall@guild.example",
 	}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		sender, "cy@example.com", "your invitation",
 		"You are invited.\n", fastRetry,
 	)

@@ -32,19 +32,20 @@ func runMemberElevate(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		_ = cmd.Usage()
 		return 2
 	}
-	s, err := ledger.Open(store)
+	ctx := cmd.Context()
+	s, err := ledger.Open(ctx, store)
 	if err != nil {
 		log.Error("guildhall: member elevate: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
-	if err := s.Elevate(name, reason); err != nil {
+	if err := s.Elevate(ctx, name, reason); err != nil {
 		log.Error("guildhall: member elevate", "err", err)
 		return 1
 	}
 	log.Info("guildhall: the member is of the founding cohort — the mark "+
 		"is permanent and the decision is in the ledger", "member", name)
-	events, err := s.Events(name)
+	events, err := s.Events(ctx, name)
 	if err == nil && len(events) > 0 {
 		last := events[len(events)-1]
 		log.Info("guildhall: ledger event", "kind", last.Kind,
@@ -63,18 +64,19 @@ func runMemberList(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		_ = cmd.Usage()
 		return 2
 	}
-	s, err := ledger.Open(store)
+	ctx := cmd.Context()
+	s, err := ledger.Open(ctx, store)
 	if err != nil {
 		log.Error("guildhall: member list: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
-	members, err := s.Members()
+	members, err := s.Members(ctx)
 	if err != nil {
 		log.Error("guildhall: member list: reading members", "err", err)
 		return 1
 	}
-	grants, err := s.Grants()
+	grants, err := s.Grants(ctx)
 	if err != nil {
 		log.Error("guildhall: member list: reading grants", "err", err)
 		return 1
@@ -116,7 +118,8 @@ func runMemberSweepOptOut(
 		_ = cmd.Usage()
 		return 2
 	}
-	s, err := ledger.Open(store)
+	ctx := cmd.Context()
+	s, err := ledger.Open(ctx, store)
 	if err != nil {
 		log.Error("guildhall: member decision: opening the ledger",
 			"decision", verb, "err", err)
@@ -124,9 +127,9 @@ func runMemberSweepOptOut(
 	}
 	defer s.Close()
 	if optOut {
-		err = s.SetSweepOptOut(name, reason)
+		err = s.SetSweepOptOut(ctx, name, reason)
 	} else {
-		err = s.ClearSweepOptOut(name, reason)
+		err = s.ClearSweepOptOut(ctx, name, reason)
 	}
 	if err != nil {
 		log.Error("guildhall: member decision", "decision", verb, "err", err)
@@ -161,14 +164,15 @@ func runMemberDrawCap(cmd *cobra.Command, log *slog.Logger, args []string) int {
 			"of groats", "cap", capStr)
 		return 2
 	}
-	s, err := ledger.Open(store)
+	ctx := cmd.Context()
+	s, err := ledger.Open(ctx, store)
 	if err != nil {
 		log.Error("guildhall: member draw-cap: opening the ledger",
 			"err", err)
 		return 1
 	}
 	defer s.Close()
-	if err := s.SetDrawCap(name, cap, reason); err != nil {
+	if err := s.SetDrawCap(ctx, name, cap, reason); err != nil {
 		log.Error("guildhall: member draw-cap", "err", err)
 		return 1
 	}
@@ -201,7 +205,8 @@ func runMemberDisable(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		_ = cmd.Usage()
 		return 2
 	}
-	store, err := ledger.Open(ledgerPath)
+	ctx := cmd.Context()
+	store, err := ledger.Open(ctx, ledgerPath)
 	if err != nil {
 		log.Error("guildhall: member disable: opening the ledger",
 			"err", err)
@@ -209,7 +214,7 @@ func runMemberDisable(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 	defer store.Close()
 
-	mt, ak, nt, err := store.DisableMember(name)
+	mt, ak, nt, err := store.DisableMember(ctx, name)
 	if err != nil {
 		log.Error("guildhall: member disable", "err", err)
 		return 1
@@ -222,7 +227,7 @@ func runMemberDisable(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 	log.Info("guildhall: member disabled", "member", name, "tokens", mt,
 		"api_keys", ak, "nodes", nt)
-	if flat, err := credstore.CountMemberlessNodes(store); err != nil {
+	if flat, err := credstore.CountMemberlessNodes(ctx, store); err != nil {
 		log.Warn("guildhall: member disable: could not count the "+
 			"memberless nodes — check them by hand if the phase-0 shape "+
 			"ever held", "err", err)

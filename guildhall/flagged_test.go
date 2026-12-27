@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,23 +10,24 @@ import (
 )
 
 func TestFlaggedCLI(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	for _, m := range []string{"alice", "dev"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
-	if err := led.InsertMetered(ledger.Metered{
+	if err := led.InsertMetered(ctx, ledger.Metered{
 		Job: "j_1", Member: "alice", Node: "n_1", Model: "m1",
 		Output: 1500, Sharpened: true,
 	}); err != nil {
 		t.Fatalf("InsertMetered j_1: %v", err)
 	}
-	if err := led.InsertMetered(ledger.Metered{
+	if err := led.InsertMetered(ctx, ledger.Metered{
 		Job: "j_2", Member: "alice", Node: "n_1", Model: "m1",
 		Output: 100, Sharpened: false,
 	}); err != nil {
@@ -61,8 +63,9 @@ func TestFlaggedCLI(t *testing.T) {
 }
 
 func TestFlaggedCLIEmpty(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}

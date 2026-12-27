@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -220,17 +221,18 @@ func TestChallengesFlagValidation(t *testing.T) {
 }
 
 func TestRestoreDrill(t *testing.T) {
+	ctx := context.Background()
 
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("Open seed store: %v", err)
 	}
 	for _, m := range []string{"dev", "alice"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember(%s): %v", m, err)
 		}
 	}
-	if err := led.SetFloor("dev", -100); err != nil {
+	if err := led.SetFloor(ctx, "dev", -100); err != nil {
 		t.Fatalf("SetFloor: %v", err)
 	}
 	seed := []ledger.Entry{
@@ -272,20 +274,20 @@ func TestRestoreDrill(t *testing.T) {
 		},
 	}
 	for i, e := range seed {
-		if _, err := led.Append(e); err != nil {
+		if _, err := led.Append(ctx, e); err != nil {
 			t.Fatalf("Append #%d: %v", i, err)
 		}
 	}
-	wantBals, err := led.ReplayBalances()
+	wantBals, err := led.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("ReplayBalances: %v", err)
 	}
-	wantEntries, err := led.Entries()
+	wantEntries, err := led.Entries(ctx)
 	if err != nil {
 		t.Fatalf("Entries: %v", err)
 	}
 
-	snap, err := led.Snapshot(t.TempDir())
+	snap, err := led.Snapshot(ctx, t.TempDir())
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -294,16 +296,16 @@ func TestRestoreDrill(t *testing.T) {
 	}
 
 	dest := filepath.Join(t.TempDir(), "ledger.db")
-	if err := ledger.Restore(snap, dest); err != nil {
+	if err := ledger.Restore(ctx, snap, dest); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
-	restored, err := ledger.Open(dest)
+	restored, err := ledger.Open(ctx, dest)
 	if err != nil {
 		t.Fatalf("Open restored store: %v", err)
 	}
 	t.Cleanup(func() { _ = restored.Close() })
 
-	gotBals, err := restored.ReplayBalances()
+	gotBals, err := restored.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("ReplayBalances restored: %v", err)
 	}
@@ -311,7 +313,7 @@ func TestRestoreDrill(t *testing.T) {
 		t.Fatalf("restored replay = %v, want %v", gotBals, wantBals)
 	}
 	for m, want := range wantBals {
-		got, err := restored.Balance(m)
+		got, err := restored.Balance(ctx, m)
 		if err != nil {
 			t.Fatalf("Balance(%s) restored: %v", m, err)
 		}
@@ -324,7 +326,7 @@ func TestRestoreDrill(t *testing.T) {
 			)
 		}
 	}
-	gotEntries, err := restored.Entries()
+	gotEntries, err := restored.Entries(ctx)
 	if err != nil {
 		t.Fatalf("Entries restored: %v", err)
 	}
@@ -351,10 +353,10 @@ func TestRestoreDrill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("identity.OpenFile: %v", err)
 	}
-	if err := nodes.Mint("n_1", "drill-token"); err != nil {
+	if err := nodes.Mint(ctx, "n_1", "drill-token"); err != nil {
 		t.Fatalf("Mint: %v", err)
 	}
-	if err := nodes.Bind("n_1", "dev"); err != nil {
+	if err := nodes.Bind(ctx, "n_1", "dev"); err != nil {
 		t.Fatalf("Bind: %v", err)
 	}
 	acct := &account.Surface{
@@ -453,8 +455,9 @@ func TestDaemonPathFromFlags(t *testing.T) {
 }
 
 func TestNodeTokenSeedLogsUnderNewName(t *testing.T) {
+	ctx := context.Background()
 	dir := t.TempDir()
-	led, err := ledger.Open(filepath.Join(dir, "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(dir, "ledger.db"))
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
@@ -485,7 +488,7 @@ func TestNodeTokenSeedLogsUnderNewName(t *testing.T) {
 		t.Errorf("the seed log line still uses the pre-rename wording:\n%s", out)
 	}
 
-	tok, member, ok, _ := store.Lookup("n_1")
+	tok, member, ok, _ := store.Lookup(ctx, "n_1")
 	if !ok {
 		t.Fatalf("the seeded node does not authenticate")
 	}

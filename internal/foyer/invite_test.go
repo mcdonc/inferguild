@@ -1,6 +1,7 @@
 package foyer_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,7 +15,7 @@ import (
 
 func startInvitePage(
 	t *testing.T,
-	lookup func(string) (foyer.InviteView, error),
+	lookup func(context.Context, string) (foyer.InviteView, error),
 ) *httptest.Server {
 	t.Helper()
 	s := &foyer.Surface{
@@ -29,7 +30,7 @@ func startInvitePage(
 }
 
 func TestInviteConfirmPage(t *testing.T) {
-	live := func(code string) (foyer.InviteView, error) {
+	live := func(_ context.Context, code string) (foyer.InviteView, error) {
 		if code != "inv_TESTCREW23" {
 			return foyer.InviteView{}, foyer.ErrInviteUnknown
 		}
@@ -61,7 +62,7 @@ func TestInviteConfirmPage(t *testing.T) {
 }
 
 func TestInviteConfirmFounder(t *testing.T) {
-	live := func(string) (foyer.InviteView, error) {
+	live := func(context.Context, string) (foyer.InviteView, error) {
 		return foyer.InviteView{
 			Invitee: "cy", Email: "cy@example.com",
 			Sponsor: "founder", Cosigner: "founder",
@@ -80,7 +81,7 @@ func TestInviteConfirmFounder(t *testing.T) {
 }
 
 func TestInviteRefusals(t *testing.T) {
-	lookup := func(code string) (foyer.InviteView, error) {
+	lookup := func(_ context.Context, code string) (foyer.InviteView, error) {
 		if code == "inv_PASTDATE99" {
 			return foyer.InviteView{}, foyer.ErrInviteExpired
 		}
@@ -109,10 +110,11 @@ func TestInviteRefusals(t *testing.T) {
 
 func TestInviteLookupShapeGate(t *testing.T) {
 	lookups := 0
-	srv := startInvitePage(t, func(string) (foyer.InviteView, error) {
+	lookup := func(context.Context, string) (foyer.InviteView, error) {
 		lookups++
 		return foyer.InviteView{}, foyer.ErrInviteUnknown
-	})
+	}
+	srv := startInvitePage(t, lookup)
 	for _, code := range []string{
 		"inv_goodlower", "inv_0AAAAAAAAA", "inv_AAAAAAAAAAA",
 		"inv_ABC", "inv_", "ABCD-1234",
@@ -160,7 +162,7 @@ func TestHouseRulesCarryTheDuty(t *testing.T) {
 }
 
 func TestInviteJSONAnswer(t *testing.T) {
-	live := func(code string) (foyer.InviteView, error) {
+	live := func(_ context.Context, code string) (foyer.InviteView, error) {
 		if code != "inv_TESTCREW23" {
 			return foyer.InviteView{}, foyer.ErrInviteUnknown
 		}
@@ -200,7 +202,7 @@ func TestInviteJSONAnswer(t *testing.T) {
 }
 
 func TestInviteJSONRefusals(t *testing.T) {
-	lookup := func(code string) (foyer.InviteView, error) {
+	lookup := func(_ context.Context, code string) (foyer.InviteView, error) {
 		switch code {
 		case "inv_PASTDATE99":
 			return foyer.InviteView{}, foyer.ErrInviteExpired
@@ -241,7 +243,7 @@ func TestInviteJSONRefusals(t *testing.T) {
 // the seam's wrapped cause (errors.Is, not equality) is what the
 // handler reads.
 func TestInviteBrokenLedgerRefusal(t *testing.T) {
-	lookup := func(code string) (foyer.InviteView, error) {
+	lookup := func(_ context.Context, code string) (foyer.InviteView, error) {
 		if code == "inv_TESTCREW23" {
 			return foyer.InviteView{}, fmt.Errorf(
 				"ledger: read store: %w", foyer.ErrInviteUnreadable)

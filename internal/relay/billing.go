@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -251,6 +252,7 @@ func (b *Billing) estimate(model string, req protocol.ChatRequest) int64 {
 // read fails open and loud in the log — the metering insert's own
 // posture, so one broken store does not half-close the gateway.
 func (r *Relay) preflight(
+	ctx context.Context,
 	w http.ResponseWriter,
 	member, model string,
 	creq protocol.ChatRequest,
@@ -267,17 +269,17 @@ func (r *Relay) preflight(
 	// from its own owner forever. The rule holds vacuously when no
 	// node serves the model at all (#259): nothing dispatches, and
 	// pickNode's model_not_found answers.
-	if r.selfDealtOnly(member, model) {
+	if r.selfDealtOnly(ctx, member, model) {
 		return true
 	}
-	bal, err := r.led.Balance(member)
+	bal, err := r.led.Balance(ctx, member)
 	if err != nil {
 		r.log.Error("balance unread; floor check skipped",
 			"member", member, "err", err)
 		return true
 	}
 	floor := r.cfg.Billing.FloorDefault
-	if f, ok, ferr := r.led.Floor(member); ferr != nil {
+	if f, ok, ferr := r.led.Floor(ctx, member); ferr != nil {
 		// The same posture as the balance read: fail open, loud — a
 		// store that cannot say the assembly's number falls back to the
 		// founder's default, in the log, not silently.
@@ -309,7 +311,7 @@ func (r *Relay) preflight(
 			return false
 		}
 		shortfall := floor + est - bal
-		if _, derr := r.led.Draw(member, shortfall,
+		if _, derr := r.led.Draw(ctx, member, shortfall,
 			r.cfg.Billing.DrawCycle, time.Now(),
 			r.cfg.Billing.DrawCapDefault,
 		); derr != nil {
@@ -429,7 +431,7 @@ func (r *Relay) refuseBelowFloor(
 // whole window its only node was restarting. Answering true lets
 // pickNode's 404 answer instead; the stranger-in-the-gap race above
 // is the one this case carries too.
-func (r *Relay) selfDealtOnly(member, model string) bool {
+func (r *Relay) selfDealtOnly(ctx context.Context, member, model string) bool {
 	if r.cfg.Identity == nil {
 		return false
 	}
@@ -437,7 +439,7 @@ func (r *Relay) selfDealtOnly(member, model string) bool {
 		if !servesModel(n, model) {
 			continue
 		}
-		_, m, ok, err := r.cfg.Identity.Lookup(n.ID)
+		_, m, ok, err := r.cfg.Identity.Lookup(ctx, n.ID)
 		if err != nil {
 			// A fault cannot prove the serving node is the member's
 			// own, and the exemption is exactly that proof: the floor
@@ -479,7 +481,7 @@ func (b *Billing) sharpened(model string, m *meter) bool {
 	return flagged
 }
 
-func (r *Relay) postSpend(j *job, prompt, output int64) {
+func (r *Relay) postSpend(ctx context.Context, j *job, prompt, output int64) {
 	if r.led == nil || r.cfg.Billing == nil {
 		return
 	}
@@ -487,7 +489,7 @@ func (r *Relay) postSpend(j *job, prompt, output int64) {
 	if groats == 0 {
 		return
 	}
-	credit := r.creditMember(j)
+	credit := r.creditMember(ctx, j)
 	// Both accounts must exist for the append's foreign keys; a
 	// self-dealt entry needs one.
 	parts := []string{j.member}
@@ -495,13 +497,13 @@ func (r *Relay) postSpend(j *job, prompt, output int64) {
 		parts = append(parts, credit)
 	}
 	for _, m := range parts {
-		if err := r.led.EnsureMember(m); err != nil {
+		if err := r.led.EnsureMember(ctx, m); err != nil {
 			r.log.Error("spend entry not written: member ensure failed",
 				"job", j.id, "member", m, "err", err)
 			return
 		}
 	}
-	if _, err := r.led.Append(ledger.Entry{
+	if _, err := r.led.Append(ctx, ledger.Entry{
 		Debit: j.member, Credit: credit, Groats: groats, Kind: "spend",
 		Job: j.id, Node: j.nodeID, Model: j.model,
 	}); err != nil {
@@ -515,9 +517,9 @@ func (r *Relay) postSpend(j *job, prompt, output int64) {
 	}
 }
 
-func (r *Relay) creditMember(j *job) string {
+func (r *Relay) creditMember(ctx context.Context, j *job) string {
 	if r.cfg.Identity != nil {
-		if _, m, ok, err := r.cfg.Identity.Lookup(j.nodeID); err != nil {
+		if _, m, ok, err := r.cfg.Identity.Lookup(ctx, j.nodeID); err != nil {
 			// The job is done and the metering row must land; the
 			// fault is logged, not absorbed silently — the entry's
 			// wash leg charges the requester nothing until the store
@@ -532,11 +534,13 @@ func (r *Relay) creditMember(j *job) string {
 	return j.member
 }
 
-func (r *Relay) flagPlausibility(j *job, rate, ceiling float64) {
+func (r *Relay) flagPlausibility(
+	ctx context.Context, j *job, rate, ceiling float64,
+) {
 	if r.led == nil {
 		return
 	}
-	credit := r.creditMember(j)
+	credit := r.creditMember(ctx, j)
 	// The flag targets the node operator, and a self-dealt job has
 	// no identified one: with a binding the operator is the
 	// requester themselves, and with no binding the node is
@@ -549,7 +553,7 @@ func (r *Relay) flagPlausibility(j *job, rate, ceiling float64) {
 	// member_events.member carries a foreign key to members. On a
 	// free model postSpend returns before ensuring anyone, so
 	// ensure the operator here rather than let the insert fail.
-	if err := r.led.EnsureMember(credit); err != nil {
+	if err := r.led.EnsureMember(ctx, credit); err != nil {
 		r.log.Error("plausibility event not written: member ensure failed",
 			"job", j.id, "member", credit, "err", err)
 		return
@@ -560,7 +564,7 @@ func (r *Relay) flagPlausibility(j *job, rate, ceiling float64) {
 		j.id, j.model, j.nodeID, rate, ceiling,
 	)
 	if err := r.led.AddMemberEvent(
-		credit, ledger.EventPlausibility, detail,
+		ctx, credit, ledger.EventPlausibility, detail,
 	); err != nil {
 		r.log.Error("plausibility event not written", "job", j.id, "err", err)
 	}

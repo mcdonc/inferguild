@@ -62,7 +62,7 @@ type Metered struct {
 // primary key refuses a second row for the same job: a double-post
 // on the terminal paths is a bug the store catches, not one it
 // absorbs).
-func (s *Store) InsertMetered(m Metered) error {
+func (s *Store) InsertMetered(ctx context.Context, m Metered) error {
 	if m.Job == "" || m.Member == "" || m.Node == "" || m.Model == "" {
 		return fmt.Errorf(
 			"ledger: a metered row needs job, member, node, and model, not empty " +
@@ -92,7 +92,7 @@ func (s *Store) InsertMetered(m Metered) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.q.InsertMetered(context.Background(), queries.InsertMeteredParams{
+	if err := s.q.InsertMetered(ctx, queries.InsertMeteredParams{
 		Job: m.Job, Member: m.Member, Node: m.Node, Model: m.Model,
 		Prompt: m.Prompt, Output: m.Output,
 		NodePrompt: nullInt64(m.NodePrompt), NodeOutput: nullInt64(m.NodeOutput),
@@ -107,13 +107,13 @@ func (s *Store) InsertMetered(m Metered) error {
 // Metered reads a job's metering row. It returns (nil, nil) when
 // the job was never recorded — an absent row is a fact callers
 // distinguish from a broken store.
-func (s *Store) Metered(job string) (*Metered, error) {
+func (s *Store) Metered(ctx context.Context, job string) (*Metered, error) {
 	if job == "" {
 		return nil, fmt.Errorf(
 			"ledger: metered needs a job, not an empty string",
 		)
 	}
-	row, err := s.q.GetMetered(context.Background(), job)
+	row, err := s.q.GetMetered(ctx, job)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -139,8 +139,8 @@ func (s *Store) Metered(job string) (*Metered, error) {
 // conversation to open, not a loss already taken. The rows carry the
 // same shape Metered reads back — node report and all — so the
 // review sees the audit pair beside the gateway's count.
-func (s *Store) FlaggedJobs() ([]Metered, error) {
-	rows, err := s.q.ListFlaggedJobs(context.Background())
+func (s *Store) FlaggedJobs(ctx context.Context) ([]Metered, error) {
+	rows, err := s.q.ListFlaggedJobs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: flagged jobs: %w", err)
 	}
@@ -175,8 +175,8 @@ func (s *Store) FlaggedJobs() ([]Metered, error) {
 // by nextID("j_"), and for those the parse is exact — so the max is
 // exact for every id the store can hold. 0 when the store carries no
 // numeric job suffix.
-func (s *Store) MaxJobNum() (int64, error) {
-	n, err := s.q.MaxJobNum(context.Background())
+func (s *Store) MaxJobNum(ctx context.Context) (int64, error) {
+	n, err := s.q.MaxJobNum(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("ledger: max job num: %w", err)
 	}

@@ -96,6 +96,7 @@ func proposalOf(r queries.ModelProposal) (ModelProposal, error) {
 // never touched, and a second draft after a decision opens fresh.
 // now stamps the row.
 func (s *Store) ProposeModel(
+	ctx context.Context,
 	member, node string,
 	p *protocol.ModelPropose,
 	now time.Time,
@@ -106,7 +107,7 @@ func (s *Store) ProposeModel(
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	row, err := s.q.ProposeModel(context.Background(),
+	row, err := s.q.ProposeModel(ctx,
 		queries.ProposeModelParams{
 			Member:     member,
 			Node:       node,
@@ -128,9 +129,10 @@ func (s *Store) ProposeModel(
 // PendingProposal returns one open draft. nil, nil: the member+model
 // pair has nothing pending — the caller's honest empty answer.
 func (s *Store) PendingProposal(
+	ctx context.Context,
 	member, model string,
 ) (*ModelProposal, error) {
-	row, err := s.q.GetPendingModelProposal(context.Background(),
+	row, err := s.q.GetPendingModelProposal(ctx,
 		queries.GetPendingModelProposalParams{
 			Member: member,
 			Model:  model,
@@ -151,10 +153,12 @@ func (s *Store) PendingProposal(
 
 // PendingProposals lists every open draft, oldest first — the
 // founder's queue, one screen.
-func (s *Store) PendingProposals() ([]ModelProposal, error) {
+func (s *Store) PendingProposals(
+	ctx context.Context,
+) ([]ModelProposal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.q.ListPendingModelProposals(context.Background())
+	rows, err := s.q.ListPendingModelProposals(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: list proposals: %w", err)
 	}
@@ -174,12 +178,13 @@ func (s *Store) PendingProposals() ([]ModelProposal, error) {
 // divergent digests is a founder-visible conflict, and this is how
 // the queue shows its halves.
 func (s *Store) PendingProposalsForModel(
+	ctx context.Context,
 	model string,
 ) ([]ModelProposal, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows, err := s.q.ListPendingModelProposalsForModel(
-		context.Background(),
+		ctx,
 		model,
 	)
 	if err != nil {
@@ -202,6 +207,7 @@ func (s *Store) PendingProposalsForModel(
 // decided row refuses by the same gate (the store's trigger and
 // this WHERE clause agree). now stamps the decision.
 func (s *Store) DecideProposal(
+	ctx context.Context,
 	member, model, status, reason string,
 	now time.Time,
 ) (ModelProposal, error) {
@@ -219,58 +225,47 @@ func (s *Store) DecideProposal(
 	if status == ProposalApproved {
 		reason = ""
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	// Decision and record commit together: a deny whose event insert
 	// failed must not leave a decided row with no reason recorded —
 	// the founder's retry would answer ErrNotPending and the honest
 	// no would never land (#126's mail rides this record).
-	tx, err := s.db.Begin()
-	if err != nil {
-		return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
-	}
-	qtx := s.q.WithTx(tx)
-	row, err := qtx.DecideModelProposal(context.Background(),
-		queries.DecideModelProposalParams{
-			Status:    status,
-			Reason:    reason,
-			DecidedAt: formatTS(now),
-			Member:    member,
-			Model:     model,
-		},
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		_ = tx.Rollback()
-		return ModelProposal{}, ErrNotPending
-	}
-	if err != nil {
-		_ = tx.Rollback()
-		return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
-	}
-	// The decision records itself in the member's visible events —
-	// the approve and the honest no both land there (#126's verdict
-	// mail rides the same record).
-	kind, detail := EventModelApproved, model
-	if status == ProposalDenied {
-		kind = EventModelDenied
-		detail = model + ": " + reason
-	}
-	if _, err := qtx.InsertMemberEvent(context.Background(),
-		queries.InsertMemberEventParams{
-			Ts:     formatTS(time.Now()),
-			Member: member,
-			Kind:   kind,
-			Detail: detail,
-		}); err != nil {
-		_ = tx.Rollback()
-		return ModelProposal{}, fmt.Errorf(
-			"ledger: decide proposal: record event: %w", err,
+	return inTx(s, ctx, func(q *queries.Queries) (ModelProposal, error) {
+		row, err := q.DecideModelProposal(ctx,
+			queries.DecideModelProposalParams{
+				Status:    status,
+				Reason:    reason,
+				DecidedAt: formatTS(now),
+				Member:    member,
+				Model:     model,
+			},
 		)
-	}
-	if err := tx.Commit(); err != nil {
-		return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
-	}
-	return proposalOf(row)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ModelProposal{}, ErrNotPending
+		}
+		if err != nil {
+			return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
+		}
+		// The decision records itself in the member's visible events —
+		// the approve and the honest no both land there (#126's verdict
+		// mail rides the same record).
+		kind, detail := EventModelApproved, model
+		if status == ProposalDenied {
+			kind = EventModelDenied
+			detail = model + ": " + reason
+		}
+		if _, err := q.InsertMemberEvent(ctx,
+			queries.InsertMemberEventParams{
+				Ts:     formatTS(time.Now()),
+				Member: member,
+				Kind:   kind,
+				Detail: detail,
+			}); err != nil {
+			return ModelProposal{}, fmt.Errorf(
+				"ledger: decide proposal: record event: %w", err,
+			)
+		}
+		return proposalOf(row)
+	})
 }
 
 // ProposalsFor lists every proposal row a member stands behind —
@@ -278,7 +273,9 @@ func (s *Store) DecideProposal(
 // (#157) reads it as the record view: what this member's machines
 // proposed and where each stands. A member with no proposals gets
 // an empty list, not an error.
-func (s *Store) ProposalsFor(member string) ([]ModelProposal, error) {
+func (s *Store) ProposalsFor(
+	ctx context.Context, member string,
+) ([]ModelProposal, error) {
 	if member == "" {
 		return nil, fmt.Errorf(
 			"ledger: proposals for a member needs a name",
@@ -286,7 +283,7 @@ func (s *Store) ProposalsFor(member string) ([]ModelProposal, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.q.ListModelProposalsForMember(context.Background(), member)
+	rows, err := s.q.ListModelProposalsForMember(ctx, member)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"ledger: proposals for %s: %w", member, err,

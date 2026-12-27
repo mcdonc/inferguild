@@ -12,6 +12,7 @@ package relay_test
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -34,6 +35,7 @@ func lookupFrom(
 	toks *apikey.Map,
 	led *ledger.Store,
 ) func(*http.Request) (string, string, bool) {
+	ctx := context.Background()
 	return func(req *http.Request) (string, string, bool) {
 		tok, ok := membertoken.Bearer(req)
 		if !ok {
@@ -42,13 +44,13 @@ func lookupFrom(
 		if !strings.HasPrefix(tok, apikey.Prefix) {
 			return "", "", false
 		}
-		member, label, ok, _ := toks.Lookup(tok)
+		member, label, ok, _ := toks.Lookup(ctx, tok)
 		if !ok {
 			return "", "", false
 		}
 		if led != nil {
 
-			_ = led.EnsureMember(member)
+			_ = led.EnsureMember(ctx, member)
 		}
 		return member, label, true
 	}
@@ -100,8 +102,9 @@ func TestAuthRequiredBeforeRouter(t *testing.T) {
 }
 
 func TestAuth401HasNoOracle(t *testing.T) {
+	ctx := context.Background()
 	toks := apikey.NewMap(nil)
-	if _, err := toks.Issue("ghost", "ghost-app"); err != nil {
+	if _, err := toks.Issue(ctx, "ghost", "ghost-app"); err != nil {
 		t.Fatalf("issue: %v", err)
 	}
 	_, srv := startRelay(t, func(cfg *relay.Config) {
@@ -112,11 +115,11 @@ func TestAuth401HasNoOracle(t *testing.T) {
 	// key: the account root, refused on this surface since #133, and
 	// its refusal is the same fixed body too (no oracle in the kind
 	// of credential either).
-	real, err := toks.Issue("alice", "laptop-openai")
+	real, err := toks.Issue(ctx, "alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
-	if err := toks.Revoke(real); err != nil {
+	if err := toks.Revoke(ctx, real); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
 	var first []byte
@@ -158,9 +161,10 @@ func respWwwAuth(t *testing.T, srv *httptest.Server) string {
 }
 
 func TestValidTokenMeteredAndDebited(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	toks := apikey.NewMap(nil)
-	tok, err := toks.Issue("alice", "laptop-openai")
+	tok, err := toks.Issue(ctx, "alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
@@ -170,7 +174,7 @@ func TestValidTokenMeteredAndDebited(t *testing.T) {
 	logBuf := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(logBuf, nil))
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -220,7 +224,7 @@ func TestValidTokenMeteredAndDebited(t *testing.T) {
 		es := waitEntries(t, led, 1)
 		want := groatsFor(row.Prompt+row.Output, 1)
 		wantSpendEntry(t, es[0], "alice", "op", job.Job, "m-q4", want)
-		if bal, err := led.Balance("alice"); err != nil || bal != -want {
+		if bal, err := led.Balance(ctx, "alice"); err != nil || bal != -want {
 			t.Fatalf(
 				"alice balance %d (err %v), want −%d — the debit landed on the "+
 					"token's member",
@@ -229,7 +233,7 @@ func TestValidTokenMeteredAndDebited(t *testing.T) {
 				want,
 			)
 		}
-		if bal, err := led.Balance("op"); err != nil || bal != want {
+		if bal, err := led.Balance(ctx, "op"); err != nil || bal != want {
 			t.Fatalf("op balance %d (err %v), want %d", bal, err, want)
 		}
 	case <-time.After(2 * time.Second):
@@ -243,7 +247,7 @@ func TestValidTokenMeteredAndDebited(t *testing.T) {
 		)
 	}
 
-	if err := toks.Revoke(tok); err != nil {
+	if err := toks.Revoke(ctx, tok); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
 	resp = postChatAuth(t, srv, chatBody("m-q4", "hi", false), "Bearer "+tok)
@@ -256,8 +260,9 @@ func TestValidTokenMeteredAndDebited(t *testing.T) {
 }
 
 func TestModelsHandlerAuth(t *testing.T) {
+	ctx := context.Background()
 	toks := apikey.NewMap(nil)
-	tok, err := toks.Issue("alice", "laptop-openai")
+	tok, err := toks.Issue(ctx, "alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}

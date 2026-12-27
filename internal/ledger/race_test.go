@@ -9,6 +9,7 @@ package ledger_test
 // is the witness, not the goroutines' return values.
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -30,8 +31,9 @@ func journalWitness(
 	cap int64,
 	keepBack int64,
 ) (drawTotal, box int64) {
+	ctx := context.Background()
 	t.Helper()
-	entries, err := s.Entries()
+	entries, err := s.Entries(ctx)
 	if err != nil {
 		t.Fatalf("Entries: %v", err)
 	}
@@ -73,15 +75,21 @@ func journalWitness(
 // never dips negative at any journal prefix, and the balances agree
 // with the journal's arithmetic.
 func TestConcurrentDrawsCannotDrainTheBox(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	fundBox(t, s, 100)
 	drawers := []string{"alice", "bob", "carol", "dave", "erin",
 		"frank", "grace", "heidi"}
 	for _, m := range drawers {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember(%s): %v", m, err)
 		}
-		if err := s.SetDrawCap(m, 1000, "the assembly granted a cap"); err != nil {
+		if err := s.SetDrawCap(
+			ctx,
+			m,
+			1000,
+			"the assembly granted a cap",
+		); err != nil {
 			t.Fatalf("SetDrawCap(%s): %v", m, err)
 		}
 	}
@@ -93,7 +101,7 @@ func TestConcurrentDrawsCannotDrainTheBox(t *testing.T) {
 			defer wg.Done()
 			// A refusal here is the box running dry mid-race; the
 			// witness below judges the outcome, not the returns.
-			_, _ = s.Draw(member, 25, 24*time.Hour, now, 1000)
+			_, _ = s.Draw(ctx, member, 25, 24*time.Hour, now, 1000)
 		}(m)
 	}
 	wg.Wait()
@@ -115,9 +123,10 @@ func TestConcurrentDrawsCannotDrainTheBox(t *testing.T) {
 // sweep's entries took only the slice of a real surplus, the box
 // never dipped, and the projection still equals the replay.
 func TestSweepRacingGifts(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob", "carol", "dave", "dev"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember(%s): %v", m, err)
 		}
 	}
@@ -131,7 +140,7 @@ func TestSweepRacingGifts(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		_, err := s.Sweep(ledger.SweepOpts{
+		_, err := s.Sweep(ctx, ledger.SweepOpts{
 			Day: day, Interval: "24h0m0s", SliceBP: 1000, KeepBack: 50,
 			Now: now,
 		})
@@ -150,7 +159,7 @@ func TestSweepRacingGifts(t *testing.T) {
 			defer wg.Done()
 			// A refusal is a floor refusing the giver mid-race; the
 			// balances below judge the outcome.
-			_, _ = s.Gift(from, to, 30, "", -1000)
+			_, _ = s.Gift(ctx, from, to, 30, "", -1000)
 		}(p[0], p[1])
 	}
 	wg.Wait()
@@ -159,13 +168,13 @@ func TestSweepRacingGifts(t *testing.T) {
 	// is the sweep's own.
 	journalWitness(t, s, 1<<62, 50)
 
-	replay, err := s.ReplayBalances()
+	replay, err := s.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("ReplayBalances: %v", err)
 	}
 	var sum int64
 	for m, want := range replay {
-		got, err := s.Balance(m)
+		got, err := s.Balance(ctx, m)
 		if err != nil {
 			t.Fatalf("Balance(%s): %v", m, err)
 		}

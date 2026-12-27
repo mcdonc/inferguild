@@ -11,6 +11,7 @@
 package ledger
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -50,7 +51,7 @@ func snapshotName(t time.Time) string {
 // its own failed VACUUM INTO created. The store's write lock is
 // held for the duration: the snapshot serializes behind the
 // appends, the same discipline as every write.
-func (s *Store) Snapshot(dir string) (string, error) {
+func (s *Store) Snapshot(ctx context.Context, dir string) (string, error) {
 	if dir == "" {
 		return "", fmt.Errorf(
 			"ledger: snapshot needs a directory, not an empty string",
@@ -74,7 +75,7 @@ func (s *Store) Snapshot(dir string) (string, error) {
 		return "", fmt.Errorf("ledger: snapshot %s: %w", dest, err)
 	}
 	s.mu.Lock()
-	_, err = s.db.Exec("VACUUM INTO ?", dest)
+	_, err = s.db.ExecContext(ctx, "VACUUM INTO ?", dest)
 	s.mu.Unlock()
 	if err != nil {
 		// The name was free when we started, so whatever sits there
@@ -93,7 +94,7 @@ func (s *Store) Snapshot(dir string) (string, error) {
 // brought current, the append-only triggers present — so Restore
 // never reports success on a file that would not boot. The mode is
 // 0600: the file is money.
-func Restore(snapshot, dest string) error {
+func Restore(ctx context.Context, snapshot, dest string) error {
 	if snapshot == "" || dest == "" {
 		return fmt.Errorf(
 			"ledger: restore needs a snapshot and a destination, not empty strings",
@@ -157,7 +158,7 @@ func Restore(snapshot, dest string) error {
 	// snapshot from an older store version is migrated here, at
 	// restore time — a deliberate choice, and one to revisit before
 	// any future migration that destroys data.
-	s, err := Open(dest)
+	s, err := Open(ctx, dest)
 	if err != nil {
 		_ = os.Remove(dest)
 		return fmt.Errorf(

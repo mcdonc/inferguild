@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"context"
 	"database/sql"
 	"path/filepath"
 	"testing"
@@ -8,17 +9,18 @@ import (
 )
 
 func TestAttestationImmutable(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "ledger.db"))
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	for _, n := range []string{"ada", "brin"} {
-		if err := s.EnsureMember(n); err != nil {
+		if err := s.EnsureMember(ctx, n); err != nil {
 			t.Fatalf("EnsureMember(%s): %v", n, err)
 		}
 	}
-	inv, err := s.DraftInvitation(
+	inv, err := s.DraftInvitation(ctx,
 		"cy", "cy@example.com", "climbing partner", "ada",
 	)
 	if err != nil {
@@ -38,12 +40,13 @@ func TestAttestationImmutable(t *testing.T) {
 		}
 	}
 
-	if _, err := s.CosignInvitation(inv.ID, "brin"); err != nil {
+	if _, err := s.CosignInvitation(ctx, inv.ID, "brin"); err != nil {
 		t.Fatalf("CosignInvitation after the probes: %v", err)
 	}
 }
 
 func TestPreHashRowsReadBackEmpty(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v6era.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -93,12 +96,12 @@ func TestPreHashRowsReadBackEmpty(t *testing.T) {
 		t.Fatalf("close v6-era db: %v", err)
 	}
 
-	s, err := Open(path)
+	s, err := Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open with v7 pending: %v", err)
 	}
 	defer s.Close()
-	row, err := s.InvitationByCode("inv_OLDEROW12")
+	row, err := s.InvitationByCode(ctx, "inv_OLDEROW12")
 	if err != nil || row == nil {
 		t.Fatalf("invitation = %v, %v; want the seeded row", row, err)
 	}
@@ -106,14 +109,14 @@ func TestPreHashRowsReadBackEmpty(t *testing.T) {
 		t.Fatalf("pre-#120 row reads token_hash %q, want empty", row.TokenHash)
 	}
 
-	byID, err := s.InvitationByCode("inv_OLDEROW12")
+	byID, err := s.InvitationByCode(ctx, "inv_OLDEROW12")
 	if err != nil || byID == nil {
 		t.Fatalf("read back: %v", err)
 	}
-	if err := s.GrantInvitation(byID.ID, "aa64"); err != nil {
+	if err := s.GrantInvitation(ctx, byID.ID, "aa64"); err != nil {
 		t.Fatalf("grant at the v7 shape: %v", err)
 	}
-	granted, err := s.Invitation(byID.ID)
+	granted, err := s.Invitation(ctx, byID.ID)
 	if err != nil || granted == nil || granted.TokenHash != "aa64" {
 		t.Fatalf("granted row = %v, %v; want the fingerprint through",
 			granted, err)
@@ -121,6 +124,7 @@ func TestPreHashRowsReadBackEmpty(t *testing.T) {
 }
 
 func TestGrantedHashSurvivesTokenHashRename(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v8era.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -174,12 +178,12 @@ func TestGrantedHashSurvivesTokenHashRename(t *testing.T) {
 		t.Fatalf("close v8-era db: %v", err)
 	}
 
-	s, err := Open(path)
+	s, err := Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open with v9 pending: %v", err)
 	}
 	defer s.Close()
-	granted, err := s.InvitationByCode("inv_V8GRANTED1")
+	granted, err := s.InvitationByCode(ctx, "inv_V8GRANTED1")
 	if err != nil || granted == nil {
 		t.Fatalf("granted invitation = %v, %v; want the seeded row", granted, err)
 	}
@@ -187,7 +191,7 @@ func TestGrantedHashSurvivesTokenHashRename(t *testing.T) {
 		t.Fatalf("granted row's fingerprint = %q, want dead64 — "+
 			"the rename must not lose the value", granted.TokenHash)
 	}
-	unspent, err := s.InvitationByCode("inv_V8MINTED01")
+	unspent, err := s.InvitationByCode(ctx, "inv_V8MINTED01")
 	if err != nil || unspent == nil {
 		t.Fatalf("minted invitation = %v, %v; want the seeded row", unspent, err)
 	}

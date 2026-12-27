@@ -1,6 +1,7 @@
 package relay_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"testing"
@@ -12,9 +13,10 @@ import (
 )
 
 func TestCacheDiscountLowersTheBill(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 

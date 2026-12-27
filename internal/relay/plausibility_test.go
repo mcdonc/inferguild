@@ -25,9 +25,10 @@ import (
 // internal tests.
 
 func TestTooFastIsFlaggedAndPaid(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -70,7 +71,7 @@ func TestTooFastIsFlaggedAndPaid(t *testing.T) {
 		if es[0].Voided {
 			t.Fatal("the entry voided the credit — #336 posts it as earned")
 		}
-		if bal, err := led.Balance("dev"); err != nil || bal != -g {
+		if bal, err := led.Balance(ctx, "dev"); err != nil || bal != -g {
 			t.Fatalf(
 				"dev balance %d (err %v), want −%d — the debit stands",
 				bal,
@@ -78,7 +79,7 @@ func TestTooFastIsFlaggedAndPaid(t *testing.T) {
 				g,
 			)
 		}
-		if bal, err := led.Balance("op"); err != nil || bal != g {
+		if bal, err := led.Balance(ctx, "op"); err != nil || bal != g {
 			t.Fatalf(
 				"op earned %d (err %v), want %d — the credit posts as earned",
 				bal,
@@ -86,7 +87,7 @@ func TestTooFastIsFlaggedAndPaid(t *testing.T) {
 				g,
 			)
 		}
-		bals, err := led.ReplayBalances()
+		bals, err := led.ReplayBalances(ctx)
 		if err != nil {
 			t.Fatalf("replay: %v", err)
 		}
@@ -117,9 +118,10 @@ func TestTooFastIsFlaggedAndPaid(t *testing.T) {
 // inside the band posts the ordinary credit-rules entry — the check
 // must not flag honest nodes.
 func TestPlausibleSpeedEarnsNormally(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -161,7 +163,7 @@ func TestPlausibleSpeedEarnsNormally(t *testing.T) {
 		if es[0].Voided {
 			t.Fatal("an inside-band stream had its credit voided")
 		}
-		if bal, err := led.Balance("op"); err != nil || bal != g {
+		if bal, err := led.Balance(ctx, "op"); err != nil || bal != g {
 			t.Fatalf(
 				"op earned %d (err %v), want %d — plausible speed earns normally",
 				bal,
@@ -175,9 +177,10 @@ func TestPlausibleSpeedEarnsNormally(t *testing.T) {
 }
 
 func TestOneDeltaNotJudged(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -228,7 +231,7 @@ func TestOneDeltaNotJudged(t *testing.T) {
 	if es[0].Voided {
 		t.Fatal("a one-delta answer had its credit voided")
 	}
-	if bal, err := led.Balance("op"); err != nil || bal != g {
+	if bal, err := led.Balance(ctx, "op"); err != nil || bal != g {
 		t.Fatalf(
 			"op earned %d (err %v), want %d — short streams post normally",
 			bal,
@@ -239,9 +242,10 @@ func TestOneDeltaNotJudged(t *testing.T) {
 }
 
 func TestLyingReportChangesNoVerdict(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -296,7 +300,7 @@ func TestLyingReportChangesNoVerdict(t *testing.T) {
 		if es[0].Voided {
 			t.Fatal("the report voided an honest stream")
 		}
-		if bal, err := led.Balance("op"); err != nil || bal != g {
+		if bal, err := led.Balance(ctx, "op"); err != nil || bal != g {
 			t.Fatalf("op earned %d (err %v), want %d", bal, err, g)
 		}
 	case <-time.After(2 * time.Second):
@@ -305,9 +309,10 @@ func TestLyingReportChangesNoVerdict(t *testing.T) {
 }
 
 func TestBufferedStreamIsJudged(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -347,7 +352,7 @@ func TestBufferedStreamIsJudged(t *testing.T) {
 		if es[0].Voided {
 			t.Fatal("the buffered stream's credit was voided — #336 posts it as earned")
 		}
-		if bal, err := led.Balance("op"); err != nil || bal <= 0 {
+		if bal, err := led.Balance(ctx, "op"); err != nil || bal <= 0 {
 			t.Fatalf(
 				"op earned %d (err %v), want the credit — judged, not denied",
 				bal, err,
@@ -363,12 +368,13 @@ func TestBufferedStreamIsJudged(t *testing.T) {
 }
 
 func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
-	if err := idm.Bind("n_b", "op2"); err != nil {
+	if err := idm.Bind(ctx, "n_b", "op2"); err != nil {
 		t.Fatalf("bind n_b: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -414,7 +420,7 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 
 	waitEntries(t, led, 3)
 	waitMemberEventCount(t, led, "op", ledger.EventPlausibility, 2)
-	evsOp2, errOp2 := led.Events("op2")
+	evsOp2, errOp2 := led.Events(ctx, "op2")
 	if errOp2 != nil {
 		t.Fatalf("events for op2: %v", errOp2)
 	}
@@ -423,14 +429,14 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 			t.Fatal("op2's honest job wrote a plausibility event")
 		}
 	}
-	if bal, err := led.Balance("op"); err != nil || bal <= 0 {
+	if bal, err := led.Balance(ctx, "op"); err != nil || bal <= 0 {
 		t.Fatalf(
 			"op earned %d (err %v), want the credit — flagged, not denied",
 			bal,
 			err,
 		)
 	}
-	if bal, err := led.Balance("op2"); err != nil || bal <= 0 {
+	if bal, err := led.Balance(ctx, "op2"); err != nil || bal <= 0 {
 		t.Fatalf(
 			"op2 earned %d (err %v), want the honest job's groats",
 			bal,
@@ -440,9 +446,10 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 }
 
 func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 
@@ -500,17 +507,18 @@ func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 	if es[0].Voided {
 		t.Fatal("the paced stream's credit was voided")
 	}
-	if bal, err := led.Balance("op"); err != nil ||
+	if bal, err := led.Balance(ctx, "op"); err != nil ||
 		bal != groatsFor(row.Prompt+row.Output, 250) {
 		t.Fatalf("op earned %d (err %v), want the paced job's groats", bal, err)
 	}
 }
 
 func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "dev"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "dev"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -556,14 +564,14 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 				"a self-dealt entry was voided — #336 posts the credit as earned",
 			)
 		}
-		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+		if bal, err := led.Balance(ctx, "dev"); err != nil || bal != 0 {
 			t.Fatalf(
 				"dev balance %d (err %v), want 0 — #35's net-zero stands under the verdict",
 				bal,
 				err,
 			)
 		}
-		bals, err := led.ReplayBalances()
+		bals, err := led.ReplayBalances(ctx)
 		if err != nil {
 			t.Fatalf("replay: %v", err)
 		}
@@ -582,7 +590,7 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 		// notify. Poll briefly to confirm no event ever appears.
 		deadline := time.Now().Add(250 * time.Millisecond)
 		for time.Now().Before(deadline) {
-			events, err := led.Events("dev")
+			events, err := led.Events(ctx, "dev")
 			if err != nil {
 				t.Fatalf("events for dev: %v", err)
 			}
@@ -615,9 +623,10 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 // would pass; stamped at arrival, the window is the node's send
 // span and the verdict fires.
 func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h := hub.New(hub.Config{Tokens: testTokens})
@@ -709,7 +718,7 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 	if es[0].Voided {
 		t.Fatal("the slow client's job voided the credit — #336 posts it as earned")
 	}
-	if bal, err := led.Balance("op"); err != nil || bal <= 0 {
+	if bal, err := led.Balance(ctx, "op"); err != nil || bal <= 0 {
 		t.Fatalf(
 			"op earned %d (err %v), want the credit — the node produced faster than "+
 				"the band allows, but #336 flags rather than denies",

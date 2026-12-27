@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ func boxSystemFlag(t *testing.T, s *Store) int64 {
 }
 
 func TestBoxRowIsFlaggedSystem(t *testing.T) {
+	ctx := context.Background()
 	s, path := openInternal(t)
 	if got := boxSystemFlag(t, s); got != 1 {
 		t.Fatalf("box system flag = %d on a fresh store; want 1", got)
@@ -41,7 +43,7 @@ func TestBoxRowIsFlaggedSystem(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-	s2, err := Open(path)
+	s2, err := Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
@@ -62,6 +64,7 @@ func TestBoxRowIsFlaggedSystem(t *testing.T) {
 }
 
 func TestBoxCredentialSweep(t *testing.T) {
+	ctx := context.Background()
 	s, path := openInternal(t)
 	now := formatTS(time.Now())
 	seeds := []struct{ sql, hash, member string }{
@@ -94,7 +97,7 @@ func TestBoxCredentialSweep(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-	s2, err := Open(path)
+	s2, err := Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
@@ -125,6 +128,7 @@ func TestBoxCredentialSweep(t *testing.T) {
 }
 
 func TestRedeemRefusesTheClubAccount(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
 	if _, err := s.db.Exec(
 		"INSERT INTO members (name, created, elevated)"+
@@ -150,7 +154,7 @@ func TestRedeemRefusesTheClubAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("last insert id: %v", err)
 	}
-	err = s.GrantRedeemed(invID, BoxMember, "hash", 0)
+	err = s.GrantRedeemed(ctx, invID, BoxMember, "hash", 0)
 	if err == nil {
 		t.Fatal("a redeem of an invitation to the box was accepted; want a refusal")
 	} else if !errors.Is(err, ErrSystemMember) {
@@ -168,6 +172,7 @@ func TestRedeemRefusesTheClubAccount(t *testing.T) {
 }
 
 func TestDraftRefusesTheClubAccount(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
 	if _, err := s.db.Exec(
 		"INSERT INTO members (name, created, elevated)"+
@@ -176,14 +181,14 @@ func TestDraftRefusesTheClubAccount(t *testing.T) {
 	); err != nil {
 		t.Fatalf("seed ada: %v", err)
 	}
-	if _, err := s.DraftInvitation(
+	if _, err := s.DraftInvitation(ctx,
 		BoxMember, "box@example.com", "the club's own account", "ada",
 	); err == nil {
 		t.Error("a draft invitation to the box was accepted; want a refusal")
 	} else if !errors.Is(err, ErrSystemMember) {
 		t.Errorf("draft refusal = %v; want ErrSystemMember", err)
 	}
-	if _, err := s.SelfExecuteInvitation(
+	if _, err := s.SelfExecuteInvitation(ctx,
 		BoxMember, "box@example.com", "the club's own account",
 		"ada", "inv_BOXTEST02", time.Now().Add(time.Hour),
 	); err == nil {
@@ -203,6 +208,7 @@ func TestDraftRefusesTheClubAccount(t *testing.T) {
 }
 
 func TestCosignRefusesALegacyBoxInvitation(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
 	if _, err := s.db.Exec(
 		"INSERT INTO members (name, created, elevated)"+
@@ -227,7 +233,7 @@ func TestCosignRefusesALegacyBoxInvitation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("last insert id: %v", err)
 	}
-	_, err = s.CosignInvitation(id, "ada")
+	_, err = s.CosignInvitation(ctx, id, "ada")
 	if err == nil {
 		t.Fatal("a cosign of a legacy drafted box invitation was " +
 			"accepted; want a refusal")

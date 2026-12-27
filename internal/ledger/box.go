@@ -39,9 +39,8 @@ var ErrSystemMember = errors.New("the club's account")
 // a seeded file's node binding — is swept, because the box holds no
 // credential and the flag is what every guard reads. On a healthy
 // store the deletes match nothing and write nothing.
-func (s *Store) ensureBox() error {
-	return s.WithTx(func(q *queries.Queries) error {
-		ctx := context.Background()
+func (s *Store) ensureBox(ctx context.Context) error {
+	return s.WithTx(ctx, func(q *queries.Queries) error {
 		if err := q.EnsureBox(ctx, queries.EnsureBoxParams{
 			Name:    BoxMember,
 			Created: formatTS(time.Now()),
@@ -74,13 +73,13 @@ func (s *Store) ensureBox() error {
 // creates it. The read runs without the write lock, like Balance and
 // Floor: the single connection serializes it, and the box's flag is
 // set at open and never moves after.
-func (s *Store) IsSystem(member string) (bool, error) {
+func (s *Store) IsSystem(ctx context.Context, member string) (bool, error) {
 	if member == "" {
 		return false, fmt.Errorf(
 			"ledger: a system check needs a member, not an empty string",
 		)
 	}
-	r, err := s.q.GetMember(context.Background(), member)
+	r, err := s.q.GetMember(ctx, member)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

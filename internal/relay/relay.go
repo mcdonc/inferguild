@@ -22,6 +22,7 @@
 package relay
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -344,7 +345,10 @@ func New(cfg Config) *Relay {
 	// the same ids, so one ledger keeps one writer — a deployment
 	// limit the counter cannot enforce on its own.
 	if r.led != nil {
-		if maxJob, err := r.led.MaxJobNum(); err != nil {
+		// New is the relay's constructor: there is no request
+		// context at build time, so the seed read rides a context of
+		// its own. The process's lifetime is its bound.
+		if maxJob, err := r.led.MaxJobNum(context.Background()); err != nil {
 			r.log.Error("ledger job-id max unread; relay id counter unseeded",
 				"err", err)
 		} else if maxJob > 0 {
@@ -656,7 +660,7 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 	// The floor gate (#34): worst-case price before dispatch — a
 	// member below its floor is answered here, before any node is
 	// picked or any job.start sent.
-	if !r.preflight(w, member, model, creq) {
+	if !r.preflight(req.Context(), w, member, model, creq) {
 		return
 	}
 	stream := creq.Stream != nil && *creq.Stream

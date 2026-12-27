@@ -46,15 +46,14 @@ const reversalJobSuffix = ":rev"
 // journal's per-job index. A reversal also leaves the operator a
 // member event — the close of the conversation the plausibility
 // flag (#336) opened.
-func (s *Store) Reverse(job string) (int64, error) {
+func (s *Store) Reverse(ctx context.Context, job string) (int64, error) {
 	if job == "" {
 		return 0, fmt.Errorf(
 			"ledger: a reversal needs a job, not an empty string",
 		)
 	}
 	var id int64
-	err := s.WithTx(func(q *queries.Queries) error {
-		ctx := context.Background()
+	err := s.WithTx(ctx, func(q *queries.Queries) error {
 		orig, err := q.GetEntryByJob(ctx, job)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf(

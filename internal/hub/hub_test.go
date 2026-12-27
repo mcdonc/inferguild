@@ -494,13 +494,14 @@ func TestAuthFailureUnderLiveNodeIdDoesNotFireNodeDown(t *testing.T) {
 }
 
 func TestHelloAuthenticatesAgainstFingerprintStore(t *testing.T) {
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	ctx := context.Background()
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
 	nodes := credstore.NewNodeTokens(led)
-	if err := nodes.Mint(testNodeID, testToken); err != nil {
+	if err := nodes.Mint(ctx, testNodeID, testToken); err != nil {
 		t.Fatalf("mint: %v", err)
 	}
 	_, srv := startTestHub(t, func(cfg *hub.Config) {
@@ -898,19 +899,31 @@ func TestHelloEngineBuildRecorded(t *testing.T) {
 // (#412) and no token echoed.
 type faultingStore struct{ err error }
 
-func (s *faultingStore) Lookup(string) (string, string, bool, error) {
+func (s *faultingStore) Lookup(
+	context.Context, string,
+) (string, string, bool, error) {
 	return "", "", false, s.err
 }
 
-func (s *faultingStore) Mint(string, string) error { return nil }
+func (s *faultingStore) Mint(context.Context, string, string) error {
+	return nil
+}
 
-func (s *faultingStore) Bind(string, string) error { return nil }
+func (s *faultingStore) Bind(context.Context, string, string) error {
+	return nil
+}
 
-func (s *faultingStore) Revoke(string) error { return nil }
+func (s *faultingStore) Revoke(context.Context, string) error {
+	return nil
+}
 
-func (s *faultingStore) RevokeMember(string) (int, error) { return 0, nil }
+func (s *faultingStore) RevokeMember(context.Context, string) (int, error) {
+	return 0, nil
+}
 
-func (s *faultingStore) List() ([]identity.Binding, error) { return nil, nil }
+func (s *faultingStore) List(context.Context) ([]identity.Binding, error) {
+	return nil, nil
+}
 
 // TestHelloRefusesAFaultedLookup: the auth gate stays closed under
 // a store fault — auth_failed, the fixed sentence, the fault in

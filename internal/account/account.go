@@ -29,6 +29,7 @@
 package account
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -100,41 +101,43 @@ type View struct {
 // it has one, the guildhall's default when it does not, the same
 // resolution the relay's floor gate applies before dispatch (#34),
 // so what the member sees is what the gate enforces.
-func (s *Surface) ViewOf(member string) (View, error) {
+func (s *Surface) ViewOf(ctx context.Context, member string) (View, error) {
 	v := View{Member: member}
 	if s.Ledger == nil {
 		return v, fmt.Errorf(
 			"account: no ledger is open (--ledger names no store)",
 		)
 	}
-	bal, err := s.Ledger.Balance(member)
+	bal, err := s.Ledger.Balance(ctx, member)
 	if err != nil {
 		return v, fmt.Errorf("account: balance for %s: %w", member, err)
 	}
 	v.Balance = bal
 	floor := s.FloorDefault
-	if f, ok, err := s.Ledger.Floor(member); err != nil {
+	if f, ok, err := s.Ledger.Floor(ctx, member); err != nil {
 		return v, fmt.Errorf("account: floor for %s: %w", member, err)
 	} else if ok {
 		floor = f
 	}
 	v.Floor = floor
-	earn, err := s.Ledger.Earnings(member)
+	earn, err := s.Ledger.Earnings(ctx, member)
 	if err != nil {
 		return v, fmt.Errorf("account: earnings for %s: %w", member, err)
 	}
 	v.Earnings = earn
-	if addr, ok, aerr := s.Ledger.AddressOf(member); aerr != nil {
+	if addr, ok, aerr := s.Ledger.AddressOf(ctx, member); aerr != nil {
 		return v, fmt.Errorf("account: address for %s: %w", member, aerr)
 	} else if ok {
 		v.Address = addr
 	}
-	v.Nodes = s.memberNodes(member)
+	v.Nodes = s.memberNodes(ctx, member)
 	return v, nil
 }
 
-func (s *Surface) memberNodes(member string) []NodeView {
-	bindings, err := s.Nodes.List()
+func (s *Surface) memberNodes(
+	ctx context.Context, member string,
+) []NodeView {
+	bindings, err := s.Nodes.List(ctx)
 	if err != nil {
 		// An unreadable store lists no nodes; the numbers stand. A
 		// view that carried half a member's inventory as if it were
@@ -201,7 +204,7 @@ func (s *Surface) StatusHandler() http.Handler {
 			)
 			return
 		}
-		v, err := s.ViewOf(member)
+		v, err := s.ViewOf(req.Context(), member)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
@@ -237,7 +240,7 @@ func (s *Surface) nodeAuth(
 		http.Error(w, "unknown node or bad token", http.StatusUnauthorized)
 		return "", "", false
 	}
-	want, member, ok, err := s.Nodes.Lookup(nodeID)
+	want, member, ok, err := s.Nodes.Lookup(req.Context(), nodeID)
 	if err != nil {
 		if s.Log != nil {
 			s.Log.Warn("node auth lookup failed; refusing the request",

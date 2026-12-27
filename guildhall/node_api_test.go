@@ -15,20 +15,21 @@ import (
 )
 
 func TestNodeListIsTheMembersOwn(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	nodes := credstore.NewNodeTokens(led)
 	for _, b := range []struct{ node, member string }{
 		{"n_ada1", "ada"}, {"n_ada2", "ada"}, {"n_bob1", "bob"},
 	} {
-		if err := nodes.MintBound(
+		if err := nodes.MintBound(ctx,
 			b.node, "ntok_"+b.node, b.member, "",
 		); err != nil {
 			t.Fatalf("MintBound %s: %v", b.node, err)
 		}
 	}
 
-	if err := led.SetAbsenceSeen("n_ada1", "", time.Now().UTC()); err != nil {
+	if err := led.SetAbsenceSeen(ctx, "n_ada1", "", time.Now().UTC()); err != nil {
 		t.Fatalf("SetAbsenceSeen: %v", err)
 	}
 
@@ -92,13 +93,14 @@ func TestNodeListIsTheMembersOwn(t *testing.T) {
 // the same 404 sentence (no oracle), with the caller's own nodes
 // standing.
 func TestNodeRevokeIsTheMembersOwn(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	nodes := credstore.NewNodeTokens(led)
 	for _, b := range []struct{ node, member string }{
 		{"n_ada1", "ada"}, {"n_bob1", "bob"},
 	} {
-		if err := nodes.MintBound(
+		if err := nodes.MintBound(ctx,
 			b.node, "ntok_"+b.node, b.member, "",
 		); err != nil {
 			t.Fatalf("MintBound %s: %v", b.node, err)
@@ -114,7 +116,7 @@ func TestNodeRevokeIsTheMembersOwn(t *testing.T) {
 	if !strings.Contains(body, "no such node on your account") {
 		t.Fatalf("the 404 lost the house sentence: %s", body)
 	}
-	if _, _, ok, _ := nodes.Lookup("n_bob1"); !ok {
+	if _, _, ok, _ := nodes.Lookup(ctx, "n_bob1"); !ok {
 		t.Fatal("another member's node died anyway")
 	}
 
@@ -132,10 +134,10 @@ func TestNodeRevokeIsTheMembersOwn(t *testing.T) {
 	if !strings.Contains(body, `"status": "revoked"`) {
 		t.Fatalf("the revoke's answer lost its shape: %s", body)
 	}
-	if _, _, ok, _ := nodes.Lookup("n_ada1"); ok {
+	if _, _, ok, _ := nodes.Lookup(ctx, "n_ada1"); ok {
 		t.Fatal("the revoked node still answers")
 	}
-	if _, _, ok, _ := nodes.Lookup("n_bob1"); !ok {
+	if _, _, ok, _ := nodes.Lookup(ctx, "n_bob1"); !ok {
 		t.Fatal("the revoke took another member's node with it")
 	}
 }
@@ -147,10 +149,11 @@ func TestNodeRevokeIsTheMembersOwn(t *testing.T) {
 // bound. The write leg already held the posture; this is the same
 // one, one call earlier in the same handler.
 func TestNodeRevokeLookupFaultAnswersFailure(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	nodes := credstore.NewNodeTokens(led)
-	if err := nodes.MintBound("n_ada1", "ntok_ada1", "ada", ""); err != nil {
+	if err := nodes.MintBound(ctx, "n_ada1", "ntok_ada1", "ada", ""); err != nil {
 		t.Fatalf("MintBound: %v", err)
 	}
 
@@ -181,11 +184,12 @@ func TestNodeRevokeLookupFaultAnswersFailure(t *testing.T) {
 // same fixed sentence — the member cannot tell which leg
 // faulted, and needs not.
 func TestNodeRevokeFaultAndLookupFaultShareOneSentence(t *testing.T) {
+	ctx := context.Background()
 	makeSrv := func() (*httptest.Server, *ledger.Store, string) {
 		srv, led, memberTokens, _ := memberHall(t)
 		adaToken := mustMemberToken(t, memberTokens, "ada")
 		nodes := credstore.NewNodeTokens(led)
-		if err := nodes.MintBound("n_ada1", "ntok_ada1", "ada", ""); err != nil {
+		if err := nodes.MintBound(ctx, "n_ada1", "ntok_ada1", "ada", ""); err != nil {
 			t.Fatalf("MintBound: %v", err)
 		}
 		return srv, led, adaToken
@@ -225,6 +229,7 @@ func TestNodeRevokeFaultAndLookupFaultShareOneSentence(t *testing.T) {
 }
 
 func TestNodeMintReplacesTheOldRow(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	nodes := credstore.NewNodeTokens(led)
@@ -250,19 +255,19 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 		t.Fatalf("the re-mint returned the replaced id: %s", n1)
 	}
 
-	if _, _, ok, _ := nodes.Lookup(n1); ok {
+	if _, _, ok, _ := nodes.Lookup(ctx, n1); ok {
 		t.Fatal("the replaced row is still live")
 	}
-	if _, member, ok, _ := nodes.Lookup(n2); !ok || member != "ada" {
+	if _, member, ok, _ := nodes.Lookup(ctx, n2); !ok || member != "ada" {
 		t.Fatalf("the replacement did not bind: %q %q %v",
 			n2, member, ok)
 	}
 
-	if err := nodes.MintBound("n_bob1", "ntok_bob1", "bob", ""); err != nil {
+	if err := nodes.MintBound(ctx, "n_bob1", "ntok_bob1", "bob", ""); err != nil {
 		t.Fatalf("MintBound n_bob1: %v", err)
 	}
 	mint(`{"replaces":"n_bob1"}`)
-	if _, _, ok, _ := nodes.Lookup("n_bob1"); !ok {
+	if _, _, ok, _ := nodes.Lookup(ctx, "n_bob1"); !ok {
 		t.Fatal("a cross-member replaces deleted the stranger's row")
 	}
 
@@ -273,13 +278,13 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 	if sc != http.StatusConflict {
 		t.Fatalf("mint past the cap: %d, want 409", sc)
 	}
-	if err := nodes.MintBound("n_re", "ntok_re", "ada", n2); err != nil {
+	if err := nodes.MintBound(ctx, "n_re", "ntok_re", "ada", n2); err != nil {
 		t.Fatalf("the replaces-mint at the cap: %v", err)
 	}
-	if _, _, ok, _ := nodes.Lookup(n2); ok {
+	if _, _, ok, _ := nodes.Lookup(ctx, n2); ok {
 		t.Fatal("the replaces-mint left the old row live")
 	}
-	list, err := nodes.ListForMember("ada")
+	list, err := nodes.ListForMember(ctx, "ada")
 	if err != nil || len(list) != credstore.MaxNodeTokensPerMember {
 		t.Fatalf("ListForMember = %d rows %v, want the cap",
 			len(list), err)
@@ -287,6 +292,7 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 }
 
 func TestNodeMintReplacesOnChunkedBody(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	nodes := credstore.NewNodeTokens(led)
@@ -320,7 +326,7 @@ func TestNodeMintReplacesOnChunkedBody(t *testing.T) {
 		t.Fatalf("chunked re-mint: %d %s, want 201", resp.StatusCode,
 			buf)
 	}
-	if _, _, ok, _ := nodes.Lookup(first.NodeID); ok {
+	if _, _, ok, _ := nodes.Lookup(ctx, first.NodeID); ok {
 		t.Fatal("the chunked re-mint left the replaced row live")
 	}
 }

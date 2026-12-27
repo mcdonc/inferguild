@@ -10,6 +10,7 @@ package main
 // /invitations.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -130,14 +131,15 @@ func addInviteFlags(fs *pflag.FlagSet) *inviteCfg {
 }
 
 func (s *inviteSurface) memberFacts(
+	ctx context.Context,
 	w http.ResponseWriter,
 	name string,
 ) (invite.Member, bool) {
-	if err := s.led.EnsureMember(name); err != nil {
+	if err := s.led.EnsureMember(ctx, name); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return invite.Member{}, false
 	}
-	facts, err := s.factsOf(name)
+	facts, err := s.factsOf(ctx, name)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return invite.Member{}, false
@@ -145,8 +147,10 @@ func (s *inviteSurface) memberFacts(
 	return facts, true
 }
 
-func (s *inviteSurface) ruleFrame(w http.ResponseWriter) (invite.Guild, bool) {
-	frame, err := s.frame()
+func (s *inviteSurface) ruleFrame(
+	ctx context.Context, w http.ResponseWriter,
+) (invite.Guild, bool) {
+	frame, err := s.frame(ctx)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return invite.Guild{}, false
@@ -195,12 +199,12 @@ func inviteWiringOf(
 func inviteLookupOf(
 	led *ledger.Store,
 	log *slog.Logger,
-) func(string) (foyer.InviteView, error) {
+) func(context.Context, string) (foyer.InviteView, error) {
 	if led == nil {
 		return nil
 	}
-	return func(code string) (foyer.InviteView, error) {
-		inv, err := led.InvitationByCode(code)
+	return func(ctx context.Context, code string) (foyer.InviteView, error) {
+		inv, err := led.InvitationByCode(ctx, code)
 		if err != nil {
 			// A store fault is not an unknown code: the ledger may
 			// hold a live attestation it could not read, and the
@@ -290,8 +294,8 @@ type inviteSurface struct {
 	floorDefault int64
 }
 
-func (s *inviteSurface) frame() (invite.Guild, error) {
-	g, err := s.led.Genesis()
+func (s *inviteSurface) frame(ctx context.Context) (invite.Guild, error) {
+	g, err := s.led.Genesis(ctx)
 	if err != nil {
 		return invite.Guild{}, err
 	}
@@ -303,9 +307,11 @@ func (s *inviteSurface) frame() (invite.Guild, error) {
 	}, nil
 }
 
-func (s *inviteSurface) factsOf(name string) (invite.Member, error) {
+func (s *inviteSurface) factsOf(
+	ctx context.Context, name string,
+) (invite.Member, error) {
 	m := invite.Member{Name: name, GoodStanding: true}
-	joined, elevated, ok, err := s.led.MemberFacts(name)
+	joined, elevated, ok, err := s.led.MemberFacts(ctx, name)
 	if err != nil {
 		return m, err
 	}
@@ -316,12 +322,12 @@ func (s *inviteSurface) factsOf(name string) (invite.Member, error) {
 		return m, fmt.Errorf("invite: %s is not a member of the ledger", name)
 	}
 	m.Joined, m.Elevated = joined, elevated
-	bal, err := s.led.Balance(name)
+	bal, err := s.led.Balance(ctx, name)
 	if err != nil {
 		return m, err
 	}
 	floor := s.floorDefault
-	if f, ok, err := s.led.Floor(name); err != nil {
+	if f, ok, err := s.led.Floor(ctx, name); err != nil {
 		return m, err
 	} else if ok {
 		floor = f
@@ -338,22 +344,33 @@ func mountInvitationRoutes(mux *http.ServeMux, s *inviteSurface) {
 	mux.Handle("GET /invitations/{id}", s.auth(s.getHandler))
 }
 
-func (s *inviteSurface) auth(
+// bearerAuth is the member-token gate shared by the invite and
+// member surfaces. A valid Bearer token resolves to a member, and
+// the wrapped handler runs with that member.
+func bearerAuth(
+	tokens membertoken.Store,
+	unauthorized func(http.ResponseWriter),
 	next func(http.ResponseWriter, *http.Request, string),
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		tok, ok := membertoken.Bearer(req)
 		if !ok {
-			s.unauthorized(w)
+			unauthorized(w)
 			return
 		}
-		member, ok := s.memberTokens.Lookup(tok)
+		member, ok := tokens.Lookup(req.Context(), tok)
 		if !ok {
-			s.unauthorized(w)
+			unauthorized(w)
 			return
 		}
 		next(w, req, member)
 	})
+}
+
+func (s *inviteSurface) auth(
+	next func(http.ResponseWriter, *http.Request, string),
+) http.Handler {
+	return bearerAuth(s.memberTokens, s.unauthorized, next)
 }
 
 func (s *inviteSurface) unauthorized(w http.ResponseWriter) {
@@ -399,16 +416,16 @@ func (s *inviteSurface) draftHandler(
 			http.StatusBadRequest)
 		return
 	}
-	if err := s.led.EnsureMember(member); err != nil {
+	if err := s.led.EnsureMember(req.Context(), member); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	frame, err := s.frame()
+	frame, err := s.frame(req.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if !s.draftGate(w, frame, member) {
+	if !s.draftGate(req.Context(), w, frame, member) {
 		return
 	}
 	if invite.SelfExecutes(s.founder, member) {
@@ -418,6 +435,7 @@ func (s *inviteSurface) draftHandler(
 			return
 		}
 		inv, err := s.led.SelfExecuteInvitation(
+			req.Context(),
 			body.Invitee, body.Email, body.Reason, s.founder, code,
 			time.Now().Add(invite.CodeTTL),
 		)
@@ -430,6 +448,7 @@ func (s *inviteSurface) draftHandler(
 		return
 	}
 	inv, err := s.led.DraftInvitation(
+		req.Context(),
 		body.Invitee, body.Email, body.Reason, member,
 	)
 	if err != nil {
@@ -461,11 +480,11 @@ func (s *inviteSurface) cosignHandler(
 	if !ok {
 		return
 	}
-	signed, ok := s.authorizeCosigner(w, member, id)
+	signed, ok := s.authorizeCosigner(req.Context(), w, member, id)
 	if !ok {
 		return
 	}
-	minted, ok := s.mintSigned(w, signed)
+	minted, ok := s.mintSigned(req.Context(), w, signed)
 	if !ok {
 		return
 	}
@@ -486,11 +505,12 @@ func invitationID(
 }
 
 func (s *inviteSurface) authorizeCosigner(
+	ctx context.Context,
 	w http.ResponseWriter,
 	member string,
 	id int64,
 ) (*ledger.Invitation, bool) {
-	inv, err := s.led.Invitation(id)
+	inv, err := s.led.Invitation(ctx, id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return nil, false
@@ -503,11 +523,11 @@ func (s *inviteSurface) authorizeCosigner(
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return nil, false
 	}
-	facts, ok := s.memberFacts(w, member)
+	facts, ok := s.memberFacts(ctx, w, member)
 	if !ok {
 		return nil, false
 	}
-	frame, ok := s.ruleFrame(w)
+	frame, ok := s.ruleFrame(ctx, w)
 	if !ok {
 		return nil, false
 	}
@@ -515,7 +535,7 @@ func (s *inviteSurface) authorizeCosigner(
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return nil, false
 	}
-	signed, err := s.led.CosignInvitation(id, member)
+	signed, err := s.led.CosignInvitation(ctx, id, member)
 	if err != nil {
 		if errors.Is(err, ledger.ErrNotDraftable) {
 			http.Error(
@@ -533,6 +553,7 @@ func (s *inviteSurface) authorizeCosigner(
 }
 
 func (s *inviteSurface) mintSigned(
+	ctx context.Context,
 	w http.ResponseWriter,
 	signed *ledger.Invitation,
 ) (*ledger.Invitation, bool) {
@@ -542,7 +563,7 @@ func (s *inviteSurface) mintSigned(
 		return nil, false
 	}
 	minted, err := s.led.MintInvitation(
-		signed.ID, code, time.Now().Add(invite.CodeTTL),
+		ctx, signed.ID, code, time.Now().Add(invite.CodeTTL),
 	)
 	if err != nil {
 		if errors.Is(err, ledger.ErrNotSignable) {
@@ -584,7 +605,10 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 		expiresOf(inv),
 	)
 	go func() {
+		// The send rides its own goroutine and outlives the request,
+		// so it roots a context of its own.
 		if err := mail.SendWithRetry(
+			context.Background(),
 			s.sender, inv.Email, subject, body, mail.RetryCfg{},
 		); err != nil {
 			s.log.Error(
@@ -605,12 +629,14 @@ func (s *inviteSurface) signupURL(code string) string {
 	return strings.TrimRight(s.base, "/") + "/signup/" + code
 }
 
-func (s *inviteSurface) badgesOf(member string) account.Invites {
-	frame, err := s.frame()
+func (s *inviteSurface) badgesOf(
+	ctx context.Context, member string,
+) account.Invites {
+	frame, err := s.frame(ctx)
 	if err != nil {
 		return refuseAll("the ledger has no genesis (" + err.Error() + ")")
 	}
-	facts, err := s.factsOf(member)
+	facts, err := s.factsOf(ctx, member)
 	if err != nil {
 		return refuseAll(err.Error())
 	}
@@ -620,7 +646,7 @@ func (s *inviteSurface) badgesOf(member string) account.Invites {
 	// says the same word the API would. The cosign badge is
 	// untouched — cosigning an existing draft may proceed, and the
 	// redemption backstop catches overflow.
-	members, err := s.led.MemberCount()
+	members, err := s.led.MemberCount(ctx)
 	if err != nil {
 		return refuseAll(err.Error())
 	}
@@ -645,15 +671,17 @@ func refuseAll(why string) account.Invites {
 
 func signupOf(
 	s *inviteSurface,
-) func(string, string) (foyer.SignupGrant, error) {
+) func(context.Context, string, string) (foyer.SignupGrant, error) {
 	if s == nil {
 		return nil
 	}
-	return func(code, name string) (foyer.SignupGrant, error) {
+	return func(
+		ctx context.Context, code, name string,
+	) (foyer.SignupGrant, error) {
 		if !invite.ValidCode(code) {
 			return foyer.SignupGrant{}, foyer.ErrInviteUnknown
 		}
-		inv, err := s.led.InvitationByCode(code)
+		inv, err := s.led.InvitationByCode(ctx, code)
 		if err != nil {
 			return foyer.SignupGrant{}, s.broken(err, "resolve", code)
 		}
@@ -678,7 +706,7 @@ func signupOf(
 		// The cap's backstop (#280): the mint grows the guild for
 		// a new or disabled invitee, and a growth at the cap is
 		// refused — the code stays live for when a slot opens.
-		if err := admitGate(s.led, s.limits.MaxMembers, name); err != nil {
+		if err := admitGate(ctx, s.led, s.limits.MaxMembers, name); err != nil {
 			var full *invite.GuildFull
 			if errors.As(err, &full) {
 				return foyer.SignupGrant{}, foyer.ErrGuildFull
@@ -690,7 +718,7 @@ func signupOf(
 			return foyer.SignupGrant{}, s.broken(err, "mint the token for", name)
 		}
 		if err := s.led.GrantRedeemed(
-			inv.ID, name, hashHex, s.limits.MaxMembers,
+			ctx, inv.ID, name, hashHex, s.limits.MaxMembers,
 		); err != nil {
 			return foyer.SignupGrant{}, s.grantRefusal(err, code)
 		}

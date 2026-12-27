@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 	"time"
@@ -275,6 +276,13 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 	if r.led == nil {
 		return
 	}
+	// The terminal write outlives the request: clientGone fires
+	// when the request's context is already done, and the metering
+	// row and its journal entry are the audit foundation — a client
+	// that walks away mid-stream must not cost the guild its record.
+	// So these writes ride a context that is not the request's; the
+	// process's lifetime is their bound.
+	ctx := context.Background()
 	// #36's verdict runs before the writes it marks: the gateway's
 	// own count and clock are the measurement. The verdict rides the
 	// metering row, and the rate and ceiling feed the member event —
@@ -296,7 +304,7 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 		c := int64(rep.CachedPromptTokens)
 		m.NodePrompt, m.NodeOutput, m.NodeCached = &p, &o, &c
 	}
-	if err := r.led.InsertMetered(m); err != nil {
+	if err := r.led.InsertMetered(ctx, m); err != nil {
 		// The row is the audit foundation — a missing row is loud,
 		// never silent. The once-flag above keeps this funnel's own
 		// writes single, so a constraint failure here names a job id
@@ -324,12 +332,12 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 		// #257: the prompt bills at the cache-discounted figure —
 		// the tokens the engine served from its prefix cache drop
 		// out of the billed prompt.
-		r.postSpend(j, discountedPrompt(m.Prompt, rep), m.Output)
+		r.postSpend(ctx, j, discountedPrompt(m.Prompt, rep), m.Output)
 	}
 	// #336: the plausibility verdict no longer denies the credit.
 	// It becomes a member event on the node operator's tab, a
 	// conversation the founder can close by hand.
 	if sharpened {
-		r.flagPlausibility(j, rate, ceiling)
+		r.flagPlausibility(ctx, j, rate, ceiling)
 	}
 }

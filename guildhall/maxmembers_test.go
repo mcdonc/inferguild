@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,8 +23,9 @@ import (
 func capHall(
 	t *testing.T, maxMembers int, members ...string,
 ) (*httptest.Server, *ledger.Store, map[string]string) {
+	ctx := context.Background()
 	t.Helper()
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger.Open: %v", err)
 	}
@@ -33,10 +35,10 @@ func capHall(
 	names := append([]string{"founder"}, members...)
 	keyBy := map[string]string{}
 	for _, m := range names {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember(%s): %v", m, err)
 		}
-		k, err := memberTokens.Issue(m)
+		k, err := memberTokens.Issue(ctx, m)
 		if err != nil {
 			t.Fatalf("Issue(%s): %v", m, err)
 		}
@@ -46,7 +48,7 @@ func capHall(
 	// the fixture's members are born microseconds after the ledger
 	// opened — wait the setup window out the way inviteHall does,
 	// so the badge test's cosign leg is deterministic.
-	genesis, err := led.Genesis()
+	genesis, err := led.Genesis(ctx)
 	if err != nil {
 		t.Fatalf("Genesis: %v", err)
 	}
@@ -54,7 +56,7 @@ func capHall(
 	for {
 		tenured := true
 		for _, m := range names {
-			joined, _, _, err := led.MemberFacts(m)
+			joined, _, _, err := led.MemberFacts(ctx, m)
 			if err != nil {
 				t.Fatalf("MemberFacts(%s): %v", m, err)
 			}
@@ -98,8 +100,9 @@ func capHall(
 }
 
 func TestMaxMembersDraftRefusedAtCap(t *testing.T) {
+	ctx := context.Background()
 	srv, led, keyBy := capHall(t, 2, "ada")
-	if n, err := led.MemberCount(); err != nil || n != 2 {
+	if n, err := led.MemberCount(ctx); err != nil || n != 2 {
 		t.Fatalf("MemberCount = %d, %v; want 2", n, err)
 	}
 	for _, who := range []string{"founder", "ada"} {
@@ -111,12 +114,13 @@ func TestMaxMembersDraftRefusedAtCap(t *testing.T) {
 			t.Errorf("%s draft at the cap: %d %s", who, sc, body)
 		}
 	}
-	if inv, err := led.Invitations(); err != nil || len(inv) != 0 {
+	if inv, err := led.Invitations(ctx); err != nil || len(inv) != 0 {
 		t.Errorf("the refused drafts wrote rows: %+v, %v", inv, err)
 	}
 }
 
 func TestMaxMembersDraftPassesBelowCap(t *testing.T) {
+	ctx := context.Background()
 	srv, led, keyBy := capHall(t, 3, "ada")
 	sc, body := inviteDo(t, srv, keyBy["founder"], "POST", "/invitations",
 		`{"invitee":"cy","email":"cy@example.com",`+
@@ -124,7 +128,7 @@ func TestMaxMembersDraftPassesBelowCap(t *testing.T) {
 	if sc != http.StatusCreated {
 		t.Fatalf("draft below the cap: %d %s", sc, body)
 	}
-	if inv, err := led.Invitations(); err != nil || len(inv) != 1 ||
+	if inv, err := led.Invitations(ctx); err != nil || len(inv) != 1 ||
 		inv[0].Status != ledger.StatusMinted {
 		t.Fatalf("the founder's draft did not self-execute: %+v, %v",
 			inv, err)
@@ -132,6 +136,7 @@ func TestMaxMembersDraftPassesBelowCap(t *testing.T) {
 }
 
 func TestMaxMembersRedeemRefusedAtCap(t *testing.T) {
+	ctx := context.Background()
 	srv, led, _ := capHall(t, 2, "ada")
 	inv := mintedInvitation(t, led, "cy", "inv_REDEEMCAP2")
 
@@ -142,13 +147,13 @@ func TestMaxMembersRedeemRefusedAtCap(t *testing.T) {
 		t.Fatalf("redeem at the cap: %d %s", sc, body)
 	}
 
-	back, err := led.InvitationByCode(inv.Code)
+	back, err := led.InvitationByCode(ctx, inv.Code)
 	if err != nil || back == nil || back.Status != ledger.StatusMinted ||
 		back.GrantedAt != "" {
 		t.Fatalf("the refused code changed: %+v, %v", back, err)
 	}
 
-	mt, ak, nt, err := led.DisableMember("ada")
+	mt, ak, nt, err := led.DisableMember(ctx, "ada")
 	if err != nil || mt+ak+nt == 0 {
 		t.Fatalf("DisableMember(ada): %d %d %d, %v", mt, ak, nt, err)
 	}
@@ -157,17 +162,18 @@ func TestMaxMembersRedeemRefusedAtCap(t *testing.T) {
 	if sc != http.StatusCreated {
 		t.Fatalf("redeem after the slot opened: %d %s", sc, body)
 	}
-	if n, err := led.MemberCount(); err != nil || n != 2 {
+	if n, err := led.MemberCount(ctx); err != nil || n != 2 {
 		t.Fatalf("MemberCount after cy joined = %d, %v; want 2", n, err)
 	}
 }
 
 func TestMaxMembersReEnableAtFullRefused(t *testing.T) {
+	ctx := context.Background()
 	srv, led, _ := capHall(t, 2, "bob", "ada")
-	if _, _, _, err := led.DisableMember("ada"); err != nil {
+	if _, _, _, err := led.DisableMember(ctx, "ada"); err != nil {
 		t.Fatalf("DisableMember(ada): %v", err)
 	}
-	if n, err := led.MemberCount(); err != nil || n != 2 {
+	if n, err := led.MemberCount(ctx); err != nil || n != 2 {
 		t.Fatalf("MemberCount = %d, %v; want 2", n, err)
 	}
 	inv := mintedInvitation(t, led, "ada", "inv_RENEW23456")
@@ -179,7 +185,7 @@ func TestMaxMembersReEnableAtFullRefused(t *testing.T) {
 		t.Fatalf("re-enable at the full guild: %d %s", sc, body)
 	}
 
-	if _, _, _, err := led.DisableMember("bob"); err != nil {
+	if _, _, _, err := led.DisableMember(ctx, "bob"); err != nil {
 		t.Fatalf("DisableMember(bob): %v", err)
 	}
 	sc, body = memberDo(t, srv, "", "POST",
@@ -187,13 +193,14 @@ func TestMaxMembersReEnableAtFullRefused(t *testing.T) {
 	if sc != http.StatusCreated {
 		t.Fatalf("re-enable after the slot opened: %d %s", sc, body)
 	}
-	if grows, err := led.AdmitGrowth("ada"); err != nil || grows {
+	if grows, err := led.AdmitGrowth(ctx, "ada"); err != nil || grows {
 		t.Fatalf("AdmitGrowth(re-admitted ada) = %t, %v; want false",
 			grows, err)
 	}
 }
 
 func TestMaxMembersCountedRedeemPasses(t *testing.T) {
+	ctx := context.Background()
 	srv, led, _ := capHall(t, 2, "ada")
 	inv := mintedInvitation(t, led, "ada", "inv_REDEEM2345")
 	sc, body := memberDo(t, srv, "", "POST",
@@ -201,12 +208,13 @@ func TestMaxMembersCountedRedeemPasses(t *testing.T) {
 	if sc != http.StatusCreated {
 		t.Fatalf("counted member's redeem at the cap: %d %s", sc, body)
 	}
-	if n, err := led.MemberCount(); err != nil || n != 2 {
+	if n, err := led.MemberCount(ctx); err != nil || n != 2 {
 		t.Fatalf("MemberCount after the re-mint = %d, %v; want 2", n, err)
 	}
 }
 
 func TestMaxMembersSignupDoor(t *testing.T) {
+	ctx := context.Background()
 	srv, led, _ := capHall(t, 2, "ada")
 	inv := mintedInvitation(t, led, "cy", "inv_MAXCAP2345")
 
@@ -216,7 +224,7 @@ func TestMaxMembersSignupDoor(t *testing.T) {
 		!strings.Contains(page, "the guild is full") {
 		t.Fatalf("signup at the cap: %d %s", sc, page)
 	}
-	back, err := led.InvitationByCode(inv.Code)
+	back, err := led.InvitationByCode(ctx, inv.Code)
 	if err != nil || back == nil || back.Status != ledger.StatusMinted ||
 		back.GrantedAt != "" {
 		t.Fatalf("the refused code changed: %+v, %v", back, err)
@@ -228,14 +236,15 @@ func TestMaxMembersSignupDoor(t *testing.T) {
 		t.Fatalf("redeem at the cap: %d %s", sc, body)
 	}
 
-	if members, err := led.Members(); err != nil || len(members) != 3 {
+	if members, err := led.Members(ctx); err != nil || len(members) != 3 {
 		t.Errorf("members after the refusals: %+v, %v", members, err)
 	}
 }
 
 func TestMaxMembersCosignProceeds(t *testing.T) {
+	ctx := context.Background()
 	srv, led, keyBy := capHall(t, 2, "ada")
-	draft, err := led.DraftInvitation(
+	draft, err := led.DraftInvitation(ctx,
 		"cy", "cy@example.com", "climbing partner", "ada",
 	)
 	if err != nil {
@@ -246,7 +255,7 @@ func TestMaxMembersCosignProceeds(t *testing.T) {
 	if sc != http.StatusOK {
 		t.Fatalf("cosign at the cap: %d %s", sc, body)
 	}
-	back, err := led.Invitation(draft.ID)
+	back, err := led.Invitation(ctx, draft.ID)
 	if err != nil || back == nil || back.Status != ledger.StatusMinted ||
 		back.Code == "" {
 		t.Fatalf("the cosign did not mint: %+v, %v", back, err)
@@ -318,26 +327,27 @@ func TestGrantRefusalMapping(t *testing.T) {
 // is same-package and directly callable: the pre-check is skipped
 // by hand, and the grant's backstop does the refusing.
 func TestRedeemDoorAnswersTheBackstop(t *testing.T) {
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	ctx := context.Background()
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
 	for _, m := range []string{"ada", "brin", "cy"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember(%s): %v", m, err)
 		}
 	}
-	inv, err := led.DraftInvitation(
+	inv, err := led.DraftInvitation(ctx,
 		"dee", "dee@example.com", "climbing partner", "ada",
 	)
 	if err != nil {
 		t.Fatalf("DraftInvitation: %v", err)
 	}
-	if _, err := led.CosignInvitation(inv.ID, "brin"); err != nil {
+	if _, err := led.CosignInvitation(ctx, inv.ID, "brin"); err != nil {
 		t.Fatalf("CosignInvitation: %v", err)
 	}
-	minted, err := led.MintInvitation(
+	minted, err := led.MintInvitation(ctx,
 		inv.ID, "inv_BACKSTOP", time.Now().Add(time.Hour),
 	)
 	if err != nil {
@@ -349,7 +359,7 @@ func TestRedeemDoorAnswersTheBackstop(t *testing.T) {
 		led: led, maxMembers: 3, log: slog.New(slog.DiscardHandler),
 	}
 	w := httptest.NewRecorder()
-	s.grantRedeemed(w, minted, "dee")
+	s.grantRedeemed(ctx, w, minted, "dee")
 
 	if w.Code != http.StatusConflict {
 		t.Fatalf("redeem at the cap answered %d %q, want 409 — the "+

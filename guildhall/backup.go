@@ -29,7 +29,7 @@ func startBackupLoop(
 	go func() {
 		defer close(done)
 		snapshot := func() {
-			path, err := led.Snapshot(cfg.backupDir)
+			path, err := led.Snapshot(ctx, cfg.backupDir)
 			if err != nil {
 				log.Error(
 					"ledger snapshot failed; the previous snapshots stand",

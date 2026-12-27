@@ -13,6 +13,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -74,7 +75,10 @@ func (m *verdictMail) denied(member, model, reason string) {
 
 func (m *verdictMail) send(member, model, subject, body string) {
 	go func() {
-		to, ok, err := m.led.AddressOf(member)
+		// The send rides its own goroutine and outlives the request,
+		// so it roots a context of its own.
+		ctx := context.Background()
+		to, ok, err := m.led.AddressOf(ctx, member)
 		if err != nil {
 			m.log.Warn(
 				"verdict mail skipped; the address lookup failed — the "+
@@ -92,7 +96,7 @@ func (m *verdictMail) send(member, model, subject, body string) {
 			return
 		}
 		if err := mail.SendWithRetry(
-			m.sender, to, subject, body, mail.RetryCfg{},
+			ctx, m.sender, to, subject, body, mail.RetryCfg{},
 		); err != nil {
 			m.log.Warn(
 				"verdict mail failed — the verdict stands, recorded in "+

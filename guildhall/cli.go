@@ -648,13 +648,13 @@ func runTokenIssue(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		_ = cmd.Usage()
 		return 2
 	}
-	store, err := ledger.Open(ledgerPath)
+	store, err := ledger.Open(cmd.Context(), ledgerPath)
 	if err != nil {
 		log.Error("token issue: opening the ledger", "err", err)
 		return 1
 	}
 	defer store.Close()
-	key, err := credstore.NewMemberTokens(store).Issue(member)
+	key, err := credstore.NewMemberTokens(store).Issue(cmd.Context(), member)
 	if err != nil {
 		log.Error("token issue: minting the token", "err", err)
 		return 1

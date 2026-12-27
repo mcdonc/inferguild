@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -69,13 +70,14 @@ type leaderboardRowJSON struct {
 }
 
 func reliabilityByMember(
+	ctx context.Context,
 	led *ledger.Store, nodes identity.Store, now time.Time,
 ) (map[string]reliabilityRowJSON, error) {
-	buckets, err := led.ReliabilityLoad(now.Add(-reliability.Window))
+	buckets, err := led.ReliabilityLoad(ctx, now.Add(-reliability.Window))
 	if err != nil {
 		return nil, err
 	}
-	bindings, err := nodes.List()
+	bindings, err := nodes.List(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -134,12 +136,12 @@ func leaderboardHandler(
 			return
 		}
 		now := time.Now().UTC()
-		rows, err := led.Leaderboard(ledger.LeaderboardWindow, now)
+		rows, err := led.Leaderboard(req.Context(), ledger.LeaderboardWindow, now)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		rel, err := reliabilityByMember(led, nodes, now)
+		rel, err := reliabilityByMember(req.Context(), led, nodes, now)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -175,19 +177,20 @@ func runLeaderboard(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		_ = cmd.Usage()
 		return 2
 	}
-	s, err := ledger.Open(ledgerPath)
+	ctx := cmd.Context()
+	s, err := ledger.Open(ctx, ledgerPath)
 	if err != nil {
 		log.Error("guildhall: leaderboard: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
 	now := time.Now().UTC()
-	rows, err := s.Leaderboard(ledger.LeaderboardWindow, now)
+	rows, err := s.Leaderboard(ctx, ledger.LeaderboardWindow, now)
 	if err != nil {
 		log.Error("guildhall: leaderboard: reading the board", "err", err)
 		return 1
 	}
-	rel, err := reliabilityByMember(s, credstore.NewNodeTokens(s), now)
+	rel, err := reliabilityByMember(ctx, s, credstore.NewNodeTokens(s), now)
 	if err != nil {
 		log.Error("guildhall: leaderboard: reading the reliability", "err", err)
 		return 1

@@ -1,6 +1,7 @@
 package apikey_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,12 +17,13 @@ import (
 func issueToken(
 	t *testing.T,
 	s interface {
-		Issue(member, label string) (string, error)
+		Issue(ctx context.Context, member, label string) (string, error)
 	},
 	member, label string,
 ) string {
+	ctx := context.Background()
 	t.Helper()
-	tok, err := s.Issue(member, label)
+	tok, err := s.Issue(ctx, member, label)
 	if err != nil {
 		t.Fatalf("issue for %s (%q): %v", member, label, err)
 	}
@@ -32,26 +34,27 @@ func issueToken(
 }
 
 func TestIssueLookupRoundtrip(t *testing.T) {
+	ctx := context.Background()
 	t.Run("map", func(t *testing.T) {
 		s := apikey.NewMap(nil)
 		tok := issueToken(t, s, "alice", "laptop-openai")
-		m, label, ok, _ := s.Lookup(tok)
+		m, label, ok, _ := s.Lookup(ctx, tok)
 		if !ok || m != "alice" || label != "laptop-openai" {
 			t.Fatalf(
 				"lookup = %q, %q, %v; want alice, laptop-openai, true",
 				m, label, ok,
 			)
 		}
-		if _, _, ok, _ := s.Lookup(apikey.Prefix + "not-a-real-token-000000"); ok {
+		if _, _, ok, _ := s.Lookup(ctx, apikey.Prefix+"not-a-real-token-000000"); ok {
 			t.Fatal("a bogus token authenticated")
 		}
-		if _, _, ok, _ := s.Lookup(""); ok {
+		if _, _, ok, _ := s.Lookup(ctx, ""); ok {
 			t.Fatal("an empty token authenticated")
 		}
-		if err := s.Revoke(tok); err != nil {
+		if err := s.Revoke(ctx, tok); err != nil {
 			t.Fatalf("revoke: %v", err)
 		}
-		if _, _, ok, _ := s.Lookup(tok); ok {
+		if _, _, ok, _ := s.Lookup(ctx, tok); ok {
 			t.Fatal("a revoked token authenticated")
 		}
 	})
@@ -62,7 +65,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 			t.Fatalf("create: %v", err)
 		}
 		tok := issueToken(t, s, "bob", "phone-agent")
-		if m, label, ok, _ := s.Lookup(tok); !ok ||
+		if m, label, ok, _ := s.Lookup(ctx, tok); !ok ||
 			m != "bob" || label != "phone-agent" {
 			t.Fatalf("lookup = %q, %q, %v; want bob, phone-agent, true", m, label, ok)
 		}
@@ -71,7 +74,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
-		if m, _, ok, _ := srv.Lookup(tok); !ok || m != "bob" {
+		if m, _, ok, _ := srv.Lookup(ctx, tok); !ok || m != "bob" {
 			t.Fatalf("server-handle lookup = %q, %v; want bob, true", m, ok)
 		}
 	})
@@ -119,6 +122,7 @@ func TestFileNeverStoresPlaintext(t *testing.T) {
 }
 
 func TestIssuePreservesStoreMode(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o660)
 	if err != nil {
@@ -136,7 +140,7 @@ func TestIssuePreservesStoreMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if _, err := store.Issue("chrism", "pi"); err != nil {
+	if _, err := store.Issue(ctx, "chrism", "pi"); err != nil {
 		t.Fatalf("issue: %v", err)
 	}
 	fi, err := os.Stat(path)
@@ -149,6 +153,7 @@ func TestIssuePreservesStoreMode(t *testing.T) {
 }
 
 func TestRevokeStopsServiceImmediately(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
 
 	cli, err := apikey.CreateFile(path)
@@ -162,27 +167,28 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if _, _, ok, _ := srv.Lookup(tok); !ok {
+	if _, _, ok, _ := srv.Lookup(ctx, tok); !ok {
 		t.Fatal("server handle did not see the CLI's mint")
 	}
 
-	if err := cli.Revoke(tok); err != nil {
+	if err := cli.Revoke(ctx, tok); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
 
-	if _, _, ok, _ := srv.Lookup(tok); ok {
+	if _, _, ok, _ := srv.Lookup(ctx, tok); ok {
 		t.Fatal(
 			"a revoked token still answered after a cross-handle revoke — something " +
 				"cached the allow",
 		)
 	}
 
-	if m, _, ok, _ := srv.Lookup(kept); !ok || m != "carol" {
+	if m, _, ok, _ := srv.Lookup(ctx, kept); !ok || m != "carol" {
 		t.Fatalf("sibling token lookup = %q, %v; want carol, true", m, ok)
 	}
 }
 
 func TestHandEditRevocation(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
 	s, err := apikey.CreateFile(path)
 	if err != nil {
@@ -203,17 +209,18 @@ func TestHandEditRevocation(t *testing.T) {
 	if err := os.WriteFile(path, out, 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, _, ok, _ := s.Lookup(tok); ok {
+	if _, _, ok, _ := s.Lookup(ctx, tok); ok {
 		t.Fatal("a hand-deleted token still answered")
 	}
 }
 
 func TestRevokeUnknownErrors(t *testing.T) {
+	ctx := context.Background()
 	// Every store must answer the typed sentinel: the route's
 	// raced-or-fault split reads it, so a regression to a plain
 	// error in any one of them turns every raced revoke into a 500.
 	mapStore := apikey.NewMap(nil)
-	err := mapStore.Revoke(apikey.Prefix + "never-issued-deadbeef")
+	err := mapStore.Revoke(ctx, apikey.Prefix+"never-issued-deadbeef")
 	if err == nil {
 		t.Fatal("revoking an unknown token succeeded")
 	}
@@ -225,7 +232,7 @@ func TestRevokeUnknownErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	err = fileStore.Revoke(apikey.Prefix + "never-issued-deadbeef")
+	err = fileStore.Revoke(ctx, apikey.Prefix+"never-issued-deadbeef")
 	if err == nil {
 		t.Fatal("revoking an unknown file token succeeded")
 	}
@@ -235,24 +242,26 @@ func TestRevokeUnknownErrors(t *testing.T) {
 }
 
 func TestIssueNeedsMemberAndLabel(t *testing.T) {
+	ctx := context.Background()
 	s := apikey.NewMap(nil)
-	if _, err := s.Issue("", "laptop-openai"); err == nil {
+	if _, err := s.Issue(ctx, "", "laptop-openai"); err == nil {
 		t.Fatal("issuing for an empty member succeeded")
 	}
-	if _, err := s.Issue("alice", ""); err == nil {
+	if _, err := s.Issue(ctx, "alice", ""); err == nil {
 		t.Fatal("issuing with an empty label succeeded")
 	}
 }
 
 func TestLabelDiscipline(t *testing.T) {
+	ctx := context.Background()
 	s := apikey.NewMap(nil)
-	if _, err := s.Issue("alice", "laptop\n-openai"); err == nil {
+	if _, err := s.Issue(ctx, "alice", "laptop\n-openai"); err == nil {
 		t.Fatal("a label with a newline was accepted")
 	}
-	if _, err := s.Issue("alice", strings.Repeat("x", 129)); err == nil {
+	if _, err := s.Issue(ctx, "alice", strings.Repeat("x", 129)); err == nil {
 		t.Fatal("an over-long label was accepted")
 	}
-	if _, err := s.Issue("alice", strings.Repeat("x", 128)); err != nil {
+	if _, err := s.Issue(ctx, "alice", strings.Repeat("x", 128)); err != nil {
 		t.Fatalf("a label at the cap was refused: %v", err)
 	}
 }
@@ -289,6 +298,7 @@ func TestLoadEnforcesLabelDiscipline(t *testing.T) {
 }
 
 func TestFileFailsClosed(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "api-tokens.json")
 	s, err := apikey.CreateFile(path)
 	if err != nil {
@@ -298,7 +308,7 @@ func TestFileFailsClosed(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatalf("corrupt: %v", err)
 	}
-	if _, _, ok, lerr := s.Lookup(tok); ok {
+	if _, _, ok, lerr := s.Lookup(ctx, tok); ok {
 		t.Fatal(
 			"a corrupted tokens file still authenticated — lookup must fail closed",
 		)
@@ -343,61 +353,70 @@ func TestCreateFileShapes(t *testing.T) {
 }
 
 func TestRevokeLabeledKillsTheAppSet(t *testing.T) {
+	ctx := context.Background()
 	s := apikey.NewMap(nil)
 	tok1 := issueToken(t, s, "alice", "laptop-openai")
 	tok2 := issueToken(t, s, "alice", "laptop-openai")
 	kept := issueToken(t, s, "alice", "phone")
 	other := issueToken(t, s, "bob", "laptop-openai")
 
-	n, err := s.RevokeLabeled("alice", "laptop-openai")
+	n, err := s.RevokeLabeled(ctx, "alice", "laptop-openai")
 	if err != nil || n != 2 {
 		t.Fatalf("revoke labeled = %d, %v; want 2, nil", n, err)
 	}
 	for _, tok := range []string{tok1, tok2} {
-		if _, _, ok, _ := s.Lookup(tok); ok {
+		if _, _, ok, _ := s.Lookup(ctx, tok); ok {
 			t.Fatalf("a revoked token (%s…) still resolves", tok[:8])
 		}
 	}
-	if m, label, ok, _ := s.Lookup(kept); !ok || m != "alice" || label != "phone" {
+	if m, label, ok, _ := s.Lookup(
+		ctx,
+		kept,
+	); !ok || m != "alice" || label != "phone" {
 		t.Fatalf("other-label lookup = %q, %q, %v; "+
 			"want alice, phone, true", m, label, ok)
 	}
-	if m, _, ok, _ := s.Lookup(other); !ok || m != "bob" {
+	if m, _, ok, _ := s.Lookup(ctx, other); !ok || m != "bob" {
 		t.Fatalf("other-member lookup = %q, %v; want bob, true", m, ok)
 	}
-	if n, err := s.RevokeLabeled("alice", "laptop-openai"); err == nil || n != 0 {
+	if n, err := s.RevokeLabeled(
+		ctx,
+		"alice",
+		"laptop-openai",
+	); err == nil || n != 0 {
 		t.Fatalf("second revoke labeled = %d, %v; want 0 and an error", n, err)
 	} else if !errors.Is(err, apikey.ErrNoneLabeled) {
 		t.Fatalf("second revoke labeled = %v; want ErrNoneLabeled", err)
 	}
-	if _, err := s.RevokeLabeled("", "laptop-openai"); err == nil {
+	if _, err := s.RevokeLabeled(ctx, "", "laptop-openai"); err == nil {
 		t.Fatal("empty member revoked — empty strings must refuse")
 	}
 }
 
 func TestRevokeMemberSweepsTheMember(t *testing.T) {
+	ctx := context.Background()
 	s := apikey.NewMap(nil)
 	tok1 := issueToken(t, s, "alice", "laptop-openai")
 	tok2 := issueToken(t, s, "alice", "phone")
 	kept := issueToken(t, s, "bob", "laptop-openai")
 
-	n, err := s.RevokeMember("alice")
+	n, err := s.RevokeMember(ctx, "alice")
 	if err != nil || n != 2 {
 		t.Fatalf("revoke member = %d, %v; want 2, nil", n, err)
 	}
-	if _, _, ok, _ := s.Lookup(tok1); ok {
+	if _, _, ok, _ := s.Lookup(ctx, tok1); ok {
 		t.Fatal("a swept token still resolves")
 	}
-	if _, _, ok, _ := s.Lookup(tok2); ok {
+	if _, _, ok, _ := s.Lookup(ctx, tok2); ok {
 		t.Fatal("a swept token still resolves")
 	}
-	if _, _, ok, _ := s.Lookup(kept); !ok {
+	if _, _, ok, _ := s.Lookup(ctx, kept); !ok {
 		t.Fatal("bob's token died in alice's sweep")
 	}
-	if n, err := s.RevokeMember("alice"); err != nil || n != 0 {
+	if n, err := s.RevokeMember(ctx, "alice"); err != nil || n != 0 {
 		t.Fatalf("sweep of a tokenless member = %d, %v; want 0, nil", n, err)
 	}
-	if _, err := s.RevokeMember(""); err == nil {
+	if _, err := s.RevokeMember(ctx, ""); err == nil {
 		t.Fatal("empty member swept — empty strings must refuse")
 	}
 }

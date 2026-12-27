@@ -17,6 +17,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -35,7 +36,8 @@ func main() {
 		log.Error("ledgercheck: --ledger is required")
 		os.Exit(1)
 	}
-	if err := check(*path); err != nil {
+	ctx := context.Background()
+	if err := check(ctx, *path); err != nil {
 		var fs *findings
 		if errors.As(err, &fs) {
 			for _, f := range fs.list {
@@ -75,11 +77,11 @@ func (f *findings) err() error {
 	return f
 }
 
-func check(path string) error {
+func check(ctx context.Context, path string) error {
 	// Open is itself the first check: WAL recovery, the migration
 	// catalog, the pragma verification — a store a killed process
 	// left half-written must either open clean or refuse loudly.
-	s, err := ledger.Open(path)
+	s, err := ledger.Open(ctx, path)
 	if err != nil {
 		return fmt.Errorf("the store does not open: %w", err)
 	}
@@ -87,14 +89,14 @@ func check(path string) error {
 
 	f := &findings{}
 
-	entries, err := s.Entries()
+	entries, err := s.Entries(ctx)
 	if err != nil {
 		return fmt.Errorf("the journal does not read: %w", err)
 	}
 
-	running, burned := foldJournal(entries, s, f)
+	running, burned := foldJournal(ctx, entries, s, f)
 	checkConservation(running, burned, f)
-	members := checkProjection(s, running, f)
+	members := checkProjection(ctx, s, running, f)
 
 	fmt.Printf("ledgercheck: %d entries, %d members, box %d, "+
 		"burned %d\n", len(entries), len(members),
@@ -112,6 +114,7 @@ func check(path string) error {
 // strand the row without the entry (billed nothing) — never the
 // reverse.
 func foldJournal(
+	ctx context.Context,
 	entries []ledger.Entry,
 	s *ledger.Store,
 	f *findings,
@@ -133,7 +136,7 @@ func foldJournal(
 			// Metered answers (nil, nil) for a job that was never
 			// recorded — an absent row is a fact, not an error — so
 			// the check reads both.
-			m, err := s.Metered(e.Job)
+			m, err := s.Metered(ctx, e.Job)
 			if err != nil || m == nil {
 				f.add("entry %d: spend job %s has no metering row",
 					e.ID, e.Job)
@@ -166,6 +169,7 @@ func checkConservation(
 // the journal fold. It returns the members in order, for the
 // summary line.
 func checkProjection(
+	ctx context.Context,
 	s *ledger.Store,
 	running map[string]int64,
 	f *findings,
@@ -176,7 +180,7 @@ func checkProjection(
 	}
 	sort.Strings(members)
 	for _, m := range members {
-		got, err := s.Balance(m)
+		got, err := s.Balance(ctx, m)
 		if err != nil {
 			f.add("member %s: Balance: %v", m, err)
 			continue
@@ -186,7 +190,7 @@ func checkProjection(
 				m, got, running[m])
 		}
 	}
-	replay, err := s.ReplayBalances()
+	replay, err := s.ReplayBalances(ctx)
 	if err != nil {
 		f.add("ReplayBalances: %v", err)
 		return members

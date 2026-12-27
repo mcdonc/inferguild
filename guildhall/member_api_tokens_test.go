@@ -10,6 +10,7 @@ package main
 // implementation returns for a key that is already gone.
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -38,12 +39,14 @@ type scriptedKeys struct {
 	lookupErr error
 }
 
-func (s *scriptedKeys) Issue(member, label string) (string, error) {
+func (s *scriptedKeys) Issue(
+	_ context.Context, member, label string,
+) (string, error) {
 	return "", nil
 }
 
 func (s *scriptedKeys) Lookup(
-	presented string,
+	_ context.Context, presented string,
 ) (string, string, bool, error) {
 	if s.lookupErr != nil {
 		return "", "", false, s.lookupErr
@@ -57,7 +60,7 @@ func (s *scriptedKeys) Lookup(
 	return m, "laptop", true, nil
 }
 
-func (s *scriptedKeys) Revoke(presented string) error {
+func (s *scriptedKeys) Revoke(_ context.Context, presented string) error {
 	if s.revokeErr != nil {
 		return s.revokeErr
 	}
@@ -67,11 +70,15 @@ func (s *scriptedKeys) Revoke(presented string) error {
 	return nil
 }
 
-func (s *scriptedKeys) RevokeLabeled(member, label string) (int, error) {
+func (s *scriptedKeys) RevokeLabeled(
+	_ context.Context, member, label string,
+) (int, error) {
 	return 0, nil
 }
 
-func (s *scriptedKeys) RevokeMember(member string) (int, error) {
+func (s *scriptedKeys) RevokeMember(
+	_ context.Context, member string,
+) (int, error) {
 	return 0, nil
 }
 
@@ -79,14 +86,15 @@ func tokenHall(
 	t *testing.T,
 	keys apikey.Store,
 ) (*httptest.Server, membertoken.Store) {
+	ctx := context.Background()
 	t.Helper()
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
 	memberTokens := credstore.NewMemberTokens(led)
-	if err := led.EnsureMember("ada"); err != nil {
+	if err := led.EnsureMember(ctx, "ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 	msurf := memberWiringOf(memberTokens, keys, led, "", -100, nil, 0,
@@ -104,12 +112,13 @@ func tokenHall(
 // stays live — the old answer, a flat "revoked" for every error,
 // told the member their key was dead while it still authenticated.
 func TestTokenRevokeFaultAnswersFailure(t *testing.T) {
+	ctx := context.Background()
 	keys := &scriptedKeys{
 		live:      map[string]string{"ak_ada": "ada"},
 		revokeErr: errors.New("store: disk on fire"),
 	}
 	srv, memberTokens := tokenHall(t, keys)
-	bearer, err := memberTokens.Issue("ada")
+	bearer, err := memberTokens.Issue(ctx, "ada")
 	if err != nil {
 		t.Fatalf("Issue(ada): %v", err)
 	}
@@ -124,7 +133,7 @@ func TestTokenRevokeFaultAnswersFailure(t *testing.T) {
 	if strings.Contains(body, "disk on fire") {
 		t.Errorf("the store's own error text reached the client: %s", body)
 	}
-	if _, _, ok, _ := keys.Lookup("ak_ada"); !ok {
+	if _, _, ok, _ := keys.Lookup(ctx, "ak_ada"); !ok {
 		t.Fatal("the faulted revoke killed the key anyway")
 	}
 }
@@ -134,12 +143,13 @@ func TestTokenRevokeFaultAnswersFailure(t *testing.T) {
 // sentinel (another hand got there first), and the answer is the
 // same success — gone is gone, whoever said it first.
 func TestTokenRevokeRacedStaysASuccess(t *testing.T) {
+	ctx := context.Background()
 	keys := &scriptedKeys{
 		live:      map[string]string{"ak_ada": "ada"},
 		revokeErr: apikey.ErrNoneToRevoke,
 	}
 	srv, memberTokens := tokenHall(t, keys)
-	bearer, err := memberTokens.Issue("ada")
+	bearer, err := memberTokens.Issue(ctx, "ada")
 	if err != nil {
 		t.Fatalf("Issue(ada): %v", err)
 	}
@@ -159,12 +169,13 @@ func TestTokenRevokeRacedStaysASuccess(t *testing.T) {
 // The write leg's discipline is pinned above; this is the same
 // posture one call earlier in the same handler.
 func TestTokenRevokeLookupFaultAnswersFailure(t *testing.T) {
+	ctx := context.Background()
 	keys := &scriptedKeys{
 		live:      map[string]string{"ak_ada": "ada"},
 		lookupErr: errors.New("store: disk on fire"),
 	}
 	srv, memberTokens := tokenHall(t, keys)
-	bearer, err := memberTokens.Issue("ada")
+	bearer, err := memberTokens.Issue(ctx, "ada")
 	if err != nil {
 		t.Fatalf("Issue(ada): %v", err)
 	}
@@ -179,7 +190,7 @@ func TestTokenRevokeLookupFaultAnswersFailure(t *testing.T) {
 	if strings.Contains(body, "disk on fire") {
 		t.Errorf("the store's own error text reached the client: %s", body)
 	}
-	if _, _, ok, _ := keys.Lookup(""); ok {
+	if _, _, ok, _ := keys.Lookup(ctx, ""); ok {
 		t.Fatal("the fixture lost its mind")
 	}
 	if keys.revokeErr != nil {
@@ -196,6 +207,7 @@ func TestTokenRevokeLookupFaultAnswersFailure(t *testing.T) {
 // route answer the same fixed sentence — the member cannot tell
 // which leg faulted, and needs not.
 func TestTokenRevokeFaultAndLookupFaultShareOneSentence(t *testing.T) {
+	ctx := context.Background()
 	live := map[string]string{"ak_ada": "ada"}
 	srvWrite, writeTokens := tokenHall(t, &scriptedKeys{
 		live: live, revokeErr: errors.New("store: write leg fault"),
@@ -203,11 +215,11 @@ func TestTokenRevokeFaultAndLookupFaultShareOneSentence(t *testing.T) {
 	srvRead, readTokens := tokenHall(t, &scriptedKeys{
 		live: live, lookupErr: errors.New("store: read leg fault"),
 	})
-	writeBearer, err := writeTokens.Issue("ada")
+	writeBearer, err := writeTokens.Issue(ctx, "ada")
 	if err != nil {
 		t.Fatalf("Issue(ada): %v", err)
 	}
-	readBearer, err := readTokens.Issue("ada")
+	readBearer, err := readTokens.Issue(ctx, "ada")
 	if err != nil {
 		t.Fatalf("Issue(ada): %v", err)
 	}
@@ -272,16 +284,17 @@ func TestMemberRoutesShareOneGuard(t *testing.T) {
 // typed sentinel, so the route's raced-or-fault split works over
 // the ledger-backed store, not only over the scripted one.
 func TestCredstoreRevokeNamesTheSentinel(t *testing.T) {
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	ctx := context.Background()
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
-	if err := led.EnsureMember("ada"); err != nil {
+	if err := led.EnsureMember(ctx, "ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 	keys := credstore.NewAPIKeys(led)
-	err = keys.Revoke("ak_never-issued")
+	err = keys.Revoke(ctx, "ak_never-issued")
 	if !errors.Is(err, apikey.ErrNoneToRevoke) {
 		t.Fatalf("unknown revoke = %v, want apikey.ErrNoneToRevoke", err)
 	}
