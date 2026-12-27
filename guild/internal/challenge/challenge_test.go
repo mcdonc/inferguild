@@ -397,7 +397,7 @@ func TestOversizedCaptureFailsItsProbe(t *testing.T) {
 		if r.URL.Path == "/v1/chat/completions" && !giantServed {
 			giantServed = true
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(map[string]any{
+			_ = json.NewEncoder(w).Encode(map[string]any{
 				"id": "chatcmpl-giant", "object": "chat.completion",
 				"choices": []map[string]any{{
 					"message": map[string]any{
@@ -468,7 +468,7 @@ func TestOversizedErrorMessageFailsItsProbe(t *testing.T) {
 	wrapped := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		json.NewEncoder(w).Encode(map[string]any{
+		_ = json.NewEncoder(w).Encode(map[string]any{
 			"error": map[string]any{"message": big, "type": "engine_error"},
 		})
 	})

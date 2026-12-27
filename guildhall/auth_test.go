@@ -431,11 +431,7 @@ func TestTLSServesTheSameSurface(t *testing.T) {
 		t.Fatalf("listen: %v", err)
 	}
 	srv := &http.Server{Handler: mux}
-	go srv.ServeTLS(
-		ln,
-		certPath,
-		keyPath,
-	)
+	go func() { _ = srv.ServeTLS(ln, certPath, keyPath) }()
 	t.Cleanup(func() { srv.Close() })
 
 	client := &http.Client{Transport: &http.Transport{

@@ -32,7 +32,7 @@ func TestModelUnavailableIsTransientAcrossNodeOutage(t *testing.T) {
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 2)
 	waitActive(t, h, "n_a")
-	jobs := serveEvents(n, []string{"hi"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(n, []string{"hi"}, protocol.UsageReport{})
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
@@ -70,7 +70,7 @@ func TestModelUnavailableIsTransientAcrossNodeOutage(t *testing.T) {
 	n2 := dialFakeNode(t, srv, "n_a")
 	n2.advertise(protocol.NodeStateActive, "m-q4", 2)
 	waitActive(t, h, "n_a")
-	jobs2 := serveEvents(n2, []string{"hi"}, protocol.UsageReport{}, "stop")
+	jobs2 := serveEvents(n2, []string{"hi"}, protocol.UsageReport{})
 
 	resp = postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {

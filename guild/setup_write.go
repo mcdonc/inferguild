@@ -179,7 +179,7 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 					in.id, err)
 			}
 		}
-		noteCatalog(pc, linked, in.id, res)
+		noteCatalog(linked, in.id, res)
 	}
 	mergeSpec(cfg, spec, existingIdx, in.id)
 	if err := validateBootPath(cfg, in.enginePath); err != nil {
@@ -286,8 +286,8 @@ func applyModelURL(
 	if url == "" {
 		return
 	}
-	switch {
-	case cfg.URL == url:
+	switch cfg.URL {
+	case url:
 		// the shared URL already covers this model; the own-url
 		// lane stays empty so the map reads clean
 		if spec.URL != "" {
@@ -296,7 +296,7 @@ func applyModelURL(
 					" (the shared url covers it)")
 		}
 		spec.URL = ""
-	case cfg.URL == "":
+	case "":
 		if spec.URL != "" && spec.URL != url {
 			res.Warnings = append(res.Warnings,
 				"model url changed: "+spec.URL+" -> "+url)
@@ -397,7 +397,6 @@ func prefillFromEntry(
 }
 
 func noteCatalog(
-	pc *persistedCatalog,
 	linked bool,
 	id string,
 	res *setupWriteResult,

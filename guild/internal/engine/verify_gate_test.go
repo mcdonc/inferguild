@@ -19,7 +19,7 @@ func TestUnverifiedModelIsNeverAdvertised(t *testing.T) {
 	v := newStubVerifier()
 	cfg.Verifier = v
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 
 	poll(t, "active with nothing verified", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
@@ -62,7 +62,7 @@ func TestUnverifiedModelIsNeverAdvertised(t *testing.T) {
 func TestSlotChurnDoesNotUnproveTheNode(t *testing.T) {
 	eng, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 
 	poll(t, "active before the churn", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
@@ -137,7 +137,7 @@ func TestUnverifiedBenchIsNotMeasured(t *testing.T) {
 	cfg := urlConfig(srv.URL)
 	cfg.Verifier = newStubVerifier()
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 
 	deadline := time.Now().Add(300 * time.Millisecond)
 	for time.Now().Before(deadline) {

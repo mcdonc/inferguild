@@ -192,7 +192,6 @@ func TestValidTokenMeteredAndDebited(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChatAuth(t, srv, chatBody("m-q4", "hi", true), "Bearer "+tok)
 	if resp.StatusCode != http.StatusOK {
@@ -220,7 +219,7 @@ func TestValidTokenMeteredAndDebited(t *testing.T) {
 		}
 		es := waitEntries(t, led, 1)
 		want := groatsFor(row.Prompt+row.Output, 1)
-		wantSpendEntry(t, es[0], "alice", "op", job.Job, "n_a", "m-q4", want)
+		wantSpendEntry(t, es[0], "alice", "op", job.Job, "m-q4", want)
 		if bal, err := led.Balance("alice"); err != nil || bal != -want {
 			t.Fatalf(
 				"alice balance %d (err %v), want −%d — the debit landed on the "+

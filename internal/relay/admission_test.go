@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -42,7 +41,7 @@ func serveDecodeJobs(n *fakeNode, seen chan *protocol.JobStart) {
 func admissionFixture(
 	t *testing.T,
 	floor float64,
-) (*hub.Hub, *httptest.Server, *fakeNode, chan *protocol.JobStart) {
+) (*httptest.Server, *fakeNode, chan *protocol.JobStart) {
 	t.Helper()
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {digest: "sha256:ok", hasFloor: true, floor: floor},
@@ -51,7 +50,7 @@ func admissionFixture(
 		cfg.Billing = &relay.Billing{Catalog: cat}
 	})
 	nB := dialFakeNode(t, srv, "n_b")
-	nB.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	nB.advertiseDigest("m-q4", 2, "sha256:ok")
 	waitActive(t, h, "n_b")
 	jobsB := make(chan *protocol.JobStart, 8)
 	serveDecodeJobs(nB, jobsB)
@@ -68,13 +67,13 @@ func admissionFixture(
 	}
 
 	nA := dialFakeNode(t, srv, "n_a")
-	nA.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	nA.advertiseDigest("m-q4", 2, "sha256:ok")
 	waitActive(t, h, "n_a")
-	return h, srv, nA, jobsB
+	return srv, nA, jobsB
 }
 
 func TestAdmissionGateEvictsTheSlowPinnedHome(t *testing.T) {
-	_, srv, nA, jobsB := admissionFixture(t, 1e9)
+	srv, nA, jobsB := admissionFixture(t, 1e9)
 	jobsA := make(chan *protocol.JobStart, 8)
 	serveDecodeJobs(nA, jobsA)
 
@@ -117,9 +116,9 @@ func TestAdmissionColdNodeIsNeverGated(t *testing.T) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	n.advertiseDigest("m-q4", 2, "sha256:ok")
 	waitActive(t, h, "n_a")
-	jobs := serveEvents(n, []string{"hi"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(n, []string{"hi"}, protocol.UsageReport{})
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
@@ -137,7 +136,7 @@ func TestAdmissionColdNodeIsNeverGated(t *testing.T) {
 }
 
 func TestAdmissionHealthyHomeKeepsItsPins(t *testing.T) {
-	_, srv, _, jobsB := admissionFixture(
+	srv, _, jobsB := admissionFixture(
 		t,
 		1,
 	)
@@ -173,7 +172,7 @@ func TestAdmissionGateMeasuresATimeoutNode(t *testing.T) {
 	// The home: a decode stream's worth of deltas, then silence —
 	// never a done, so every buffered job hits the timeout.
 	nB := dialFakeNode(t, srv, "n_b")
-	nB.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	nB.advertiseDigest("m-q4", 2, "sha256:ok")
 	waitActive(t, h, "n_b")
 	jobsB := make(chan *protocol.JobStart, 8)
 	go func() {
@@ -218,9 +217,9 @@ func TestAdmissionGateMeasuresATimeoutNode(t *testing.T) {
 	}
 
 	nA := dialFakeNode(t, srv, "n_a")
-	nA.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	nA.advertiseDigest("m-q4", 2, "sha256:ok")
 	waitActive(t, h, "n_a")
-	jobsA := serveEvents(nA, []string{"hi"}, protocol.UsageReport{}, "stop")
+	jobsA := serveEvents(nA, []string{"hi"}, protocol.UsageReport{})
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusOK {

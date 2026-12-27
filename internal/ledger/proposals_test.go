@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -83,7 +84,7 @@ func TestProposalLifecycle(t *testing.T) {
 	if _, err := s.DecideProposal(
 		"daemon", "qwen3-14b-q4", ledger.ProposalDenied, "too late",
 		time.Now(),
-	); err != ledger.ErrNotPending {
+	); !errors.Is(err, ledger.ErrNotPending) {
 		t.Fatalf("deciding twice gave %v, want ErrNotPending", err)
 	}
 }
@@ -212,13 +213,13 @@ func TestProposalDecidedRowIsImmutable(t *testing.T) {
 	if _, err := s.DecideProposal(
 		"daemon", "qwen3-14b-q4", ledger.ProposalDenied, "rewrite",
 		time.Now(),
-	); err != ledger.ErrNotPending {
+	); !errors.Is(err, ledger.ErrNotPending) {
 		t.Fatalf("second decision gave %v, want ErrNotPending", err)
 	}
 
 	if _, err := s.DecideProposal(
 		"nobody", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
-	); err != ledger.ErrNotPending {
+	); !errors.Is(err, ledger.ErrNotPending) {
 		t.Fatalf("decision on another member gave %v, want ErrNotPending", err)
 	}
 }

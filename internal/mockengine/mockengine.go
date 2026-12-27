@@ -171,7 +171,9 @@ func (e *Engine) Handler() http.Handler {
 // any goroutine.
 func (e *Engine) handleVersion(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"version": *e.version.Load()})
+	_ = json.NewEncoder(w).Encode(
+		map[string]string{"version": *e.version.Load()},
+	)
 }
 
 // handleHealth is the shallow probe's target: 200 while SetHealthy

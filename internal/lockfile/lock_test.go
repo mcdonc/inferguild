@@ -92,8 +92,12 @@ func TestExclusiveLockSurvivesStoreRewrite(t *testing.T) {
 	default:
 	}
 	close(release)
-	<-done
-	<-done
+	if err := <-done; err != nil {
+		t.Errorf("first writer: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("second writer: %v", err)
+	}
 }
 
 func itoa(n int) string {

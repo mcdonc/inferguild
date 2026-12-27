@@ -72,7 +72,6 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	for _, model := range []string{"m-bad", "m-forg"} {
@@ -130,9 +129,9 @@ func TestUnknownDigestGetsNoDispatch(t *testing.T) {
 			byJob[e.Job] = e
 		}
 		wantSpendEntry(
-			t, byJob[declaredJob], "dev", "op", declaredJob, "n_a", "m-empty", 1,
+			t, byJob[declaredJob], "dev", "op", declaredJob, "m-empty", 1,
 		)
-		wantSpendEntry(t, byJob[okJob], "dev", "op", okJob, "n_a", "m-ok", want)
+		wantSpendEntry(t, byJob[okJob], "dev", "op", okJob, "m-ok", want)
 	case <-time.After(2 * time.Second):
 		t.Fatal("the cataloged model never saw the job.start")
 	}
@@ -157,10 +156,10 @@ func TestRepublishedCatalogRoutesNewDispatches(t *testing.T) {
 		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertiseDigest(protocol.NodeStateActive, "m-new", 1, "sha256:new")
+	n.advertiseDigest("m-new", 1, "sha256:new")
 	waitActive(t, h, "n_a")
 
-	jobs := serveEvents(n, []string{"first"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(n, []string{"first"}, protocol.UsageReport{})
 	resp := postChat(t, srv, chatBody("m-new", "hi", true))
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf(
@@ -195,7 +194,7 @@ func TestRepublishedCatalogRoutesNewDispatches(t *testing.T) {
 		row := waitMetered(t, led, job.Job)
 		want := groatsInOut(row.Prompt, row.Output, 3, 4)
 		es := waitEntries(t, led, 1)
-		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-new", want)
+		wantSpendEntry(t, es[0], "dev", "op", row.Job, "m-new", want)
 	case <-time.After(2 * time.Second):
 		t.Fatal("the republished catalog never reached dispatch")
 	}
@@ -214,14 +213,13 @@ func TestNoCatalogSkipsTheGate(t *testing.T) {
 
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertiseDigest(protocol.NodeStateActive, "m-any", 1, "sha256:whatever")
+	n.advertiseDigest("m-any", 1, "sha256:whatever")
 	waitActive(t, h, "n_a")
 
 	jobs := serveEvents(
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, chatBody("m-any", "hi", true))
 	if resp.StatusCode != 200 {

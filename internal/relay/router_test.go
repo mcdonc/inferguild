@@ -22,22 +22,19 @@ type pinWorld struct {
 	jobsA, jobsB chan *protocol.JobStart
 }
 
-func pinFixture(t *testing.T, mutate func(*relay.Config)) *pinWorld {
+func pinFixture(t *testing.T) *pinWorld {
 	t.Helper()
 	cat := &fakeRates{entries: map[string]fakeEntry{
 		"m-q4": {digest: "sha256:ok"},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
-		if mutate != nil {
-			mutate(cfg)
-		}
 	})
 	w := &pinWorld{hub: h, srv: srv}
 	w.nB = dialFakeNode(t, srv, "n_b")
-	w.nB.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	w.nB.advertiseDigest("m-q4", 2, "sha256:ok")
 	waitActive(t, h, "n_b")
-	w.jobsB = serveEvents(w.nB, []string{"hi"}, protocol.UsageReport{}, "stop")
+	w.jobsB = serveEvents(w.nB, []string{"hi"}, protocol.UsageReport{})
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
@@ -51,9 +48,9 @@ func pinFixture(t *testing.T, mutate func(*relay.Config)) *pinWorld {
 	}
 
 	w.nA = dialFakeNode(t, srv, "n_a")
-	w.nA.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	w.nA.advertiseDigest("m-q4", 2, "sha256:ok")
 	waitActive(t, h, "n_a")
-	w.jobsA = serveEvents(w.nA, []string{"hi"}, protocol.UsageReport{}, "stop")
+	w.jobsA = serveEvents(w.nA, []string{"hi"}, protocol.UsageReport{})
 	return w
 }
 
@@ -122,9 +119,9 @@ func waitAdvertised(t *testing.T, h *hub.Hub, nodeID, model string, free int) {
 }
 
 func TestPinnedHomeKeepsPinWhileFull(t *testing.T) {
-	w := pinFixture(t, nil)
+	w := pinFixture(t)
 
-	w.nB.advertiseDigest(protocol.NodeStateActive, "m-q4", 0, "sha256:ok")
+	w.nB.advertiseDigest("m-q4", 0, "sha256:ok")
 	waitAdvertised(t, w.hub, "n_b", "m-q4", 0)
 
 	followUp(t, w.srv)
@@ -135,7 +132,7 @@ func TestPinnedHomeKeepsPinWhileFull(t *testing.T) {
 	}
 	noJob(t, w.jobsB, "the full home took a job")
 
-	w.nB.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	w.nB.advertiseDigest("m-q4", 2, "sha256:ok")
 	waitAdvertised(t, w.hub, "n_b", "m-q4", 2)
 
 	followUp(t, w.srv)
@@ -149,9 +146,9 @@ func TestPinnedHomeKeepsPinWhileFull(t *testing.T) {
 }
 
 func TestColdHomeGetsNoDispatch(t *testing.T) {
-	w := pinFixture(t, nil)
+	w := pinFixture(t)
 
-	w.nB.advertiseDigest(protocol.NodeStateActive, "m-other", 2, "sha256:ok")
+	w.nB.advertiseDigest("m-other", 2, "sha256:ok")
 	waitAdvertised(t, w.hub, "n_b", "m-q4", -1)
 
 	followUp(t, w.srv)
@@ -164,7 +161,7 @@ func TestColdHomeGetsNoDispatch(t *testing.T) {
 }
 
 func TestSessionPinSticksFollowUpsToTheHotNode(t *testing.T) {
-	w := pinFixture(t, nil)
+	w := pinFixture(t)
 
 	followUp(t, w.srv)
 	select {
@@ -176,7 +173,7 @@ func TestSessionPinSticksFollowUpsToTheHotNode(t *testing.T) {
 }
 
 func TestNodeDeathBreaksPinAndReroutes(t *testing.T) {
-	w := pinFixture(t, nil)
+	w := pinFixture(t)
 
 	w.nB.close()
 	waitOffline(t, w.hub, "n_b")
@@ -198,7 +195,7 @@ func TestRerouteBreaksThePin(t *testing.T) {
 		cfg.MaxAttempts = 1
 	})
 	nB := dialFakeNode(t, srv, "n_b")
-	nB.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	nB.advertiseDigest("m-q4", 2, "sha256:ok")
 	waitActive(t, h, "n_b")
 
 	var seen atomic.Int64
@@ -228,9 +225,9 @@ func TestRerouteBreaksThePin(t *testing.T) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 
 	nA := dialFakeNode(t, srv, "n_a")
-	nA.advertiseDigest(protocol.NodeStateActive, "m-q4", 2, "sha256:ok")
+	nA.advertiseDigest("m-q4", 2, "sha256:ok")
 	waitActive(t, h, "n_a")
-	jobsA := serveEvents(nA, []string{"hi"}, protocol.UsageReport{}, "stop")
+	jobsA := serveEvents(nA, []string{"hi"}, protocol.UsageReport{})
 
 	resp2 := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp2.StatusCode != http.StatusServiceUnavailable {
@@ -255,9 +252,9 @@ func dialBenchedNode(
 ) chan *protocol.JobStart {
 	t.Helper()
 	n := dialFakeNode(t, srv, nodeID)
-	n.advertiseBench(protocol.NodeStateActive, "m-q4", 2, "sha256:ok", tokS)
+	n.advertiseBench(tokS)
 	waitActive(t, h, nodeID)
-	return serveEvents(n, []string{"hi"}, protocol.UsageReport{}, "stop")
+	return serveEvents(n, []string{"hi"}, protocol.UsageReport{})
 }
 
 func firstRequest(t *testing.T, srv *httptest.Server) {
@@ -322,7 +319,7 @@ func TestUnbenchedNodeSortsBelowBenched(t *testing.T) {
 		Queue: protocol.QueueReport{},
 	})
 	waitActive(t, h, "n_a")
-	jobsA := serveEvents(nA, []string{"hi"}, protocol.UsageReport{}, "stop")
+	jobsA := serveEvents(nA, []string{"hi"}, protocol.UsageReport{})
 	jobsB := dialBenchedNode(t, h, srv, "n_b", 50)
 
 	firstRequest(t, srv)
@@ -388,7 +385,7 @@ func TestRoutineRejecterSinksBehindTheSteady(t *testing.T) {
 	h, srv := freshMemberRelay(t)
 
 	nA := dialFakeNode(t, srv, "n_a")
-	nA.advertiseBench(protocol.NodeStateActive, "m-q4", 2, "sha256:ok", 100)
+	nA.advertiseBench(100)
 	waitActive(t, h, "n_a")
 	jobsA := make(chan *protocol.JobStart, 32)
 	go func() {
@@ -422,7 +419,7 @@ func TestTheSinkRecoversByServing(t *testing.T) {
 	h, srv := freshMemberRelay(t)
 
 	nA := dialFakeNode(t, srv, "n_a")
-	nA.advertiseBench(protocol.NodeStateActive, "m-q4", 2, "sha256:ok", 100)
+	nA.advertiseBench(100)
 	waitActive(t, h, "n_a")
 	jobsA := make(chan *protocol.JobStart, 32)
 	var dispatched atomic.Int64
@@ -448,9 +445,9 @@ func TestTheSinkRecoversByServing(t *testing.T) {
 		}
 	}()
 	nB := dialFakeNode(t, srv, "n_b")
-	nB.advertiseBench(protocol.NodeStateActive, "m-q4", 2, "sha256:ok", 10)
+	nB.advertiseBench(10)
 	waitActive(t, h, "n_b")
-	jobsB := serveEvents(nB, []string{"hi"}, protocol.UsageReport{}, "stop")
+	jobsB := serveEvents(nB, []string{"hi"}, protocol.UsageReport{})
 
 	for i := 1; i <= 3; i++ {
 		chat200(t, srv, fmt.Sprintf("request %d", i))
@@ -466,9 +463,9 @@ func TestTheSinkRecoversByServing(t *testing.T) {
 	}
 
 	nB = dialFakeNode(t, srv, "n_b")
-	nB.advertiseBench(protocol.NodeStateActive, "m-q4", 2, "sha256:ok", 10)
+	nB.advertiseBench(10)
 	waitActive(t, h, "n_b")
-	jobsB = serveEvents(nB, []string{"hi"}, protocol.UsageReport{}, "stop")
+	jobsB = serveEvents(nB, []string{"hi"}, protocol.UsageReport{})
 
 	chat200(t, srv, "the post-recovery request")
 	expectJob(t, jobsA, "the recovered node's pick")

@@ -117,8 +117,8 @@ the founder's and the members' HTTP acts — the catalog queue,
 token mint and revoke, invitations — live in the "guild" command
 (#191).`,
 		Args: daemonArgs,
-		RunE: wrapPlain(func(c *cobra.Command, a []string) int {
-			return runDaemon(c, a, opts)
+		RunE: wrapPlain(func(c *cobra.Command, _ []string) int {
+			return runDaemon(c, opts)
 		}),
 	}
 	// The completion command is not one of guildhall's verbs; hiding

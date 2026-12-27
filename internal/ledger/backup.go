@@ -34,7 +34,7 @@ const (
 
 // now is the snapshot clock, a variable so tests can pin it — the
 // collision test steps the clock backwards on purpose.
-var now = func() time.Time { return time.Now() }
+var now = time.Now
 
 func snapshotName(t time.Time) string {
 	return snapshotPrefix + t.UTC().Format(snapshotLayout) + snapshotSuffix

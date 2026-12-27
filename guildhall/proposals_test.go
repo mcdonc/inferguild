@@ -124,7 +124,7 @@ func newSurface(t *testing.T) *surface {
 }
 
 func (s *surface) propose(
-	member, model, container string,
+	member, model string,
 	c byte, ctx, size int,
 ) {
 	s.t.Helper()
@@ -133,7 +133,7 @@ func (s *surface) propose(
 	}
 	p := &protocol.ModelPropose{
 		Model:     model,
-		Container: container,
+		Container: "gguf",
 		Quant:     "q4_k_m",
 		Context:   ctx,
 		Engine:    "llama.cpp",
@@ -182,7 +182,7 @@ func discardLogger() *slog.Logger {
 
 func TestApproveLoop(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
+	s.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
 
 	status, body := s.get("/catalog/proposals")
 	if status != http.StatusOK {
@@ -274,7 +274,7 @@ func TestApproveLoop(t *testing.T) {
 
 func TestApproveExplicitPolicy(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
+	s.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
 
 	in, out := int64(7), int64(14)
 	status, body := s.post("/catalog/proposals/approve", map[string]any{
@@ -303,7 +303,7 @@ func TestApproveExplicitPolicy(t *testing.T) {
 
 func TestApproveAlreadyBlessed(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "glm-4.7-flash", "gguf", 'b', 131072, 200)
+	s.propose("daemon", "glm-4.7-flash", 'b', 131072, 200)
 
 	status, body := s.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "glm-4.7-flash",
@@ -327,7 +327,7 @@ func TestApproveAlreadyBlessed(t *testing.T) {
 
 func TestCollisionRefuses(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "glm-4.7-flash", "gguf", 'f', 131072, 1000)
+	s.propose("daemon", "glm-4.7-flash", 'f', 131072, 1000)
 
 	status, body := s.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "glm-4.7-flash",
@@ -371,8 +371,8 @@ func TestCollisionRefuses(t *testing.T) {
 
 func TestQueueShowsCollision(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "glm-4.7-flash", "gguf", 'f', 131072, 1000)
-	s.propose("other", "glm-4.7-flash", "gguf", '7', 131072, 1000)
+	s.propose("daemon", "glm-4.7-flash", 'f', 131072, 1000)
+	s.propose("other", "glm-4.7-flash", '7', 131072, 1000)
 
 	_, body := s.get("/catalog/proposals")
 	var views []proposalView
@@ -392,7 +392,7 @@ func TestQueueShowsCollision(t *testing.T) {
 
 func TestDenyPins(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "mistral-7b-q4", "gguf", 'd', 32768, 1000)
+	s.propose("daemon", "mistral-7b-q4", 'd', 32768, 1000)
 
 	status, body := s.post("/catalog/proposals/deny", map[string]any{
 		"member": "daemon", "model": "mistral-7b-q4",

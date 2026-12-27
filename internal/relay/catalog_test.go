@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/identity"
-	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/relay"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -156,7 +155,7 @@ func TestManifestPriceBillsInOut(t *testing.T) {
 		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertiseDigest(protocol.NodeStateActive, "m-man", 1, "sha256:man")
+	n.advertiseDigest("m-man", 1, "sha256:man")
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-man", "hi", true)
@@ -164,7 +163,6 @@ func TestManifestPriceBillsInOut(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != 200 {
@@ -180,7 +178,7 @@ func TestManifestPriceBillsInOut(t *testing.T) {
 		wantPrompt, wantOutput := wantCounts(t, body, "hello guild")
 		want := groatsInOut(wantPrompt, wantOutput, 600, 300)
 		es := waitEntries(t, led, 1)
-		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-man", want)
+		wantSpendEntry(t, es[0], "dev", "op", row.Job, "m-man", want)
 		if bal, err := led.Balance("dev"); err != nil || bal != -want {
 			t.Fatalf("dev balance %d (err %v), want −%d", bal, err, want)
 		}
@@ -223,7 +221,7 @@ func TestManifestBandIsTheCeiling(t *testing.T) {
 		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertiseDigest(protocol.NodeStateActive, "m-man", 1, "sha256:band")
+	n.advertiseDigest("m-man", 1, "sha256:band")
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-man", "hi", true)
@@ -231,7 +229,6 @@ func TestManifestBandIsTheCeiling(t *testing.T) {
 		n,
 		[]string{"hello", " guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != 200 {
@@ -252,7 +249,7 @@ func TestManifestBandIsTheCeiling(t *testing.T) {
 		}
 		es := waitEntries(t, led, 1)
 		want := groatsInOut(row.Prompt, row.Output, 250, 250)
-		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-man", want)
+		wantSpendEntry(t, es[0], "dev", "op", row.Job, "m-man", want)
 		if es[0].Voided {
 			t.Fatal("the entry voided the credit — #336 posts it as earned")
 		}
@@ -264,7 +261,7 @@ func TestManifestBandIsTheCeiling(t *testing.T) {
 				want,
 			)
 		}
-		ev := waitMemberEvent(t, led, "op", ledger.EventPlausibility)
+		ev := waitMemberEvent(t, led)
 		if !strings.Contains(ev.Detail, "m-man") {
 			t.Fatalf("plausibility event detail %q does not name the model", ev.Detail)
 		}
@@ -310,7 +307,6 @@ func TestUncatalogedModelIsUnroutableAndListedRoutes(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusNotFound {
@@ -338,7 +334,7 @@ func TestUncatalogedModelIsUnroutableAndListedRoutes(t *testing.T) {
 		row := waitMetered(t, led, job.Job)
 		es := waitEntries(t, led, 1)
 		want := groatsInOut(row.Prompt, row.Output, 999, 999)
-		wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-man", want)
+		wantSpendEntry(t, es[0], "dev", "dev", row.Job, "m-man", want)
 	case <-time.After(2 * time.Second):
 		t.Fatal("the listed model never saw the job.start")
 	}
@@ -364,7 +360,7 @@ func TestReloadRepricesWithoutRestart(t *testing.T) {
 		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertiseDigest(protocol.NodeStateActive, "m-man", 1, "sha256:reload")
+	n.advertiseDigest("m-man", 1, "sha256:reload")
 	waitActive(t, h, "n_a")
 
 	body := chatBody("m-man", "hi", true)

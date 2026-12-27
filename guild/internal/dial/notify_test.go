@@ -46,7 +46,7 @@ func TestNotifyAdvertisesImmediately(t *testing.T) {
 	cfg.URL = f.url()
 	cfg.Heartbeat = 10 * time.Second
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 
 	poll(t, "the first advertisement", 2*time.Second, func() bool {
 		return capacity.Load() >= 1
@@ -68,7 +68,7 @@ func TestNotifyCoalescesWhileDisconnected(t *testing.T) {
 
 	d.Notify()
 	d.Notify()
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 
 	poll(t, "the parked poke's delivery", 2*time.Second, func() bool {
 		return capacity.Load() >= 2

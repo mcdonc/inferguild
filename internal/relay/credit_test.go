@@ -88,7 +88,7 @@ func TestClientGoneCreditsDeliveredOnly(t *testing.T) {
 	row := waitMetered(t, led, job)
 	es := waitEntries(t, led, 1)
 	g := groatsFor(wantPrompt+wantOutput, 250)
-	wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-q4", g)
+	wantSpendEntry(t, es[0], "dev", "op", row.Job, "m-q4", g)
 	if bal, err := led.Balance("op"); err != nil || bal != g {
 		t.Fatalf(
 			"op earned %d (err %v), want %d — credit for the delivered tokens only",
@@ -132,7 +132,6 @@ func TestSelfDealtBoundNodeNetsZero(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -147,7 +146,7 @@ func TestSelfDealtBoundNodeNetsZero(t *testing.T) {
 		row := waitMetered(t, led, job.Job)
 		es := waitEntries(t, led, 1)
 		g := groatsFor(row.Prompt+row.Output, 250)
-		wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-q4", g)
+		wantSpendEntry(t, es[0], "dev", "dev", row.Job, "m-q4", g)
 		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
 			t.Fatalf(
 				"dev balance %d (err %v), want 0 — self-served answers earn nothing",
@@ -196,7 +195,7 @@ func TestLyingNodeEarnsNothingExtra(t *testing.T) {
 	body := chatBody("m-q4", "hi", false)
 
 	jobs := serveEvents(n, []string{"hello guild"},
-		protocol.UsageReport{PromptTokens: 9999, OutputTokens: 9999}, "stop")
+		protocol.UsageReport{PromptTokens: 9999, OutputTokens: 9999})
 
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -218,7 +217,7 @@ func TestLyingNodeEarnsNothingExtra(t *testing.T) {
 		}
 		es := waitEntries(t, led, 1)
 		g := groatsFor(wantPrompt+wantOutput, 250)
-		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-q4", g)
+		wantSpendEntry(t, es[0], "dev", "op", row.Job, "m-q4", g)
 		if bal, err := led.Balance("op"); err != nil || bal != g {
 			t.Fatalf(
 				"op earned %d (err %v), want %d — the report inflated nothing",
@@ -290,7 +289,7 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 	row := waitMetered(t, led, <-jobIDs)
 	es := waitEntries(t, led, 1)
 	g := groatsFor(wantPrompt+wantOutput, 250)
-	wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-q4", g)
+	wantSpendEntry(t, es[0], "dev", "op", row.Job, "m-q4", g)
 	if bal, err := led.Balance("op"); err != nil || bal != g {
 		t.Fatalf(
 			"op earned %d (err %v), want %d — what was delivered at the death, no more",
@@ -332,13 +331,11 @@ func TestEarnedTotalIsCreditLegs(t *testing.T) {
 		na,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	jobsB := serveEvents(
 		nb,
 		[]string{"one body"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	for _, body := range []string{bodyA, bodyB} {

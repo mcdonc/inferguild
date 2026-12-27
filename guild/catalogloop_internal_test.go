@@ -104,8 +104,11 @@ func (c staticHubCatalog) Floor(model string) (float64, bool) {
 	return 0, false
 }
 
-func newCatalogLoop(t *testing.T, modelID string) *catalogLoop {
+func newCatalogLoop(t *testing.T) *catalogLoop {
 	t.Helper()
+	// Every lane serves the same mock model; the per-file model
+	// constants name it, the helper just builds its catalog.
+	const modelID = "mock-8b-q4"
 
 	dir := t.TempDir()
 	weights := filepath.Join(dir, modelID+".gguf")

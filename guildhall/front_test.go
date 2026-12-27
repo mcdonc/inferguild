@@ -46,7 +46,7 @@ func TestLinkMountPrefix(t *testing.T) {
 	}
 }
 
-func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
+func startFrontMux(t *testing.T) *httptest.Server {
 	t.Helper()
 	idm := identity.NewMap(map[string]string{"n_t": "tok"})
 	h := hub.New(hub.Config{Store: idm})
@@ -82,7 +82,7 @@ func startFrontMux(t *testing.T) (*hub.Hub, *httptest.Server) {
 		h.Close()
 		srv.Close()
 	})
-	return h, srv
+	return srv
 }
 
 func frontGet(
@@ -113,7 +113,7 @@ func frontGet(
 }
 
 func TestFrontDoorMountsExactRootAndPrefix(t *testing.T) {
-	_, srv := startFrontMux(t)
+	srv := startFrontMux(t)
 
 	resp, body := frontGet(t, srv, "/")
 	if resp.StatusCode != http.StatusOK ||
@@ -173,7 +173,7 @@ func TestFrontDoorMountsExactRootAndPrefix(t *testing.T) {
 }
 
 func TestRetiredMemberRoutesAnswerNothing(t *testing.T) {
-	_, srv := startFrontMux(t)
+	srv := startFrontMux(t)
 
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodGet, "/link/ABCD-1234"},

@@ -23,21 +23,21 @@ func fundBox(t *testing.T, s *ledger.Store, groats int64) {
 	}
 }
 
-func drawSetup(t *testing.T, s *ledger.Store, box, cap int64) {
+func drawSetup(t *testing.T, s *ledger.Store, box int64) {
 	t.Helper()
 	fundBox(t, s, box)
 	if err := s.EnsureMember("alice"); err != nil {
 		t.Fatalf("EnsureMember alice: %v", err)
 	}
-	if err := s.SetDrawCap("alice", cap,
+	if err := s.SetDrawCap("alice", 50,
 		"the assembly granted a cap"); err != nil {
 		t.Fatalf("SetDrawCap: %v", err)
 	}
 }
 
-func refusalEvents(t *testing.T, s *ledger.Store, member string) int {
+func refusalEvents(t *testing.T, s *ledger.Store) int {
 	t.Helper()
-	events, err := s.Events(member)
+	events, err := s.Events("alice")
 	if err != nil {
 		t.Fatalf("events: %v", err)
 	}
@@ -52,7 +52,7 @@ func refusalEvents(t *testing.T, s *ledger.Store, member string) int {
 
 func TestDrawFundsAMemberFromTheBox(t *testing.T) {
 	s := openStore(t)
-	drawSetup(t, s, 100, 50)
+	drawSetup(t, s, 100)
 	res, err := s.Draw("alice", 30, 24*time.Hour, sweepNow, 0)
 	if err != nil {
 		t.Fatalf("Draw: %v", err)
@@ -103,7 +103,7 @@ func TestDrawFundsAMemberFromTheBox(t *testing.T) {
 		t.Errorf("draw entries = %d, want 1", draws)
 	}
 
-	if n := refusalEvents(t, s, "alice"); n != 0 {
+	if n := refusalEvents(t, s); n != 0 {
 		t.Errorf("funded draw wrote %d refusal events, want 0", n)
 	}
 
@@ -122,7 +122,7 @@ func TestDrawFundsAMemberFromTheBox(t *testing.T) {
 
 func TestDrawRespectsTheCap(t *testing.T) {
 	s := openStore(t)
-	drawSetup(t, s, 100, 50)
+	drawSetup(t, s, 100)
 	if _, err := s.Draw("alice", 50, 24*time.Hour, sweepNow, 0); err != nil {
 		t.Fatalf("Draw: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestDrawRespectsTheCap(t *testing.T) {
 		t.Fatalf("Draw after cap spent = %v, want ErrDrawCapSpent", err)
 	}
 
-	if n := refusalEvents(t, s, "alice"); n != 1 {
+	if n := refusalEvents(t, s); n != 1 {
 		t.Errorf("refusal events = %d, want 1", n)
 	}
 
@@ -146,12 +146,12 @@ func TestDrawRespectsTheCap(t *testing.T) {
 
 func TestDrawRefusesWhenTheBoxIsDry(t *testing.T) {
 	s := openStore(t)
-	drawSetup(t, s, 10, 50)
+	drawSetup(t, s, 10)
 	_, err := s.Draw("alice", 30, 24*time.Hour, sweepNow, 0)
 	if !errors.Is(err, ledger.ErrBoxDry) {
 		t.Fatalf("Draw with a dry box = %v, want ErrBoxDry", err)
 	}
-	if n := refusalEvents(t, s, "alice"); n != 1 {
+	if n := refusalEvents(t, s); n != 1 {
 		t.Errorf("refusal events = %d, want 1", n)
 	}
 	if bal, _ := s.Balance("alice"); bal != 0 {
@@ -238,7 +238,7 @@ func TestDrawFallsBackToTheGuildDefault(t *testing.T) {
 
 func TestDrawCapResetsEachCycle(t *testing.T) {
 	s := openStore(t)
-	drawSetup(t, s, 100, 50)
+	drawSetup(t, s, 100)
 	if _, err := s.Draw("alice", 50, 24*time.Hour, sweepNow, 0); err != nil {
 		t.Fatalf("Draw: %v", err)
 	}
@@ -402,7 +402,7 @@ func TestDrawRefusalCoalescesWithinACycle(t *testing.T) {
 	if r := refuse(sweepNow); r.Recorded {
 		t.Error("third refusal of the cycle should coalesce")
 	}
-	if n := refusalEvents(t, s, "alice"); n != 1 {
+	if n := refusalEvents(t, s); n != 1 {
 		t.Errorf("refusal events = %d, want 1", n)
 	}
 
@@ -410,14 +410,14 @@ func TestDrawRefusalCoalescesWithinACycle(t *testing.T) {
 	if r := refuse(next); !r.Recorded {
 		t.Error("first refusal of the next cycle should be recorded")
 	}
-	if n := refusalEvents(t, s, "alice"); n != 2 {
+	if n := refusalEvents(t, s); n != 2 {
 		t.Errorf("refusal events after next cycle = %d, want 2", n)
 	}
 }
 
 func TestDrawConcurrentCannotOverspendACap(t *testing.T) {
 	s := openStore(t)
-	drawSetup(t, s, 1000, 50)
+	drawSetup(t, s, 1000)
 
 	const n, each = 4, 20
 	var wg sync.WaitGroup
@@ -482,7 +482,7 @@ func TestDrawConcurrentCannotOverspendACap(t *testing.T) {
 // tab showed drawn groats as serving income.
 func TestDrawIsNotEarnings(t *testing.T) {
 	s := openStore(t)
-	drawSetup(t, s, 100, 50)
+	drawSetup(t, s, 100)
 	if _, err := s.Draw("alice", 30, 24*time.Hour, sweepNow, 0); err != nil {
 		t.Fatalf("Draw: %v", err)
 	}
@@ -524,7 +524,7 @@ func TestDrawIsNotEarnings(t *testing.T) {
 // boundaries only by luck, so the edge gets its own case).
 func TestDrawWindowBoundaries(t *testing.T) {
 	s := openStore(t)
-	drawSetup(t, s, 1000, 50)
+	drawSetup(t, s, 1000)
 	midnight := time.Date(2026, 6, 7, 0, 0, 0, 0, time.UTC)
 	noon := time.Date(2026, 6, 7, 12, 0, 0, 0, time.UTC)
 	nextMidnight := midnight.Add(24 * time.Hour)

@@ -120,7 +120,7 @@ func TestLyingNodeEarnsGatewayCount(t *testing.T) {
 	body := chatBody("m-q4", "hi", true)
 
 	jobs := serveEvents(n, []string{"hello guild"},
-		protocol.UsageReport{PromptTokens: 9999, OutputTokens: 9999}, "stop")
+		protocol.UsageReport{PromptTokens: 9999, OutputTokens: 9999})
 
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -185,7 +185,7 @@ func TestLyingNodeBufferedEarnsGatewayCount(t *testing.T) {
 
 	body := chatBody("m-q4", "hi", false)
 	jobs := serveEvents(n, []string{"one body"},
-		protocol.UsageReport{PromptTokens: 9999, OutputTokens: 9999}, "stop")
+		protocol.UsageReport{PromptTokens: 9999, OutputTokens: 9999})
 
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {

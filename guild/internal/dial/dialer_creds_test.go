@@ -171,7 +171,7 @@ func TestCredsRotationPickedUpOnRedial(t *testing.T) {
 	cfg.URL = f.url()
 	cfg.Credentials = creds
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	poll(t, "the first session on the old token", 2*time.Second, func() bool {
@@ -229,7 +229,7 @@ func TestRejectedTokenIsDiscarded(t *testing.T) {
 	cfg.MinBackoff = 5 * time.Millisecond
 	cfg.MaxBackoff = 10 * time.Millisecond
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	poll(t, "the rejected token's discard", 2*time.Second, func() bool {

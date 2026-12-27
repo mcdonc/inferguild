@@ -297,7 +297,7 @@ func Call(path, cmd string) (Response, error) {
 
 func readLine(conn net.Conn) (string, error) {
 	line, err := bufio.NewReaderSize(conn, MaxLine).ReadSlice('\n')
-	if err == bufio.ErrBufferFull {
+	if errors.Is(err, bufio.ErrBufferFull) {
 		return "", fmt.Errorf("line over %d bytes", MaxLine)
 	}
 	if err != nil {

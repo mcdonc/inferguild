@@ -101,7 +101,7 @@ func (c *engineCapture) maxConcurrent() int64 { return c.maxSeen.Load() }
 func startE2E(t *testing.T) *e2eStack {
 	t.Helper()
 
-	cl := newCatalogLoop(t, e2eModel)
+	cl := newCatalogLoop(t)
 
 	h := hub.New(
 		hub.Config{
@@ -187,7 +187,9 @@ func startE2E(t *testing.T) *e2eStack {
 			cancel()
 			for _, ch := range []<-chan error{dialDone, engDone} {
 				select {
-				case <-ch:
+				case err := <-ch:
+					// The wait asserts the stop, not the exit error.
+					_ = err
 				case <-time.After(2 * time.Second):
 					t.Errorf("component did not stop")
 				}
@@ -211,10 +213,10 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-func chatBodyE2E(model, content string, stream bool, extra ...string) string {
+func chatBodyE2E(content string, stream bool, extra ...string) string {
 	s := fmt.Sprintf(
 		`{"model":%q,"messages":[{"role":"user","content":%q}]`,
-		model,
+		e2eModel,
 		content,
 	)
 	if stream {
@@ -244,7 +246,7 @@ func ssePayloads(t *testing.T, resp *http.Response) []string {
 	return out
 }
 
-func decodeChoice(t *testing.T, payload string) (string, string, string) {
+func decodeChoice(t *testing.T, payload string) (string, string) {
 	t.Helper()
 	var c struct {
 		Choices []struct {
@@ -259,13 +261,13 @@ func decodeChoice(t *testing.T, payload string) (string, string, string) {
 		t.Fatalf("bad chunk %q: %v", payload, err)
 	}
 	if len(c.Choices) == 0 {
-		return "", "", ""
+		return "", ""
 	}
 	finish := ""
 	if c.Choices[0].FinishReason != nil {
 		finish = *c.Choices[0].FinishReason
 	}
-	return c.Choices[0].Delta.Role, c.Choices[0].Delta.Content, finish
+	return c.Choices[0].Delta.Content, finish
 }
 
 // waitActive polls the registry until the node is registered and
@@ -299,7 +301,7 @@ func TestE2EStreamingThroughDaemon(t *testing.T) {
 		s.srv.URL+"/v1/chat/completions",
 		"application/json",
 		strings.NewReader(
-			chatBodyE2E(e2eModel, "hello guild", true, `"x_guild":"fidelity"`),
+			chatBodyE2E("hello guild", true, `"x_guild":"fidelity"`),
 		),
 	)
 	if err != nil {
@@ -329,7 +331,7 @@ func TestE2EStreamingThroughDaemon(t *testing.T) {
 		if p == "[DONE]" {
 			continue
 		}
-		_, c, f := decodeChoice(t, p)
+		c, f := decodeChoice(t, p)
 		text.WriteString(c)
 		if f != "" {
 			finish = f
@@ -378,7 +380,7 @@ func TestE2ENonStreaming(t *testing.T) {
 	s := startE2E(t)
 
 	resp, err := http.Post(s.srv.URL+"/v1/chat/completions", "application/json",
-		strings.NewReader(chatBodyE2E(e2eModel, "hi", false)))
+		strings.NewReader(chatBodyE2E("hi", false)))
 	if err != nil {
 		t.Fatalf("POST: %v", err)
 	}
@@ -422,7 +424,7 @@ func TestE2EClientDisconnectCancelsEngine(t *testing.T) {
 		http.MethodPost,
 		s.srv.URL+"/v1/chat/completions",
 		strings.NewReader(
-			chatBodyE2E(e2eModel, "one two three four five six seven", true),
+			chatBodyE2E("one two three four five six seven", true),
 		),
 	)
 	if err != nil {
@@ -460,7 +462,7 @@ func TestE2ENodeDeathFailsClient(t *testing.T) {
 		s.srv.URL+"/v1/chat/completions",
 		"application/json",
 		strings.NewReader(
-			chatBodyE2E(e2eModel, "one two three four five six seven", true),
+			chatBodyE2E("one two three four five six seven", true),
 		),
 	)
 	if err != nil {
@@ -561,7 +563,7 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 			s.srv.URL+"/v1/chat/completions",
 			"application/json",
 			strings.NewReader(
-				chatBodyE2E(e2eModel, "hello queue", true, `"max_tokens":200`),
+				chatBodyE2E("hello queue", true, `"max_tokens":200`),
 			),
 		)
 		if err != nil {
@@ -621,7 +623,7 @@ func TestE2ECapacityGateCapsEngineConcurrency(t *testing.T) {
 				s.srv.URL+"/v1/chat/completions",
 				"application/json",
 				strings.NewReader(
-					chatBodyE2E(e2eModel, "hello guild", false),
+					chatBodyE2E("hello guild", false),
 				),
 			)
 			if err != nil {
@@ -629,7 +631,7 @@ func TestE2ECapacityGateCapsEngineConcurrency(t *testing.T) {
 				return
 			}
 			defer resp.Body.Close()
-			io.Copy(io.Discard, resp.Body)
+			_, _ = io.Copy(io.Discard, resp.Body)
 			results <- resp.StatusCode
 		}()
 	}
@@ -670,7 +672,7 @@ func TestE2EEngine429AnswersOverloaded(t *testing.T) {
 	resp, err := http.Post(
 		s.srv.URL+"/v1/chat/completions",
 		"application/json",
-		strings.NewReader(chatBodyE2E(e2eModel, "hello guild", false)),
+		strings.NewReader(chatBodyE2E("hello guild", false)),
 	)
 	if err != nil {
 		t.Fatalf("request: %v", err)

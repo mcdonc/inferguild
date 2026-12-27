@@ -66,7 +66,7 @@ func TestEndToEndWiring(t *testing.T) {
 
 	hubLog := &syncBuffer{}
 
-	cl := newCatalogLoop(t, "mock-8b-q4")
+	cl := newCatalogLoop(t)
 	h := hub.New(hub.Config{
 		Tokens:  map[string]string{"n_e2e": "ntok_e2e"},
 		Catalog: cl.Hub,
@@ -763,7 +763,7 @@ func TestResolveIdentityStateDirUnwritable(t *testing.T) {
 	if err := os.Chmod(dir, 0o500); err != nil {
 		t.Fatalf("strip write bits: %v", err)
 	}
-	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
 	_, err := resolveIdentity(dir)
 	if err == nil {

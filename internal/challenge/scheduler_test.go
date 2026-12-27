@@ -50,7 +50,7 @@ type fakeClock struct{ t time.Time }
 func (c *fakeClock) Now() time.Time          { return c.t }
 func (c *fakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
 
-func newTestScheduler(t *testing.T) (*Store, *Scheduler, *fakeClock) {
+func newTestScheduler(t *testing.T) (*Scheduler, *fakeClock) {
 	t.Helper()
 	priv, _ := testKey(t)
 	st := openFixture(t, fixtureDoc(), priv)
@@ -60,11 +60,11 @@ func newTestScheduler(t *testing.T) (*Store, *Scheduler, *fakeClock) {
 		Now: clock.Now,
 	})
 	sched.lastRotate = clock.t
-	return st, sched, clock
+	return sched, clock
 }
 
 func TestTickDispatchesToActiveCoveredNodes(t *testing.T) {
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	h := newFakeHub(
 		nodeAt("n_active", protocol.NodeStateActive, true, "m-q4"),
 		nodeAt("n_paused", protocol.NodeStatePaused, true, "m-q4"),
@@ -96,7 +96,7 @@ func TestTickDispatchesToActiveCoveredNodes(t *testing.T) {
 }
 
 func TestTickRepeatedUntilAnswered(t *testing.T) {
-	_, sched, clock := newTestScheduler(t)
+	sched, clock := newTestScheduler(t)
 	h := newFakeHub(nodeAt("n_a", protocol.NodeStateActive, true, "m-q4"))
 	sched.Attach(h)
 	sched.tick()
@@ -126,7 +126,7 @@ func TestTickRepeatedUntilAnswered(t *testing.T) {
 }
 
 func TestVerdictPassesOnWholeAnswer(t *testing.T) {
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	set, ok := sched.cfg.Store.Current("m-q4")
 	if !ok {
 		t.Fatal("no live set")
@@ -142,7 +142,7 @@ func TestVerdictPassesOnWholeAnswer(t *testing.T) {
 }
 
 func TestVerdictFailsOnHonestFailures(t *testing.T) {
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	set, _ := sched.cfg.Store.Current("m-q4")
 
 	res := wholeResultFor(set)
@@ -162,7 +162,7 @@ func TestVerdictFailsOnHonestFailures(t *testing.T) {
 }
 
 func TestResultForStaleSetLandsNowhere(t *testing.T) {
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	set, _ := sched.cfg.Store.Current("m-q4")
 
 	sched.OnResult("n_a", wholeResultFor(set))
@@ -188,7 +188,7 @@ func TestResultForStaleSetLandsNowhere(t *testing.T) {
 }
 
 func TestResultForUncoveredModelIgnored(t *testing.T) {
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	res := &protocol.ChallengeResult{Challenge: "ch_x", Model: "other-model"}
 	sched.OnResult("n_a", res) // must not panic, must not mint
 	if sched.Passing("n_a", "other-model") {
@@ -197,7 +197,7 @@ func TestResultForUncoveredModelIgnored(t *testing.T) {
 }
 
 func TestTickRotatesOnCadence(t *testing.T) {
-	_, sched, clock := newTestScheduler(t)
+	sched, clock := newTestScheduler(t)
 	h := newFakeHub(nodeAt("n_a", protocol.NodeStateActive, true, "m-q4"))
 	sched.Attach(h)
 
@@ -287,7 +287,7 @@ func banded(sched *Scheduler, refs map[string]protocol.ChallengeReference) {
 }
 
 func TestReferencelessProbesJudgeStructurally(t *testing.T) {
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 
 	banded(sched, map[string]protocol.ChallengeReference{
 		"p_canary": {Probe: "p_canary", Canary: "gamma"},
@@ -306,7 +306,7 @@ func TestReferencelessProbesJudgeStructurally(t *testing.T) {
 }
 
 func TestCanaryMismatchFailsTheSet(t *testing.T) {
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	banded(sched, map[string]protocol.ChallengeReference{
 		"p_canary": {Probe: "p_canary", Canary: "gamma"},
 	})
@@ -324,7 +324,7 @@ func TestCanaryMismatchFailsTheSet(t *testing.T) {
 }
 
 func TestLogprobProfileJudgedWithinBand(t *testing.T) {
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	banded(sched, map[string]protocol.ChallengeReference{
 		"p_profile": {
 			Probe:    "p_profile",
@@ -361,7 +361,7 @@ func TestLogprobProfileJudgedWithinBand(t *testing.T) {
 }
 
 func TestReferenceWithoutBandFailsClosed(t *testing.T) {
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	sched.cfg.Profiles = &fakeProfiles{
 		refs: map[string]protocol.ChallengeReference{
 			"p_canary": {Probe: "p_canary", Canary: "gamma"},
@@ -382,7 +382,7 @@ func TestReferenceWithoutBandFailsClosed(t *testing.T) {
 }
 
 func TestResultWithDuplicateProbeIDFails(t *testing.T) {
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	set, _ := sched.cfg.Store.Current("m-q4")
 	res := wholeResultFor(set)
 
@@ -394,7 +394,7 @@ func TestResultWithDuplicateProbeIDFails(t *testing.T) {
 }
 
 func TestResultWithUnknownProbeIDFails(t *testing.T) {
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	set, _ := sched.cfg.Store.Current("m-q4")
 	res := wholeResultFor(set)
 	res.Probes[0].Probe = "p_not_dispatched"
@@ -406,7 +406,7 @@ func TestResultWithUnknownProbeIDFails(t *testing.T) {
 
 func TestOrphanReferenceWarnsAndStructuralStillPasses(t *testing.T) {
 	var buf lockedBuffer
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	sched.log = slog.New(
 		slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}),
 	)
@@ -443,7 +443,7 @@ func TestOrphanReferenceWarnsAndStructuralStillPasses(t *testing.T) {
 
 func TestCleanKeyWarnsNothing(t *testing.T) {
 	var buf lockedBuffer
-	_, sched, _ := newTestScheduler(t)
+	sched, _ := newTestScheduler(t)
 	sched.log = slog.New(
 		slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}),
 	)

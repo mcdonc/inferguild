@@ -57,7 +57,7 @@ func fleetCatalog() []string {
 
 func TestFleetHandlerShape(t *testing.T) {
 	h := fleetHandler(
-		func() []hub.Node { return fleetSeed() },
+		fleetSeed,
 		fleetBound,
 		fleetCatalog,
 	)

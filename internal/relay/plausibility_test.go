@@ -49,7 +49,6 @@ func TestTooFastIsFlaggedAndPaid(t *testing.T) {
 		n,
 		[]string{"hello", " guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -67,7 +66,7 @@ func TestTooFastIsFlaggedAndPaid(t *testing.T) {
 		}
 		es := waitEntries(t, led, 1)
 		g := groatsFor(row.Prompt+row.Output, 250)
-		wantSpendEntry(t, es[0], "dev", "op", row.Job, "n_a", "m-q4", g)
+		wantSpendEntry(t, es[0], "dev", "op", row.Job, "m-q4", g)
 		if es[0].Voided {
 			t.Fatal("the entry voided the credit — #336 posts it as earned")
 		}
@@ -102,7 +101,7 @@ func TestTooFastIsFlaggedAndPaid(t *testing.T) {
 				sum,
 			)
 		}
-		ev := waitMemberEvent(t, led, "op", ledger.EventPlausibility)
+		ev := waitMemberEvent(t, led)
 		if !strings.Contains(ev.Detail, "m-q4") {
 			t.Fatalf("plausibility event detail %q does not name the model", ev.Detail)
 		}
@@ -142,7 +141,6 @@ func TestPlausibleSpeedEarnsNormally(t *testing.T) {
 		n,
 		[]string{"hello", " guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -269,7 +267,6 @@ func TestLyingReportChangesNoVerdict(t *testing.T) {
 			PromptTokens: 999999999,
 			OutputTokens: 999999999,
 		},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -332,7 +329,6 @@ func TestBufferedStreamIsJudged(t *testing.T) {
 		n,
 		[]string{"hello", " guild", " streamed"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -357,7 +353,7 @@ func TestBufferedStreamIsJudged(t *testing.T) {
 				bal, err,
 			)
 		}
-		ev := waitMemberEvent(t, led, "op", ledger.EventPlausibility)
+		ev := waitMemberEvent(t, led)
 		if ev.Detail == "" {
 			t.Fatal("the buffered stream's flag wrote no detail")
 		}
@@ -396,13 +392,11 @@ func TestVerdictRecordedPerNodeAndCounted(t *testing.T) {
 		na,
 		[]string{"hello", " guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	jobsB := serveEvents(
 		nb,
 		[]string{"one", " body"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	for i := 0; i < 2; i++ {
 		resp := postChat(t, srv, chatBody("m-q4", "hi", false))
@@ -538,7 +532,6 @@ func TestSelfDealtVerdictKeepsNetZero(t *testing.T) {
 		n,
 		[]string{"hello", " guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -679,7 +672,7 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 				return nil, err
 			}
 			if tc, ok := c.(*net.TCPConn); ok {
-				tc.SetReadBuffer(tinyBuf)
+				_ = tc.SetReadBuffer(tinyBuf)
 			}
 			return c, nil
 		},
@@ -724,7 +717,7 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 			err,
 		)
 	}
-	ev := waitMemberEvent(t, led, "op", ledger.EventPlausibility)
+	ev := waitMemberEvent(t, led)
 	if ev.Detail == "" {
 		t.Fatal("the too-fast node's flag wrote no detail")
 	}
@@ -742,7 +735,7 @@ func (l tinySendListener) Accept() (net.Conn, error) {
 		return nil, err
 	}
 	if tc, ok := c.(*net.TCPConn); ok {
-		tc.SetWriteBuffer(tinyBuf)
+		_ = tc.SetWriteBuffer(tinyBuf)
 	}
 	return c, nil
 }

@@ -144,7 +144,7 @@ func TestNodeDeathReleasesTheCount(t *testing.T) {
 	n2 := dialFakeNode(t, srv, "n_a")
 	n2.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
-	jobs := serveEvents(n2, []string{"hi"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(n2, []string{"hi"}, protocol.UsageReport{})
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusOK {

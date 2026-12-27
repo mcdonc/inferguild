@@ -192,7 +192,7 @@ func TestSweepDaemonRetryRidesOutALock(t *testing.T) {
 		t.Fatalf("blocker BEGIN IMMEDIATE: %v", err)
 	}
 	release := time.AfterFunc(30*time.Millisecond, func() {
-		bconn.ExecContext(context.Background(), "COMMIT")
+		_, _ = bconn.ExecContext(context.Background(), "COMMIT")
 		bconn.Close()
 		blocker.Close()
 	})

@@ -77,7 +77,7 @@ func TestPauseAdvertisesAndRejects(t *testing.T) {
 	}
 	cfg.Paused = paused.Load
 	d = dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	wait()
 }
@@ -118,7 +118,7 @@ func TestPauseJobsDrainsInflight(t *testing.T) {
 		emit(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	<-started
@@ -174,7 +174,7 @@ func TestPauseJobsTimesOut(t *testing.T) {
 		}
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	<-started

@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -66,11 +65,7 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	mux := http.NewServeMux()
-	mountReleaseChannel(
-		mux,
-		ch,
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-	)
+	mountReleaseChannel(mux, ch)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
@@ -105,11 +100,7 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 
 func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 	mux := http.NewServeMux()
-	mountReleaseChannel(
-		mux,
-		nil,
-		slog.New(slog.NewTextHandler(io.Discard, nil)),
-	)
+	mountReleaseChannel(mux, nil)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 

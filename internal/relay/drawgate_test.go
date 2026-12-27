@@ -57,7 +57,7 @@ func TestFloorGateDrawsFromTheBoxWhenItCanFund(t *testing.T) {
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
-	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{}, "stop")
+	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{})
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusOK {

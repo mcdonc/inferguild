@@ -14,6 +14,7 @@ package ledger
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -153,7 +154,7 @@ func (s *Store) AbsenceEpisode(
 	r, err := s.q.GetAbsenceEpisode(context.Background(),
 		queries.GetAbsenceEpisodeParams{Subject: subject, Kind: kind})
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return AbsenceEpisode{}, false, nil
 		}
 		return AbsenceEpisode{}, false,
@@ -212,7 +213,7 @@ func (s *Store) AbsenceOwnerMailDay(member string) (string, bool, error) {
 	defer s.mu.Unlock()
 	day, err := s.q.GetAbsenceOwnerDay(context.Background(), member)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
 			return "", false, nil
 		}
 		return "", false,

@@ -26,7 +26,6 @@ func signupHall(t *testing.T) (
 	srv *httptest.Server,
 	led *ledger.Store,
 	memberTokens membertoken.Store,
-	h *hub.Hub,
 	ledgerPath, fkey string,
 ) {
 	t.Helper()
@@ -47,7 +46,7 @@ func signupHall(t *testing.T) (
 		t.Fatalf("Issue(founder): %v", err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	h = hub.New(hub.Config{})
+	h := hub.New(hub.Config{})
 	t.Cleanup(func() { h.Close() })
 	isurf := &inviteSurface{
 		memberTokens: memberTokens, led: led, base: "http://hall.example",
@@ -68,7 +67,7 @@ func signupHall(t *testing.T) (
 	mountMemberRoutes(mux, msurf)
 	srv = httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return srv, led, memberTokens, h, ledgerPath, fkey
+	return srv, led, memberTokens, ledgerPath, fkey
 }
 
 func htmlDo(
@@ -142,7 +141,7 @@ func selfInvite(
 }
 
 func TestSignupJourney(t *testing.T) {
-	srv, led, memberTokens, _, _, fkey := signupHall(t)
+	srv, led, memberTokens, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
 	sc, page := htmlDo(t, srv, "", http.MethodGet,
@@ -254,7 +253,7 @@ func TestSignupJourney(t *testing.T) {
 }
 
 func TestSignupDeadCodes(t *testing.T) {
-	srv, led, _, _, _, fkey := signupHall(t)
+	srv, led, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
 	inv, err := led.InvitationByCode(code)
@@ -300,7 +299,7 @@ func TestSignupDeadCodes(t *testing.T) {
 }
 
 func TestMemberListProvenance(t *testing.T) {
-	srv, _, _, _, ledgerPath, fkey := signupHall(t)
+	srv, _, _, ledgerPath, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 	sc, page := htmlDo(t, srv, "", http.MethodPost,
 		"/signup/"+code, "name=cy&agree=yes")
@@ -324,7 +323,7 @@ func TestMemberListProvenance(t *testing.T) {
 }
 
 func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
-	srv, led, _, _, _, fkey := signupHall(t)
+	srv, led, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
 	const racers = 8

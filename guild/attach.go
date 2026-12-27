@@ -281,7 +281,7 @@ func attachPin(log *slog.Logger, hall, state string) int {
 	tmpPath := tmp.Name()
 	// The temp name is unlinked on every exit: the link consumed
 	// it on success, and a failed claim leaves no orphan behind.
-	defer os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }()
 	if _, err := tmp.Write(body); err != nil {
 		tmp.Close()
 		log.Error("guild: attach: write the temp pin", "err", err)
@@ -371,17 +371,18 @@ func attachIdentity(
 	_, statErr := os.Stat(identPath)
 	switch {
 	case statErr == nil:
-		if mint {
+		switch {
+		case mint:
 			ident, code := mintIdentity(log, cfg, hall, identPath,
 				standingNodeID(identPath))
 			if code != 0 {
 				return code
 			}
 			fmt.Fprintf(os.Stderr, "guild: this machine is %s\n", ident)
-		} else if adopt {
+		case adopt:
 			fmt.Fprintf(os.Stderr,
 				"guild: this machine keeps its identity at %s\n", identPath)
-		} else {
+		default:
 			fmt.Fprintf(os.Stderr,
 				"guild: this machine keeps its identity at %s (a fresh "+
 					"one needs --mint)\n", identPath)

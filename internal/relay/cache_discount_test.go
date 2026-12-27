@@ -32,7 +32,7 @@ func TestCacheDiscountLowersTheBill(t *testing.T) {
 	waitActive(t, h, "n_a")
 
 	rep := protocol.UsageReport{PromptTokens: 1000, CachedPromptTokens: 500}
-	jobs := serveEvents(n, []string{"hello guild"}, rep, "stop")
+	jobs := serveEvents(n, []string{"hello guild"}, rep)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {

@@ -12,7 +12,7 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-func ggufEntry(id, dir, file string, n int64) protocol.ModelEntry {
+func ggufEntry(id, file string, n int64) protocol.ModelEntry {
 	return protocol.ModelEntry{
 		ID:      id,
 		Quant:   "q4_k_m",
@@ -349,7 +349,7 @@ func TestSetupWriteMatchesAcceptedEntry(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, n := ggufDir(t, "mock-8b-q4")
-	persistEntry(t, state, ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n))
+	persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", n))
 	res := mustWrite(t, writeInputFor(state, cfgPath,
 		func(in *writeInput) { in.path = dir }))
 	if res.CatalogCheck != checkMatched {
@@ -362,7 +362,7 @@ func TestSetupWritePrefillsFromAcceptedEntry(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, n := ggufDir(t, "mock-8b-q4")
-	persistEntry(t, state, ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n))
+	persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", n))
 
 	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.path = dir
@@ -385,7 +385,7 @@ func TestSetupWriteRefusesBytesDivergence(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, n := ggufDir(t, "mock-8b-q4")
-	entry := ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n+1)
+	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", n+1)
 	persistEntry(t, state, entry)
 
 	_, err := writeInto(t, writeInputFor(state, cfgPath,
@@ -400,7 +400,7 @@ func TestSetupWriteRefusesUnblessedContainer(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, _ := ggufDir(t, "mock-8b-q4")
-	entry := ggufEntry("mock-8b-q4", dir, "mock-8b-q4", 1)
+	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", 1)
 	entry.Artifacts[0].Format = "rad"
 	persistEntry(t, state, entry)
 	_, err := writeInto(t, writeInputFor(state, cfgPath,
@@ -422,7 +422,7 @@ func TestSetupWriteRefusesMultiFormatEntryWithoutContainer(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, n := ggufDir(t, "mock-8b-q4")
-	entry := ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n)
+	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", n)
 	entry.Artifacts = append(entry.Artifacts, protocol.ArtifactSet{
 		Format: "rad",
 		Files: []protocol.ModelFile{{
@@ -446,7 +446,7 @@ func TestSetupWriteUncatalogedIdNotesTheProposalLane(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, _ := ggufDir(t, "other-model")
-	persistEntry(t, state, ggufEntry("mock-8b-q4", dir, "mock-8b-q4", 1))
+	persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", 1))
 	in := writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.path = dir
 		in.id = "other-model"
@@ -515,8 +515,8 @@ func TestSetupWriteCLIShape(t *testing.T) {
 
 func TestPersistedCatalogRoundTrip(t *testing.T) {
 	state := t.TempDir()
-	dir, n := ggufDir(t, "m")
-	entry := ggufEntry("m", dir, "m", n)
+	_, n := ggufDir(t, "m")
+	entry := ggufEntry("m", "m", n)
 	persistEntry(t, state, entry)
 	pc, ok, err := readPersistedCatalog(state)
 	if err != nil || !ok {
@@ -568,7 +568,7 @@ func TestPersistCatalogSkipsEmptyStateDir(t *testing.T) {
 
 func TestCatalogGatePersistsAcceptedSnapshot(t *testing.T) {
 
-	cl := newCatalogLoop(t, "mock-8b-q4")
+	cl := newCatalogLoop(t)
 	state := t.TempDir()
 	var proposer *propose.Proposer
 	gate := catalogGateOf(cl.Store, &proposer, state)
@@ -590,7 +590,7 @@ func TestCatalogGatePersistsAcceptedSnapshot(t *testing.T) {
 }
 
 func TestCatalogGateWithoutStateDirPersistsNothing(t *testing.T) {
-	cl := newCatalogLoop(t, "mock-8b-q4")
+	cl := newCatalogLoop(t)
 	var proposer *propose.Proposer
 	gate := catalogGateOf(cl.Store, &proposer, "")
 	signed := cl.Hub.(staticHubCatalog).signed
@@ -606,7 +606,7 @@ func TestSetupWriteContextIsExactMatchBothDirections(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, n := ggufDir(t, "mock-8b-q4")
-	entry := ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n)
+	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", n)
 	entry.Context = 32768
 	persistEntry(t, state, entry)
 	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
@@ -635,7 +635,7 @@ func TestSetupWriteQuantWordDivergenceWarnsAtHashRung(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
 	dir, n := ggufDir(t, "mock-8b-q4")
-	entry := ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n)
+	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", n)
 	entry.Quant = "q8_0"
 	persistEntry(t, state, entry)
 	res := mustWrite(t, writeInputFor(state, cfgPath,
@@ -663,7 +663,7 @@ func TestSetupWriteIgnoresStrayFilesBesideTheSet(t *testing.T) {
 	if err := os.WriteFile(stray, []byte("unrelated"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	persistEntry(t, state, ggufEntry("mock-8b-q4", dir, "mock-8b-q4", n))
+	persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", n))
 	res := mustWrite(t, writeInputFor(state, cfgPath,
 		func(in *writeInput) { in.path = dir }))
 	if res.CatalogCheck != checkMatched {
@@ -702,7 +702,7 @@ func TestSetupWriteRefusesNegativeContextFlag(t *testing.T) {
 func TestRepointNoModel(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "engine.json")
-	os.WriteFile(cfgPath, []byte(`{
+	if err := os.WriteFile(cfgPath, []byte(`{
   "identity": "eng",
   "url": "http://old:8000",
   "models": [
@@ -711,7 +711,9 @@ func TestRepointNoModel(t *testing.T) {
     {"id": "m2", "url": "http://own:8500",
      "container": "gguf", "path": "/w2", "quant": "q4", "context": 8}
   ]
-}`), 0o644)
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	note, err := repointEngineURL(cfgPath, "http://new:9000")
 	if err != nil {
 		t.Fatalf("repoint: %v", err)
@@ -756,13 +758,15 @@ func TestRepointNoModel(t *testing.T) {
 func TestRepointSameURLIsANoOp(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "engine.json")
-	os.WriteFile(cfgPath, []byte(`{
+	if err := os.WriteFile(cfgPath, []byte(`{
   "identity": "eng",
   "url": "http://127.0.0.1:8000",
   "models": [
     {"id": "m1", "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
   ]
-}`), 0o644)
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	note, err := repointEngineURL(cfgPath, "http://127.0.0.1:8000")
 	if err != nil {
 		t.Fatalf("repoint: %v", err)
@@ -785,7 +789,9 @@ func TestRepointRefusesWhenItWouldDropEverything(t *testing.T) {
 	before := `{"identity": "eng", "url": "http://old:8000", "models": [
     {"id": "m1", "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
   ]}`
-	os.WriteFile(cfgPath, []byte(before), 0o644)
+	if err := os.WriteFile(cfgPath, []byte(before), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	_, err := repointEngineURL(cfgPath, "http://new:9000")
 	if err == nil || !strings.Contains(err.Error(), "--model run each") {
 		t.Fatalf("the total drop's refusal = %v", err)
@@ -805,14 +811,16 @@ func TestRepointRefusesWhenItWouldDropEverything(t *testing.T) {
 func TestRepointWithNothingOnTheSharedLaneNotesNoDrop(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "engine.json")
-	os.WriteFile(cfgPath, []byte(`{
+	if err := os.WriteFile(cfgPath, []byte(`{
   "identity": "eng",
   "url": "http://old:8000",
   "models": [
     {"id": "m1", "url": "http://127.0.0.1:8501",
      "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
   ]
-}`), 0o644)
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	note, err := repointEngineURL(cfgPath, "http://new:9000")
 	if err != nil {
 		t.Fatalf("repoint: %v", err)
@@ -832,13 +840,15 @@ func TestRepointWithNothingOnTheSharedLaneNotesNoDrop(t *testing.T) {
 func TestSetupWritePromotingASharedURLNotesTheMove(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	os.WriteFile(cfgPath, []byte(`{
+	if err := os.WriteFile(cfgPath, []byte(`{
   "identity": "eng",
   "models": [
     {"id": "mock-8b-q4", "url": "http://127.0.0.1:8501",
      "container": "gguf", "path": "/w", "quant": "q4_k_m", "context": 8}
   ]
-}`), 0o644)
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	dir, _ := ggufDir(t, "mock-8b-q4")
 	res := mustWrite(t, writeInputFor(state, cfgPath,
 		func(in *writeInput) { in.path = dir }))

@@ -50,11 +50,8 @@ func openAuthStores(
 }
 
 func validateBootFlags(
-	nodeTokensPath string,
 	ledgerPath string,
-	auth bool,
-	memberTokensPath, apiKeysPath string,
-	catalogPath, catalogKeyPath, releaseDir string,
+	catalogPath, catalogKeyPath string,
 	tlsCert, tlsKeyPath string,
 	floor, rate, maxTokens int64,
 	maxTokS float64,

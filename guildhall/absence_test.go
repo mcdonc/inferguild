@@ -120,9 +120,7 @@ func newAbsenceFixture(t *testing.T) *absenceFixture {
 	return f
 }
 
-func (f *absenceFixture) place(
-	id string, connected bool, models ...string,
-) hub.Node {
+func (f *absenceFixture) place(id string, connected bool, models ...string) {
 	n := hub.Node{ID: id, Connected: connected}
 	if connected {
 		n.Capacity = &protocol.Capacity{State: protocol.NodeStateActive}
@@ -132,7 +130,6 @@ func (f *absenceFixture) place(
 		}
 	}
 	f.nodes[id] = n
-	return n
 }
 
 func (f *absenceFixture) advance(d time.Duration) {

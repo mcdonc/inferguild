@@ -53,7 +53,7 @@ func startPauseStack(t *testing.T) *pauseStack {
 	logBuf := &syncBuffer{}
 	log := slog.New(slog.NewTextHandler(logBuf, nil))
 
-	cl := newCatalogLoop(t, "mock-8b-q4")
+	cl := newCatalogLoop(t)
 	h := hub.New(hub.Config{
 		Tokens:  map[string]string{"n_p22": "ntok_p22"},
 		Catalog: cl.Hub,
@@ -209,7 +209,7 @@ func TestRunControlCLI(t *testing.T) {
 	if err := bogusCmd.ParseFlags([]string{"--state", dir}); err != nil {
 		t.Fatal(err)
 	}
-	if code := runControl(discardLog(), "bogus", bogusCmd, nil); code != 1 {
+	if code := runControl(discardLog(), "bogus", bogusCmd); code != 1 {
 		t.Fatalf("unknown-command exit code %d, want 1", code)
 	}
 
@@ -231,7 +231,7 @@ type inflightStack struct {
 func startInflightStack(t *testing.T, tokenDelay time.Duration) *inflightStack {
 	t.Helper()
 
-	cl := newCatalogLoop(t, "mock-8b-q4")
+	cl := newCatalogLoop(t)
 	e, err := mockengine.New(mockengine.Config{
 		Models:     []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}},
 		TokenDelay: tokenDelay,

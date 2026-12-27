@@ -144,10 +144,7 @@ func TestMailPosture(t *testing.T) {
 		t.Fatalf("dead-relay mint: %d %s", status, body)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if strings.Contains(sink.String(), "invite mail failed") {
-			break
-		}
+	for !strings.Contains(sink.String(), "invite mail failed") {
 		if time.Now().After(deadline) {
 			t.Fatalf("no error line for the dead relay:\n%s",
 				sink.String())

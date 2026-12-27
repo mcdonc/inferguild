@@ -27,7 +27,7 @@ func TestLivenessMissedPingsMarkOffline(t *testing.T) {
 		t.Errorf("welcome.heartbeat_s = %d, want default", w.HeartbeatS)
 	}
 
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected && n.State == hub.StateOffline
 	})

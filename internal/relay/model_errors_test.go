@@ -31,7 +31,7 @@ func TestBusyVersusAbsent(t *testing.T) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertiseDigest(protocol.NodeStateActive, "m-busy", 0, "sha256:ok")
+	n.advertiseDigest("m-busy", 0, "sha256:ok")
 	waitActive(t, h, "n_a")
 
 	resp := postChat(t, srv, chatBody("m-busy", "hi", false))

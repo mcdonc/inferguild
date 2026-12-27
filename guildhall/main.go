@@ -96,7 +96,7 @@ import (
 // -ldflags "-X main.version=...". "dev" marks an unstamped build.
 var version = "dev"
 
-func runDaemon(cmd *cobra.Command, args []string, o *daemonOpts) int {
+func runDaemon(cmd *cobra.Command, o *daemonOpts) int {
 	if *o.showVersion {
 		fmt.Println("guildhall", version)
 		return 0
@@ -118,9 +118,9 @@ func runDaemon(cmd *cobra.Command, args []string, o *daemonOpts) int {
 		return 2
 	}
 	if err := validateBootFlags(
-		*o.nodeTokensPath, *o.ledgerPath, *o.auth, *o.memberTokensPath,
-		*o.apiKeysPath, *o.catalogPath, *o.catalogKeyPath,
-		*o.releaseDir, *o.tlsCert, *o.tlsKeyPath,
+		*o.ledgerPath,
+		*o.catalogPath, *o.catalogKeyPath,
+		*o.tlsCert, *o.tlsKeyPath,
 		*o.floor, *o.rate, int64(*o.maxTokens), *o.maxTokS,
 		*o.backupDir, *o.backupInterval, *o.backupKeep,
 		*o.assuranceFloor, *o.challengesPath, *o.challengeInterval,
@@ -380,7 +380,7 @@ func runServer(cfg serverCfg) int {
 	// every artifact against its staged checksum, nothing unlisted
 	// in the dir; a set that fails refuses the boot, exactly like a
 	// bad catalog file does.
-	rel, err := openRelease(cfg, log)
+	rel, err := openRelease(cfg)
 	if err != nil {
 		log.Error("the release channel could not open", "err", err)
 		return 1
@@ -416,7 +416,7 @@ func runServer(cfg serverCfg) int {
 		invitesOfOf(isurf), cfg.inv.maxMembers, log,
 	)
 	mountMemberRoutes(mux, msurf)
-	mountReleaseChannel(mux, rel, log)
+	mountReleaseChannel(mux, rel)
 	// #191: the queue verbs answer the founder gate — the founder's
 	// member token and the founding-cohort mark — not network locality.
 	// A nil surface (the dev loop's --auth=false) keeps the routes
@@ -496,7 +496,6 @@ func runServer(cfg serverCfg) int {
 func mountReleaseChannel(
 	mux *http.ServeMux,
 	rel *release.Channel,
-	log *slog.Logger,
 ) {
 	if rel == nil {
 		return
@@ -543,7 +542,7 @@ func relayCatalogOf(cat *catalog.Service) relay.Catalog {
 	return cat
 }
 
-func openRelease(cfg serverCfg, log *slog.Logger) (*release.Channel, error) {
+func openRelease(cfg serverCfg) (*release.Channel, error) {
 	if cfg.releaseDir == "" {
 		return nil, nil
 	}

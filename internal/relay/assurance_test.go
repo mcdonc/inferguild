@@ -24,7 +24,7 @@ func advertiseRung(
 	t *testing.T,
 	h *hub.Hub,
 	n *fakeNode,
-	state, rung, digest string,
+	rung, digest string,
 ) {
 	engine := protocol.EngineReport{}
 	if rung == protocol.AssuranceDeclared {
@@ -43,7 +43,7 @@ func advertiseRung(
 			MID:  "n_c",
 			TS:   time.Now().UTC(),
 		},
-		State:  state,
+		State:  protocol.NodeStateActive,
 		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
 		Engine: engine,
 		Models: slots,
@@ -55,7 +55,6 @@ func advertiseRung(
 func expectNoDispatch(
 	t *testing.T,
 	srv *httptest.Server,
-	n *fakeNode,
 	jobs chan *protocol.JobStart,
 	model, why string,
 ) {
@@ -89,7 +88,6 @@ func TestAssuranceFloorGatesDispatch(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceDeclared,
 		"",
 	)
@@ -98,13 +96,11 @@ func TestAssuranceFloorGatesDispatch(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	expectNoDispatch(
 		t,
 		srv,
-		n,
 		jobs,
 		"m-q4",
 		"a declared rung below the moot's floor",
@@ -114,7 +110,6 @@ func TestAssuranceFloorGatesDispatch(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceHashVerified,
 		"sha256:ok",
 	)
@@ -158,7 +153,6 @@ func TestEntryMinimumGatesDispatch(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceDeclared,
 		"",
 	)
@@ -167,13 +161,11 @@ func TestEntryMinimumGatesDispatch(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	expectNoDispatch(
 		t,
 		srv,
-		n,
 		jobs,
 		"m-q4",
 		"a declared rung under the entry's hash-verified minimum",
@@ -183,7 +175,6 @@ func TestEntryMinimumGatesDispatch(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceHashVerified,
 		"sha256:ok",
 	)
@@ -219,7 +210,6 @@ func TestEntryMinimumGatesDispatch(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceDeclared,
 		"",
 	)
@@ -251,7 +241,6 @@ func TestChallengeVerdictMintsTheRung(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceDeclared,
 		"",
 	)
@@ -260,13 +249,11 @@ func TestChallengeVerdictMintsTheRung(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	expectNoDispatch(
 		t,
 		srv,
-		n,
 		jobs,
 		"m-q4",
 		"a declared rung with no challenge verdict",
@@ -290,13 +277,12 @@ func TestChallengeVerdictMintsTheRung(t *testing.T) {
 	}
 
 	verdicts.pass = false
-	expectNoDispatch(t, srv, n, jobs, "m-q4", "a lapsed challenge verdict")
+	expectNoDispatch(t, srv, jobs, "m-q4", "a lapsed challenge verdict")
 
 	advertiseRung(
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceHashVerified,
 		"sha256:ok",
 	)
@@ -328,7 +314,6 @@ func TestRequesterAssuranceFloor(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceHashVerified,
 		"sha256:ok",
 	)
@@ -337,7 +322,6 @@ func TestRequesterAssuranceFloor(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	resp := postChatAssurance(
@@ -365,7 +349,6 @@ func TestRequesterAssuranceFloor(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceDeclared,
 		"",
 	)
@@ -405,7 +388,6 @@ func TestRequesterFloorCannotLoosenMootFloor(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceDeclared,
 		"",
 	)
@@ -414,13 +396,11 @@ func TestRequesterFloorCannotLoosenMootFloor(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	expectNoDispatch(
 		t,
 		srv,
-		n,
 		jobs,
 		"m-q4",
 		"the requester's word cannot lower the moot's floor",
@@ -454,7 +434,6 @@ func TestDeclaredSlotRoutesWithoutDigest(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceDeclared,
 		"",
 	)
@@ -463,7 +442,6 @@ func TestDeclaredSlotRoutesWithoutDigest(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
@@ -502,7 +480,6 @@ func TestHashRungNeedsAttestedDigest(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceHashVerified,
 		"",
 	)
@@ -511,13 +488,11 @@ func TestHashRungNeedsAttestedDigest(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	expectNoDispatch(
 		t,
 		srv,
-		n,
 		jobs,
 		"m-q4",
 		"a hash-verified claim with no digest",
@@ -527,14 +502,12 @@ func TestHashRungNeedsAttestedDigest(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceHashVerified,
 		"sha256:lying",
 	)
 	expectNoDispatch(
 		t,
 		srv,
-		n,
 		jobs,
 		"m-q4",
 		"a hash-verified claim with a foreign digest",
@@ -544,7 +517,6 @@ func TestHashRungNeedsAttestedDigest(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceHashVerified,
 		"sha256:ok",
 	)
@@ -560,7 +532,6 @@ func TestHashRungNeedsAttestedDigest(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceDeclared,
 		"",
 	)
@@ -592,12 +563,11 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 		t,
 		h,
 		nB,
-		protocol.NodeStateActive,
 		protocol.AssuranceDeclared,
 		"",
 	)
 	waitActive(t, h, "n_b")
-	jobsB := serveEvents(nB, []string{"one"}, protocol.UsageReport{}, "stop")
+	jobsB := serveEvents(nB, []string{"one"}, protocol.UsageReport{})
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
@@ -617,12 +587,11 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 		t,
 		h,
 		nA,
-		protocol.NodeStateActive,
 		protocol.AssuranceHashVerified,
 		"sha256:ok",
 	)
 	waitActive(t, h, "n_a")
-	jobsA := serveEvents(nA, []string{"two"}, protocol.UsageReport{}, "stop")
+	jobsA := serveEvents(nA, []string{"two"}, protocol.UsageReport{})
 
 	resp = postChatAssurance(
 		t,
@@ -717,7 +686,6 @@ func TestMixedRungSlotsGateAndRoute(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
@@ -781,7 +749,6 @@ func TestMixedRungSlotsGateAndRoute(t *testing.T) {
 	expectNoDispatch(
 		t,
 		srv,
-		n,
 		jobs,
 		"m-q4x",
 		"every free slot failed its rung's proof",

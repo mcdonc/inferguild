@@ -240,11 +240,11 @@ func (s *Store) DecideProposal(
 		},
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return ModelProposal{}, ErrNotPending
 	}
 	if err != nil {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return ModelProposal{}, fmt.Errorf("ledger: decide proposal: %w", err)
 	}
 	// The decision records itself in the member's visible events —
@@ -262,7 +262,7 @@ func (s *Store) DecideProposal(
 			Kind:   kind,
 			Detail: detail,
 		}); err != nil {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return ModelProposal{}, fmt.Errorf(
 			"ledger: decide proposal: record event: %w", err,
 		)

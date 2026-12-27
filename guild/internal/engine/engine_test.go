@@ -3,6 +3,7 @@ package engine_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -91,22 +92,28 @@ func testProbe(dev gpu.Device) protocol.GPUReport {
 	}
 }
 
-func runSupervisor(t *testing.T, s *engine.Supervisor) (stop func() error) {
+// runSupervisor starts s.Run on a cancellable context and returns
+// stop, which cancels and waits for Run to exit, plus exitErr,
+// which reports Run's exit error after stop returns. Tests that do
+// not assert the exit error discard exitErr.
+func runSupervisor(
+	t *testing.T,
+	s *engine.Supervisor,
+) (stop func(), exitErr func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- s.Run(ctx) }()
 	t.Cleanup(cancel)
-	return func() error {
+	var exit error
+	return func() {
 		cancel()
 		select {
-		case err := <-done:
-			return err
+		case exit = <-done:
 		case <-time.After(2 * time.Second):
 			t.Fatal("Run did not return within 2s of cancellation")
-			return nil
 		}
-	}
+	}, func() error { return exit }
 }
 
 // poll waits for cond to hold, failing the test on deadline.
@@ -130,7 +137,7 @@ func stateIs(s *engine.Supervisor, state string) bool {
 func TestAttachEngineIdentityReported(t *testing.T) {
 	e, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 
 	poll(t, "active after probe and benchmark", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
@@ -164,7 +171,7 @@ func TestAttachEngineIdentityReported(t *testing.T) {
 func TestAttachEngineIdentityFallback(t *testing.T) {
 	_, srv := startMock(t, func(cfg *mockengine.Config) { cfg.Version = "" })
 	s := engine.New(urlConfig(srv.URL))
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 
 	poll(t, "active after probe and benchmark", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
@@ -203,7 +210,7 @@ func TestAttachedIdentityFallback(t *testing.T) {
 func TestURLModeAdvertisesActive(t *testing.T) {
 	_, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
-	stop := runSupervisor(t, s)
+	stop, exitErr := runSupervisor(t, s)
 
 	poll(t, "active after probe and benchmark", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
@@ -236,7 +243,8 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	if rung := c.Models[0].Assurance; rung != protocol.AssuranceHashVerified {
 		t.Errorf("assurance = %q, want hash-verified", rung)
 	}
-	if err := stop(); err != nil && err != context.Canceled {
+	stop()
+	if err := exitErr(); err != nil && !errors.Is(err, context.Canceled) {
 		t.Errorf("Run returned %v, want context.Canceled", err)
 	}
 }
@@ -248,7 +256,7 @@ func TestAdvertisedRungIsTheVerifiers(t *testing.T) {
 	cfg := urlConfig(srv.URL)
 	cfg.Verifier = ver
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, exitErr := runSupervisor(t, s)
 
 	poll(t, "active after probe and benchmark", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
@@ -263,7 +271,8 @@ func TestAdvertisedRungIsTheVerifiers(t *testing.T) {
 			rung,
 		)
 	}
-	if err := stop(); err != nil && err != context.Canceled {
+	stop()
+	if err := exitErr(); err != nil && !errors.Is(err, context.Canceled) {
 		t.Errorf("Run returned %v, want context.Canceled", err)
 	}
 }
@@ -274,7 +283,7 @@ func TestHealthFlipAlertsAndRecovers(t *testing.T) {
 	cfg := urlConfig(srv.URL)
 	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 
 	poll(t, "active before the flip", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
@@ -313,7 +322,7 @@ func TestBenchFailureIsUnhealthyWhileHealthIsGreen(t *testing.T) {
 	cfg := urlConfig(srv.URL)
 	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 
 	time.Sleep(150 * time.Millisecond)
 	c := s.Capacity()
@@ -358,7 +367,7 @@ func TestSlowEngineBenchmarkedNotBroken(t *testing.T) {
 	cfg.RequestTimeout = 200 * time.Millisecond
 	cfg.BenchTimeout = 10 * time.Second
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 	poll(t, "active with a measured (slow) rate", 5*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
@@ -386,7 +395,7 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 		cfg := urlConfig(noSlots.URL)
 		cfg.Parallel = 4 // the engine's; the model's own Parallel is not a slot count
 		s := engine.New(cfg)
-		stop := runSupervisor(t, s)
+		stop, _ := runSupervisor(t, s)
 		defer stop()
 		poll(t, "active without /slots", 2*time.Second, func() bool {
 			return stateIs(s, protocol.NodeStateActive)
@@ -402,7 +411,7 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 	})
 	t.Run("default is one slot", func(t *testing.T) {
 		s := engine.New(urlConfig(noSlots.URL))
-		stop := runSupervisor(t, s)
+		stop, _ := runSupervisor(t, s)
 		defer stop()
 		poll(t, "active without /slots", 2*time.Second, func() bool {
 			return stateIs(s, protocol.NodeStateActive)
@@ -447,7 +456,7 @@ func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
 	cfg := urlConfig(parked.URL)
 	cfg.Parallel = 3
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 	defer stop()
 	poll(
 		t,
@@ -483,7 +492,7 @@ func TestAttachMapManyModelsOneURL(t *testing.T) {
 	}
 	cfg.Verifier = newStubVerifier(testModel, secondModel)
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 	poll(t, "active with both map ids", 5*time.Second, func() bool {
 		c := s.Capacity()
 		return c.State == protocol.NodeStateActive && len(c.Models) == 2
@@ -531,7 +540,7 @@ func TestAttachMapModelPerURL(t *testing.T) {
 	}
 	cfg.Verifier = newStubVerifier(testModel, secondModel)
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 	poll(t, "active with both per-URL models", 5*time.Second, func() bool {
 		c := s.Capacity()
 		return c.State == protocol.NodeStateActive && len(c.Models) == 2
@@ -595,7 +604,7 @@ func TestConfigErrors(t *testing.T) {
 func TestChangesPokedOnStateFlip(t *testing.T) {
 	e, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 
 	poll(t, "active before the flip", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
@@ -624,7 +633,7 @@ func TestChangesPokedOnStateFlip(t *testing.T) {
 func TestCapacitySnapshotIsolation(t *testing.T) {
 	_, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 	poll(t, "active with content to mutate", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
@@ -662,7 +671,7 @@ func TestGPUProbeInjected(t *testing.T) {
 	cfg := urlConfig(srv.URL)
 	cfg.GPUProbe = unified
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 	poll(t, "active so a device was reported", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
@@ -696,7 +705,7 @@ func TestSlotsIsTheEndpointTotal(t *testing.T) {
 	e, srv := startMock(t, nil) // one model, Parallel 2 → /slots [2]
 	e.SetSlotsBusy(2)           // both busy: slots_free 0, total still 2
 	s := engine.New(urlConfig(srv.URL))
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 	defer stop()
 	poll(t, "active with every slot busy", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
@@ -734,7 +743,7 @@ func TestSlotsFallsBackToParallel(t *testing.T) {
 	cfg := urlConfig(noSlots.URL)
 	cfg.Parallel = 4
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 	defer stop()
 	poll(t, "active without /slots", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
@@ -772,7 +781,7 @@ func TestSlotsReportsEachEndpoint(t *testing.T) {
 	}
 	cfg.Verifier = newStubVerifier(testModel, secondModel)
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 	defer stop()
 	poll(t, "active with both per-URL models", 5*time.Second, func() bool {
 		c := s.Capacity()
@@ -817,7 +826,7 @@ func TestSlotsHoldsLastKnownPerEndpoint(t *testing.T) {
 	}
 	cfg.Verifier = newStubVerifier(testModel, secondModel)
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 	defer stop()
 	poll(t, "active with both per-URL models", 5*time.Second, func() bool {
 		c := s.Capacity()
@@ -856,7 +865,7 @@ func TestSlotsHoldsLastKnownPerEndpoint(t *testing.T) {
 func TestSlotsHoldsLastKnownWhenEndpointsDie(t *testing.T) {
 	e, srv := startMock(t, nil) // Parallel 2
 	s := engine.New(urlConfig(srv.URL))
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 	defer stop()
 	poll(t, "active", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
