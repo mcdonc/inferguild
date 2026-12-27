@@ -162,8 +162,32 @@ func TestCheckOnARealBundle(t *testing.T) {
 	if err != nil || len(needed) == 0 {
 		t.Skipf("the test binary carries no DT_NEEDED to audit (%v)", err)
 	}
+	// The layout pins the audit's layoutPins demands: the loader
+	// and libc. DT_NEEDED never carries the loader — it is the PT_INTERP
+	// interpreter, not a NEEDED entry — so the fixture stages it the way
+	// a real bundle ships it, beside the needed stubs. Without this a
+	// dynamically linked test binary (every -race run) stages a bundle
+	// with no loader and the satisfied case fails the audit it is meant
+	// to pass.
+	pins := []string{"ld-linux-x86-64.so.2", "libc.so.6"}
+	pinned := map[string]bool{pins[0]: true, pins[1]: true}
+	// The unmet subtest removes one NEEDED name below, and that name
+	// must not be a pin: removing a pin fails layoutPins instead of the
+	// DT_NEEDED resolution the subtest exists to cover, and which of
+	// the needed names comes first is a toolchain fact that can drift.
+	unmet := ""
+	for _, n := range needed {
+		if !pinned[n] {
+			unmet = n
+			break
+		}
+	}
 
 	t.Run("unmet needs fail", func(t *testing.T) {
+		if unmet == "" {
+			t.Skipf("every DT_NEEDED of this binary is a layout pin (%v)",
+				needed)
+		}
 		dir := stage(t)
 		if err := os.WriteFile(
 			filepath.Join(dir, "bin", "llama-server"),
@@ -179,7 +203,7 @@ func TestCheckOnARealBundle(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		for _, n := range needed { // loader, libc, the rest of the layout
+		for _, n := range append(needed, pins...) {
 			if err := os.WriteFile(
 				filepath.Join(dir, "lib", n),
 				[]byte("stub"),
@@ -188,12 +212,12 @@ func TestCheckOnARealBundle(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := os.Remove(filepath.Join(dir, "lib", needed[0])); err != nil {
+		if err := os.Remove(filepath.Join(dir, "lib", unmet)); err != nil {
 			t.Fatal(err)
 		}
 		vs := check(dir, CPU)
 		if len(vs) == 0 {
-			t.Fatalf("unmet %q passed the audit", needed[0])
+			t.Fatalf("unmet %q passed the audit", unmet)
 		}
 	})
 
@@ -213,7 +237,7 @@ func TestCheckOnARealBundle(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		for _, n := range needed {
+		for _, n := range append(needed, pins...) {
 			if err := os.WriteFile(
 				filepath.Join(dir, "lib", n),
 				[]byte("stub"),
@@ -249,7 +273,7 @@ func TestCheckOnARealBundle(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			for _, n := range append(needed, "ld-linux-x86-64.so.2") {
+			for _, n := range append(needed, pins...) {
 				if err := os.WriteFile(
 					filepath.Join(dir, "lib", n),
 					[]byte("stub"),

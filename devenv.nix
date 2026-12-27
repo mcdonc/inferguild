@@ -315,6 +315,9 @@
     pi-lane.exec = ''
       ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/pi-lane.sh" "$@"
     '';
+    chaos-lane.exec = ''
+      ${pkgs.bash}/bin/bash "$DEVENV_ROOT/scripts/chaos-lane.sh" "$@"
+    '';
   };
 
   # https://devenv.sh/basics/
@@ -358,6 +361,7 @@
     echo "      build, fmt, prose-lint" >&2
     echo "      attach-lane, catalog-lane, mock-lane, token-lane" >&2
     echo "      guild-lane, signup-lane, absence-lane, release-lane" >&2
+    echo "      chaos-lane (random kills, ledger consistency)" >&2
     echo "" >&2
     echo "  the docs preview: docs — strict build, serves on the loopback (#374)" >&2
   '';

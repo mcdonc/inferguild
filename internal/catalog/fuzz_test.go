@@ -10,6 +10,8 @@ package catalog_test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -71,5 +73,42 @@ func FuzzParsePublicKey(f *testing.F) {
 	f.Fuzz(func(t *testing.T, b []byte) {
 		// The refusal is a sentence, not a crash.
 		_, _ = catalog.ParsePublicKey(b)
+	})
+}
+
+// fuzzPrivateKeySeed is a throwaway ed25519 PKCS#8 key — a fuzz
+// fixture, not a secret (the same posture as the test keys the
+// keypair tests mint). It seeds the valid-key path so the fuzzer
+// mutates from a key that parses, not only from refusals.
+const fuzzPrivateKeySeed = `-----BEGIN PRIVATE KEY-----
+MC4CAQAwBQYDK2VwBCIEIIHUNZ47KWemF3YpK1Li60mCGdWAeuQQqlTbbg5YtowC
+-----END PRIVATE KEY-----
+`
+
+// FuzzLoadPrivateKey feeds the guild key's private half through the
+// path loader: the bytes land in a 0600 temp file and
+// LoadPrivateKey stats, mode-checks, reads, and parses them. The
+// in-memory public parse has its own target; this one covers the
+// file layer and parsePrivateKey (PKCS#8, the ed25519 assertion)
+// the crash-mid-write keygen path can hand a truncated or foreign
+// key to. The contract is the same as its siblings: an error or a
+// key, never a panic.
+func FuzzLoadPrivateKey(f *testing.F) {
+	f.Add([]byte{})
+	f.Add([]byte(fuzzPrivateKeySeed))
+	f.Add([]byte("-----BEGIN PRIVATE KEY-----"))
+	f.Add([]byte("-----BEGIN PUBLIC KEY-----\n" +
+		"bm90IGEga2V5\n" +
+		"-----END PUBLIC KEY-----\n"))
+	f.Add([]byte("not pem at all"))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "key.pem")
+		// The loader refuses a looser mode before it parses, so the
+		// fixture writes owner-only and lets the bytes alone vary.
+		if err := os.WriteFile(path, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = catalog.LoadPrivateKey(path)
 	})
 }
