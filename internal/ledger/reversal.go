@@ -137,7 +137,9 @@ func (s *Store) Reverse(ctx context.Context, job string) (int64, error) {
 // sentence: the driver exports *sqlite.Error with the result code,
 // and SQLITE_CONSTRAINT_UNIQUE is the code every unique-index and
 // unique-constraint violation carries. Matching the message text
-// instead would break on a driver wording change.
+// instead would break on a driver wording change. The code does
+// not name the index: journal's only unique index is journal_job,
+// so a 2067 in the reversal path can only be the once-gate.
 func isUniqueViolation(err error) bool {
 	var sqliteErr *sqlite.Error
 	return errors.As(err, &sqliteErr) &&
