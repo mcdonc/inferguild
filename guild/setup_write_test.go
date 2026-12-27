@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mcdonc/inferguild/guild/internal/engine"
 	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -240,6 +241,69 @@ func TestSetupWriteRefusesHalfHashLane(t *testing.T) {
 	}))
 	if err == nil || !strings.Contains(err.Error(), "trust floor") {
 		t.Fatalf("err: %v", err)
+	}
+}
+
+func TestSetupWriteRefusesAmbiguousContainerDir(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir := t.TempDir()
+	for _, name := range []string{"old.gguf", "new.gguf"} {
+		if err := os.WriteFile(
+			filepath.Join(dir, name), []byte("weights"), 0o644,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.measure = true
+	}))
+	if err == nil || !strings.Contains(err.Error(), "--file") {
+		t.Fatalf("err: %v", err)
+	}
+	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.file = "new.gguf"
+		in.measure = true
+	}))
+	if res.HashLane != true {
+		t.Fatalf("named-file write lost the hash lane: %+v", res)
+	}
+	if cfg := bootCheck(t, cfgPath); cfg.Models[0].File != "new.gguf" {
+		t.Fatalf("written file fact: %+v", cfg.Models[0])
+	}
+}
+
+func TestCompareSetArbitratesFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(
+		filepath.Join(dir, "model.gguf"), []byte("weights"), 0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+	set := protocol.ArtifactSet{Format: "gguf", Files: []protocol.ModelFile{
+		{Name: "model.gguf", Bytes: 7},
+	}}
+	if err := compareSet(set, engine.ModelSpec{
+		Path: dir, File: "other.gguf",
+	}); err == nil || !strings.Contains(err.Error(), "not a file of") {
+		t.Fatalf("a file outside the blessed set passed: %v", err)
+	}
+	if err := compareSet(set, engine.ModelSpec{
+		Path: dir, File: "model.gguf",
+	}); err != nil {
+		t.Fatalf("a blessed file refused: %v", err)
+	}
+	idxSet := protocol.ArtifactSet{Format: "safetensors",
+		Files: []protocol.ModelFile{
+			{Name: "model.safetensors.index.json", Bytes: 1},
+			{Name: "model-00001-of-00001.safetensors", Bytes: 1},
+		}}
+	if err := compareSet(idxSet, engine.ModelSpec{
+		Path: dir, File: "model-00001-of-00001.safetensors",
+	}); err == nil || !strings.Contains(err.Error(), "index set") {
+		t.Fatalf("--file on an index set passed: %v", err)
 	}
 }
 

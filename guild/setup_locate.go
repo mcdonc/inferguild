@@ -325,6 +325,7 @@ type setupCheckResult struct {
 func runSetupCheck(cmd *cobra.Command, args []string) int {
 	container, _ := cmd.Flags().GetString("container")
 	path, _ := cmd.Flags().GetString("path")
+	file, _ := cmd.Flags().GetString("file")
 	switch {
 	case path == "":
 		setupNote("check needs --path")
@@ -334,7 +335,7 @@ func runSetupCheck(cmd *cobra.Command, args []string) int {
 			"(gguf, rad, safetensors, exl2, exl3, nvfp4)")
 		return 2
 	}
-	res, err := checkSet(container, path)
+	res, err := checkSet(container, path, file)
 	if err != nil {
 		setupPrint(struct {
 			Error string `json:"error"`
@@ -345,17 +346,17 @@ func runSetupCheck(cmd *cobra.Command, args []string) int {
 	return 0
 }
 
-func checkSet(container, path string) (*setupCheckResult, error) {
-	names, err := propose.ContainerFiles(container, path)
+func checkSet(container, path, file string) (*setupCheckResult, error) {
+	names, err := propose.ContainerFilesNamed(container, path, file)
 	if err == nil && len(names) > 0 {
 		return factResult(path, container, names)
 	}
-	snap, ok, serr := resolveHFSnapshot(container, path)
+	snap, ok, serr := resolveHFSnapshot(container, path, file)
 	if serr != nil {
 		return nil, serr
 	}
 	if ok {
-		names, derr := propose.ContainerFiles(container, snap)
+		names, derr := propose.ContainerFilesNamed(container, snap, file)
 		if derr != nil || len(names) == 0 {
 			return nil, fmt.Errorf(
 				"%s in %s: %v", container, snap, derr)
@@ -395,7 +396,7 @@ func factResult(
 }
 
 func resolveHFSnapshot(
-	container, path string,
+	container, path, file string,
 ) (string, bool, error) {
 	snapRoot := filepath.Join(path, "snapshots")
 	fi, err := os.Stat(snapRoot)
@@ -412,7 +413,9 @@ func resolveHFSnapshot(
 			continue
 		}
 		dir := filepath.Join(snapRoot, rev.Name())
-		if names, derr := propose.ContainerFiles(container, dir); derr == nil &&
+		if names, derr := propose.ContainerFilesNamed(
+			container, dir, file,
+		); derr == nil &&
 			len(names) > 0 {
 			hits = append(hits, dir)
 		}

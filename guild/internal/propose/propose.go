@@ -44,8 +44,13 @@ type Lane struct {
 	ID        string
 	Container string
 	Path      string
-	Quant     string
-	Context   int
+	// File names the one container inside Path when the directory
+	// holds several of the format (#421): a member swapping models
+	// keeps the old weights on disk, and the lane measures the
+	// named file only. Empty keeps the exactly-one rule.
+	File    string
+	Quant   string
+	Context int
 }
 
 // Sender sends one frame to the guildhall — the dialer's Propose.
@@ -236,7 +241,7 @@ func measureLane(
 	lane *Lane,
 	hash verify.HashFunc,
 ) ([]protocol.ModelFile, error) {
-	names, err := containerFiles(lane.Container, lane.Path)
+	names, err := containerFiles(lane.Container, lane.Path, lane.File)
 	if err != nil {
 		return nil, err
 	}
@@ -270,10 +275,21 @@ func measureLane(
 func ContainerFiles(
 	container, dir string,
 ) ([]string, error) {
-	return containerFiles(container, dir)
+	return containerFiles(container, dir, "")
 }
 
-func containerFiles(container, dir string) ([]string, error) {
+// ContainerFilesNamed is ContainerFiles with the member's named
+// container (#421): file names one file inside dir, resolving the
+// ambiguity of a directory holding several of the format. A file
+// that is not a candidate of the format refuses, as does a
+// directory that does not hold it.
+func ContainerFilesNamed(
+	container, dir, file string,
+) ([]string, error) {
+	return containerFiles(container, dir, file)
+}
+
+func containerFiles(container, dir, file string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", dir, err)
@@ -288,15 +304,15 @@ func containerFiles(container, dir string) ([]string, error) {
 	sort.Strings(names)
 	switch container {
 	case protocol.ContainerGGUF:
-		return oneOf(names, ".gguf", container, dir)
+		return oneOf(names, ".gguf", container, dir, file)
 	case protocol.ContainerRad:
-		return oneOf(names, ".rad", container, dir)
+		return oneOf(names, ".rad", container, dir, file)
 	case protocol.ContainerSafetensors, protocol.ContainerEXL2:
-		return safetensorsSet(container, names, dir)
+		return safetensorsSet(container, names, dir, file)
 	case protocol.ContainerEXL3:
-		return quantMarkerSet(protocol.MarkerEXL3, container, names, dir)
+		return quantMarkerSet(protocol.MarkerEXL3, container, names, dir, file)
 	case protocol.ContainerNVFP4:
-		return quantMarkerSet(protocol.MarkerNVFP4, container, names, dir)
+		return quantMarkerSet(protocol.MarkerNVFP4, container, names, dir, file)
 	default:
 		return nil, fmt.Errorf(
 			"container %q is not one of gguf, rad, safetensors, exl2, exl3, nvfp4",
@@ -308,7 +324,7 @@ func containerFiles(container, dir string) ([]string, error) {
 func quantMarkerSet(
 	marker, container string,
 	names []string,
-	dir string,
+	dir, file string,
 ) ([]string, error) {
 	hasMarker := false
 	for _, n := range names {
@@ -324,19 +340,40 @@ func quantMarkerSet(
 			marker, dir, container,
 		)
 	}
-	files, err := safetensorsSet(container, names, dir)
+	files, err := safetensorsSet(container, names, dir, file)
 	if err != nil {
 		return nil, err
 	}
 	return append([]string{marker}, files...), nil
 }
 
-func oneOf(names []string, ext, container, dir string) ([]string, error) {
+func oneOf(
+	names []string, ext, container, dir, file string,
+) ([]string, error) {
 	var found []string
 	for _, n := range names {
 		if strings.HasSuffix(strings.ToLower(n), ext) {
 			found = append(found, n)
 		}
+	}
+	if file != "" {
+		// The member named the container (#421). It must be a
+		// bare file name inside the directory, and one of the
+		// format's candidates.
+		if err := protocol.ValidateShardName(file); err != nil {
+			return nil, fmt.Errorf(
+				"--file %q names a file inside %s, not a path: %w",
+				file, dir, err)
+		}
+		for _, n := range found {
+			if n == file {
+				return []string{file}, nil
+			}
+		}
+		return nil, fmt.Errorf(
+			"--file %q is not a %s file in %s — name the container the "+
+				"engine loads, one of: %s",
+			file, container, dir, strings.Join(found, ", "))
 	}
 	switch len(found) {
 	case 1:
@@ -349,7 +386,9 @@ func oneOf(names []string, ext, container, dir string) ([]string, error) {
 	default:
 		return nil, fmt.Errorf(
 			"%d %s files in %s — the lane names one container; which one "+
-				"the engine loads is not guessable",
+				"the engine loads is not guessable — name it with --file "+
+				"<name> (setup write, setup check), or point --path at a "+
+				"directory holding only that container",
 			len(found), container, dir,
 		)
 	}
@@ -364,7 +403,7 @@ type safetensorsIndex struct {
 func safetensorsSet(
 	container string,
 	names []string,
-	dir string,
+	dir, file string,
 ) ([]string, error) {
 	const indexName = "model.safetensors.index.json"
 	hasIndex := false
@@ -375,7 +414,15 @@ func safetensorsSet(
 		}
 	}
 	if !hasIndex {
-		return oneOf(names, ".safetensors", container, dir)
+		return oneOf(names, ".safetensors", container, dir, file)
+	}
+	if file != "" {
+		// The index names the whole set; a --file would claim a
+		// selection the set does not make (#421).
+		return nil, fmt.Errorf(
+			"--file %q does not apply in %s — %s names the set's "+
+				"shards, and the set is measured whole",
+			file, dir, indexName)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, indexName))
 	if err != nil {

@@ -66,7 +66,7 @@ func TestSetupSchemaNamesEveryField(t *testing.T) {
 
 func TestSetupCheckGGUF(t *testing.T) {
 	dir, want := ggufDir(t, "mock-8b-q4")
-	res, err := checkSet("gguf", dir)
+	res, err := checkSet("gguf", dir, "")
 	if err != nil {
 		t.Fatalf("checkSet: %v", err)
 	}
@@ -87,14 +87,14 @@ func TestSetupCheckRefusesAmbiguity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := checkSet("gguf", dir); err == nil {
+	if _, err := checkSet("gguf", dir, ""); err == nil {
 		t.Fatal("two gguf files checked clean — the lane refuses, so must check")
 	}
 }
 
 func TestSetupCheckRefusesEmptyDir(t *testing.T) {
 	dir := t.TempDir()
-	_, err := checkSet("safetensors", dir)
+	_, err := checkSet("safetensors", dir, "")
 	if err == nil {
 		t.Fatal("an empty directory checked clean")
 	}
@@ -116,7 +116,7 @@ func TestSetupCheckResolvesHFSnapshot(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	res, err := checkSet("gguf", top)
+	res, err := checkSet("gguf", top, "")
 	if err != nil {
 		t.Fatalf("checkSet through the HF layout: %v", err)
 	}
@@ -128,6 +128,31 @@ func TestSetupCheckResolvesHFSnapshot(t *testing.T) {
 	}
 	if res.Total != int64(len(b)) {
 		t.Fatalf("total %d, want %d", res.Total, len(b))
+	}
+}
+
+func TestSetupCheckNamesFileInHFSnapshot(t *testing.T) {
+	top := t.TempDir()
+	snap := filepath.Join(top, "snapshots", "abc123")
+	if err := os.MkdirAll(snap, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"old.gguf", "new.gguf"} {
+		if err := os.WriteFile(
+			filepath.Join(snap, name), []byte(name), 0o644,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := checkSet("gguf", top, ""); err == nil {
+		t.Fatal("two containers in one snapshot resolved cleanly")
+	}
+	res, err := checkSet("gguf", top, "new.gguf")
+	if err != nil {
+		t.Fatalf("checkSet --file through the HF layout: %v", err)
+	}
+	if len(res.Files) != 1 || res.Files[0].Name != "new.gguf" {
+		t.Fatalf("resolved set: %+v", res.Files)
 	}
 }
 
@@ -144,7 +169,7 @@ func TestSetupCheckRefusesAmbiguousSnapshots(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, err := checkSet("gguf", top)
+	_, err := checkSet("gguf", top, "")
 	if err == nil {
 		t.Fatal("two snapshots with sets resolved cleanly")
 	}

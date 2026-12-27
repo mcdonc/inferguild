@@ -78,6 +78,9 @@ func newSetupCheckCmd() *cobra.Command {
 	cmd.Flags().String("container", "",
 		"the container format: gguf, rad, safetensors, exl2, exl3, nvfp4")
 	cmd.Flags().String("path", "", "the directory the container lies in")
+	cmd.Flags().String("file", "",
+		"the one container file inside --path, when the "+
+			"directory holds several of the format")
 	return cmd
 }
 
@@ -91,6 +94,9 @@ func newSetupWriteCmd() *cobra.Command {
 	cmd.Flags().String("container", "",
 		"gguf, rad, safetensors, exl2, exl3, or nvfp4 (#89)")
 	cmd.Flags().String("path", "", "the directory the container lies in")
+	cmd.Flags().String("file", "",
+		"the one container file inside --path, when the "+
+			"directory holds several of the format")
 	cmd.Flags().String("quant", "", "the quantization the engine serves")
 	cmd.Flags().Int("context", 0, "the context window, tokens")
 	cmd.Flags().String("engine-url", "", "the engine's base URL")
@@ -266,6 +272,9 @@ var setupSchemaExample = `{
     "models[].url": "a per-model base URL; empty resolves to the shared url",
     "models[].container": "gguf, rad, safetensors, exl2, exl3, nvfp4 (#89)",
     "models[].path": "the directory the container lies in",
+    "models[].file": "the one container file inside path, ` +
+	`when the directory holds several of the format (#421); ` +
+	`omit for the exactly-one rule",
     "models[].quant": "the claimed quantization, verbatim in the proposal",
     "models[].context": "the claimed context window, verbatim in the proposal",
     "pause_drain_s": "in-flight grace, seconds; 0 = default 10; at most 25",

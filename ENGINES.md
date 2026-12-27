@@ -267,6 +267,15 @@ weights and pointed the engine at them:
 | Radiance | its `.rad` container | `container: "rad"`, path = the dir holding it |
 | Ollama | a content-addressed blob store, no manifest names | no attach today — the blobs cannot match a signed set; wait for the challenge rung |
 
+A single-file format (gguf, rad, a bare safetensors file) in a
+directory holding two of them (an old model's weights left beside
+the new one) needs `file` in the model entry: the bare name of the
+container the engine loads, inside `path`. Without it the lane
+refuses, since which one the engine loads is not guessable.
+Index-based sets already name their shards, so `file` does not
+apply to them. `setup write` and `setup check` take the same
+`--file` flag.
+
 The container word is the member's claim about the format the
 engine loads. The hash rung proves the named files' bytes, not the
 claim itself. An exl2 dir looks exactly like a safetensors set to

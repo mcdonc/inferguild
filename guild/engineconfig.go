@@ -248,6 +248,14 @@ func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 			m.Context,
 		)
 	}
+	if m.File != "" {
+		if err := protocol.ValidateShardName(m.File); err != nil {
+			return fmt.Errorf(
+				"engine config %s: model %q names file %q — file is a bare "+
+					"name inside path %s, not a path: %w",
+				path, m.ID, m.File, m.Path, err)
+		}
+	}
 	switch m.Container {
 	case protocol.ContainerGGUF,
 		protocol.ContainerRad,
@@ -366,6 +374,7 @@ func proposalLanes(f engineFile) []propose.Lane {
 			ID:        m.ID,
 			Container: m.Container,
 			Path:      m.Path,
+			File:      m.File,
 			Quant:     m.Quant,
 			Context:   m.Context,
 		})

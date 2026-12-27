@@ -109,6 +109,10 @@ type ModelSpec struct {
 	// without a container hashes the entry's top-level files.
 	Container string `json:"container"`
 	Path      string `json:"path"`
+	// File names the one container inside Path when the directory
+	// holds several of the format (#421); empty keeps the
+	// exactly-one rule. A bare file name, never a path.
+	File string `json:"file,omitempty"`
 
 	// Quant and Context are the proposal's claimed serving facts
 	// (§11): what quantization the member says this id serves and
