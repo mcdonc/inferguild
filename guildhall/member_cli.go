@@ -204,19 +204,19 @@ func runMemberDisable(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 	defer store.Close()
 
-	mt, ak, nt, err := store.DisableMember(ctx, name)
+	mt, ak, nt, st, err := store.DisableMember(ctx, name)
 	if err != nil {
 		log.Error("guildhall: member disable", "err", err)
 		return 1
 	}
-	if mt == 0 && ak == 0 && nt == 0 {
+	if mt == 0 && ak == 0 && nt == 0 && st == 0 {
 		log.Error("guildhall: member disable: no member tokens, API keys, "+
-			"or linked nodes — the name is unknown here, or the member is "+
-			"already disabled", "member", name)
+			"linked nodes, or browser sessions — the name is unknown here, "+
+			"or the member is already disabled", "member", name)
 		return 1
 	}
 	log.Info("guildhall: member disabled", "member", name, "tokens", mt,
-		"api_keys", ak, "nodes", nt)
+		"api_keys", ak, "nodes", nt, "sessions", st)
 	if flat, err := credstore.CountMemberlessNodes(ctx, store); err != nil {
 		log.Warn("guildhall: member disable: could not count the "+
 			"memberless nodes — check them by hand if the phase-0 shape "+

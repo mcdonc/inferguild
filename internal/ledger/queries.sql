@@ -295,6 +295,22 @@ GROUP BY a.node;
 -- name: CountNodeTokensByMember :one
 SELECT COUNT(*) FROM node_tokens WHERE member = ?;
 
+-- name: InsertSession :exec
+INSERT INTO sessions (id_hash, member, issued, expires) VALUES (?, ?, ?, ?)
+ON CONFLICT (id_hash) DO NOTHING;
+
+-- name: SessionByHash :one
+SELECT member, expires FROM sessions WHERE id_hash = ?;
+
+-- name: TouchSession :exec
+UPDATE sessions SET expires = ? WHERE id_hash = ?;
+
+-- name: DeleteSession :execrows
+DELETE FROM sessions WHERE id_hash = ?;
+
+-- name: DeleteSessionsByMember :execrows
+DELETE FROM sessions WHERE member = ?;
+
 -- name: DeleteNodeTokensByMember :execrows
 DELETE FROM node_tokens WHERE member = ?;
 

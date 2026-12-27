@@ -60,8 +60,10 @@
 // ledger acts that define the privilege set from outside it.
 // #158 retires the member browser surfaces: the
 // confirm page, its capability approve route, and the account page
-// come out; the CLI is the only member act and the hall keeps no
-// authenticated HTML. See issue #1, the phase-0 checklist.
+// come out; the CLI is the only member act. #437 returns one
+// authenticated read, the board: the login mints a browser session
+// and the cookie reads the board page (guildhall/board.go). See
+// issue #1, the phase-0 checklist.
 package main
 
 import (
@@ -434,8 +436,10 @@ func runServer(cfg serverCfg) int {
 	// The leaderboard (#267): the guild's one board, groats released
 	// over the rolling window, the top places in ranking order, and
 	// the reliability side column (#270). The board is the members'
-	// read — the member-token gate opens it.
-	mountLeaderboardRoute(mux, led, msurf, store)
+	// read — the member-token gate opens it, and the browser half
+	// (#437) logs a member in once with the token and reads the
+	// page on a session cookie.
+	mountTheBoard(mux, msurf, led, store, cfg.guildName, prefix)
 	// The fleet view (#319): the hall's registry — the connected
 	// nodes, their states, and the models they serve — so a member
 	// can read why a model is not responding. Guild-wide, distinct

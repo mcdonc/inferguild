@@ -427,6 +427,30 @@ func (q *Queries) DeleteReliabilityBucketsBefore(ctx context.Context, bucket str
 	return result.RowsAffected()
 }
 
+const deleteSession = `-- name: DeleteSession :execrows
+DELETE FROM sessions WHERE id_hash = ?
+`
+
+func (q *Queries) DeleteSession(ctx context.Context, idHash string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteSession, idHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteSessionsByMember = `-- name: DeleteSessionsByMember :execrows
+DELETE FROM sessions WHERE member = ?
+`
+
+func (q *Queries) DeleteSessionsByMember(ctx context.Context, member string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteSessionsByMember, member)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteSweepOptOut = `-- name: DeleteSweepOptOut :execrows
 DELETE FROM sweep_opt_out WHERE member = ?
 `
@@ -982,6 +1006,28 @@ func (q *Queries) InsertNodeTokenIfAbsent(ctx context.Context, arg InsertNodeTok
 		arg.Token,
 		arg.Member,
 		arg.Issued,
+	)
+	return err
+}
+
+const insertSession = `-- name: InsertSession :exec
+INSERT INTO sessions (id_hash, member, issued, expires) VALUES (?, ?, ?, ?)
+ON CONFLICT (id_hash) DO NOTHING
+`
+
+type InsertSessionParams struct {
+	IDHash  string
+	Member  string
+	Issued  string
+	Expires string
+}
+
+func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) error {
+	_, err := q.db.ExecContext(ctx, insertSession,
+		arg.IDHash,
+		arg.Member,
+		arg.Issued,
+		arg.Expires,
 	)
 	return err
 }
@@ -2100,6 +2146,22 @@ func (q *Queries) SelfExecuteInvitation(ctx context.Context, arg SelfExecuteInvi
 	return i, err
 }
 
+const sessionByHash = `-- name: SessionByHash :one
+SELECT member, expires FROM sessions WHERE id_hash = ?
+`
+
+type SessionByHashRow struct {
+	Member  string
+	Expires string
+}
+
+func (q *Queries) SessionByHash(ctx context.Context, idHash string) (SessionByHashRow, error) {
+	row := q.db.QueryRowContext(ctx, sessionByHash, idHash)
+	var i SessionByHashRow
+	err := row.Scan(&i.Member, &i.Expires)
+	return i, err
+}
+
 const setAbsenceOwnerDay = `-- name: SetAbsenceOwnerDay :exec
 INSERT INTO absence_owner_mail (member, day) VALUES (?, ?)
 ON CONFLICT (member) DO UPDATE SET day = excluded.day
@@ -2194,6 +2256,20 @@ func (q *Queries) SumDrawsInWindow(ctx context.Context, arg SumDrawsInWindowPara
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const touchSession = `-- name: TouchSession :exec
+UPDATE sessions SET expires = ? WHERE id_hash = ?
+`
+
+type TouchSessionParams struct {
+	Expires string
+	IDHash  string
+}
+
+func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) error {
+	_, err := q.db.ExecContext(ctx, touchSession, arg.Expires, arg.IDHash)
+	return err
 }
 
 const updateNodeToken = `-- name: UpdateNodeToken :exec

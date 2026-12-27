@@ -1,0 +1,26 @@
+{{define "title"}}the board — {{.Name}}{{end}}
+{{define "content"}}<h1>the board</h1>
+<p>Groats released, rolling {{.WindowDays}} days, the top ten
+places. The reliability column covers a
+rolling {{.ReliabilityDays}}-day window: uptime while
+advertised, and the share of finished work the nodes' own
+session ends cut.</p>
+{{if .Rows}}
+<table>
+<tr><th>place</th><th>member</th><th>released</th><th>reliability</th></tr>
+{{range .Rows}}<tr>
+<td>{{.Rank}}</td>
+<td>{{if .Own}}<strong>{{.Member}}</strong>{{else}}{{.Member}}{{end}}</td>
+<td>{{.Released}}</td>
+<td>{{.Reliability}}</td>
+</tr>{{end}}
+</table>
+{{if .NotShown}}<p>Not shown: {{.NotShown}} members beyond the cut.</p>
+{{end}}{{else}}
+<p>No members — the board is empty.</p>
+{{end}}
+<p>Reading as <strong>{{.Member}}</strong>.</p>
+<form method="post" action="{{.Base}}/logout">
+<button type="submit">log out</button>
+</form>
+{{end}}
