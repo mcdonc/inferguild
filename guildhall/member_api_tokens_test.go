@@ -286,3 +286,37 @@ func TestCredstoreRevokeNamesTheSentinel(t *testing.T) {
 		t.Fatalf("unknown revoke = %v, want apikey.ErrNoneToRevoke", err)
 	}
 }
+
+// TestIdentifyRefusesAFaultedLookup pins the /v1 auth gate's half
+// of the fault split (#412): the gate claims nothing about a
+// credential, so a faulting lookup answers the same fixed refusal
+// an unknown key does — with the fault logged as the operator's
+// signal, and the offered token in neither the answer nor the log.
+func TestIdentifyRefusesAFaultedLookup(t *testing.T) {
+	var logs lockedBuffer
+	identify := identifyOf(
+		membertoken.NewMap(nil),
+		&scriptedKeys{lookupErr: errors.New("store: disk on fire")},
+		nil,
+		bufferLogger(&logs),
+	)
+
+	req, err := http.NewRequest("POST", "/v1/chat/completions", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer sk_secretfixture")
+	member, label, ok := identify(req)
+	if ok || member != "" || label != "" {
+		t.Fatalf("faulted identify = %q %q %v, want the fixed refusal",
+			member, label, ok)
+	}
+
+	out := logs.String()
+	if !strings.Contains(out, "api key lookup failed") {
+		t.Errorf("the fault is not the operator's signal:\n%s", out)
+	}
+	if strings.Contains(out, "sk_secretfixture") {
+		t.Errorf("the offered key leaked into the log:\n%s", out)
+	}
+}

@@ -175,8 +175,11 @@ func TestNodeRevokeLookupFaultAnswersFailure(t *testing.T) {
 }
 
 // TestNodeRevokeFaultAndLookupFaultShareOneSentence pins the two
-// fault rows' agreement: the read leg and the write leg of one
-// route answer the same fixed sentence.
+// fault rows' agreement: the read leg (a dropped node_tokens table)
+// and the write leg (PRAGMA query_only: the ownership check's
+// lookup reads fine, the owner-scoped delete faults) answer the
+// same fixed sentence — the member cannot tell which leg
+// faulted, and needs not.
 func TestNodeRevokeFaultAndLookupFaultShareOneSentence(t *testing.T) {
 	makeSrv := func() (*httptest.Server, *ledger.Store, string) {
 		srv, led, memberTokens, _, _ := memberHall(t)
@@ -194,16 +197,30 @@ func TestNodeRevokeFaultAndLookupFaultShareOneSentence(t *testing.T) {
 	); err != nil {
 		t.Fatalf("drop node_tokens: %v", err)
 	}
-	_, readBody := memberDo(t, srvRead, tokRead, "POST",
+	scRead, readBody := memberDo(t, srvRead, tokRead, "POST",
 		"/nodes/n_ada1/revoke", "")
+	if scRead != http.StatusInternalServerError {
+		t.Fatalf("faulted lookup: %d %s, want 500", scRead, readBody)
+	}
 
-	// The write leg: the ledger's WAL makes a mid-request write
-	// fault hard to script here, and its 500 sentence is already
-	// pinned as the fixed sentence under the api-key revoke's own
-	// table (member_api_tokens_test.go). This row asserts the read
-	// leg answers that same sentence shape.
+	srvWrite, ledWrite, tokWrite := makeSrv()
+	if _, err := ledWrite.DB().ExecContext(
+		context.Background(), "PRAGMA query_only = ON",
+	); err != nil {
+		t.Fatalf("set query_only: %v", err)
+	}
+	scWrite, writeBody := memberDo(t, srvWrite, tokWrite, "POST",
+		"/nodes/n_ada1/revoke", "")
+	if scWrite != http.StatusInternalServerError {
+		t.Fatalf("faulted delete: %d %s, want 500", scWrite, writeBody)
+	}
+
+	if writeBody != readBody {
+		t.Fatalf("the legs' sentences drifted: %q vs %q",
+			writeBody, readBody)
+	}
 	if !strings.Contains(readBody, "the revoke failed") {
-		t.Fatalf("the read leg lost the fixed sentence: %s", readBody)
+		t.Fatalf("the legs lost the fixed sentence: %s", readBody)
 	}
 }
 

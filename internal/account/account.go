@@ -185,11 +185,10 @@ func (s *Surface) StatusHandler() http.Handler {
 			)
 			return
 		}
-		nodeID, ok := nodeAuth(w, req, s.Nodes)
+		_, member, ok := nodeAuth(w, req, s.Nodes)
 		if !ok {
 			return
 		}
-		_, member, _, _ := s.Nodes.Lookup(nodeID)
 		if member == "" {
 			http.Error(
 				w,
@@ -217,24 +216,28 @@ func (s *Surface) StatusHandler() http.Handler {
 	})
 }
 
+// nodeAuth answers the node's id, its member binding (empty when
+// unbound), and whether the request authenticates. A store fault
+// is refused like an unknown node — the fixed 401, no oracle —
+// because the auth claims nothing about a credential (#412).
 func nodeAuth(
 	w http.ResponseWriter,
 	req *http.Request,
 	store identity.Store,
-) (string, bool) {
+) (string, string, bool) {
 	nodeID := req.Header.Get("X-Guild-Node")
 	scheme, rest, _ := strings.Cut(req.Header.Get("Authorization"), " ")
 	tok := strings.TrimSpace(rest)
 	if !strings.EqualFold(scheme, "GuildNode") || nodeID == "" {
 		w.Header().Set("WWW-Authenticate", `GuildNode realm="guildhall"`)
 		http.Error(w, "unknown node or bad token", http.StatusUnauthorized)
-		return "", false
+		return "", "", false
 	}
-	want, _, ok, err := store.Lookup(nodeID)
+	want, member, ok, err := store.Lookup(nodeID)
 	if err != nil || !ok || !identity.Matches(tok, want) {
 		w.Header().Set("WWW-Authenticate", `GuildNode realm="guildhall"`)
 		http.Error(w, "unknown node or bad token", http.StatusUnauthorized)
-		return "", false
+		return "", "", false
 	}
-	return nodeID, true
+	return nodeID, member, true
 }

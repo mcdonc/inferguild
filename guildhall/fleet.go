@@ -102,7 +102,14 @@ func mountFleetRoute(
 	view := fleetHandler(
 		h.Nodes,
 		func(nodeID string) string {
-			_, member, _, _ := store.Lookup(nodeID)
+			_, member, _, err := store.Lookup(nodeID)
+			if err != nil && s != nil {
+				// A fault is not an empty binding: the row keeps the
+				// member blank for this tick, and the fault is the
+				// operator's signal (#412).
+				s.log.Warn("fleet view: the node binding lookup failed",
+					"node", nodeID, "err", err)
+			}
 			return member
 		},
 		catIDs,

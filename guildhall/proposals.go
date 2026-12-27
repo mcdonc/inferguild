@@ -122,7 +122,7 @@ func intakeOne(
 	_, member, ok, err := nodes.Lookup(nodeID)
 	if err != nil {
 		log.Error("model proposal refused; the node lookup failed",
-			"node_id", nodeID, "err", err)
+			"node_id", nodeID, "model", p.Model, "err", err)
 		return
 	}
 	if !ok || member == "" {
