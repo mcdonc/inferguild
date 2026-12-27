@@ -172,6 +172,22 @@ func (e *attachEnv) nodeJSON(t *testing.T) (nodeID, token string) {
 	return n.NodeID, n.Token
 }
 
+func TestAttachFileFlagLands(t *testing.T) {
+	e := newAttachEnv(t)
+	code, errOut := e.run(t, "--file", "new-model.gguf")
+	if code != 0 {
+		t.Fatalf("attach --file: exit %d, stderr %s", code, errOut)
+	}
+	cfg, err := loadEngineConfig(
+		filepath.Join(e.state, "engine.json"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Models) != 1 || cfg.Models[0].File != "new-model.gguf" {
+		t.Fatalf("written models: %+v", cfg.Models)
+	}
+}
+
 func TestAttachFreshMachineMints(t *testing.T) {
 	e := newAttachEnv(t)
 	code, errOut := e.run(t)

@@ -580,6 +580,15 @@ func compareSet(
 	spec engine.ModelSpec,
 ) error {
 	if spec.File != "" {
+		for _, f := range set.Files {
+			if f.Name == "model.safetensors.index.json" {
+				// An index set names its shards itself;
+				// --file does not apply to it (#421).
+				return fmt.Errorf(
+					"file %q does not apply to an index set — the "+
+						"index names the set's shards", spec.File)
+			}
+		}
 		// The named container must be one the blessed set
 		// carries (#421): a name the set does not hold would
 		// leave the lane measuring a container the entry never

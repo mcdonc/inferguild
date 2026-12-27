@@ -131,6 +131,31 @@ func TestSetupCheckResolvesHFSnapshot(t *testing.T) {
 	}
 }
 
+func TestSetupCheckNamesFileInHFSnapshot(t *testing.T) {
+	top := t.TempDir()
+	snap := filepath.Join(top, "snapshots", "abc123")
+	if err := os.MkdirAll(snap, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"old.gguf", "new.gguf"} {
+		if err := os.WriteFile(
+			filepath.Join(snap, name), []byte(name), 0o644,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := checkSet("gguf", top, ""); err == nil {
+		t.Fatal("two containers in one snapshot resolved cleanly")
+	}
+	res, err := checkSet("gguf", top, "new.gguf")
+	if err != nil {
+		t.Fatalf("checkSet --file through the HF layout: %v", err)
+	}
+	if len(res.Files) != 1 || res.Files[0].Name != "new.gguf" {
+		t.Fatalf("resolved set: %+v", res.Files)
+	}
+}
+
 func TestSetupCheckRefusesAmbiguousSnapshots(t *testing.T) {
 	top := t.TempDir()
 	for _, rev := range []string{"aaa", "bbb"} {
