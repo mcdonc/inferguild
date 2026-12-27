@@ -35,23 +35,23 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 	t.Run("map", func(t *testing.T) {
 		s := apikey.NewMap(nil)
 		tok := issueToken(t, s, "alice", "laptop-openai")
-		m, label, ok := s.Lookup(tok)
+		m, label, ok, _ := s.Lookup(tok)
 		if !ok || m != "alice" || label != "laptop-openai" {
 			t.Fatalf(
 				"lookup = %q, %q, %v; want alice, laptop-openai, true",
 				m, label, ok,
 			)
 		}
-		if _, _, ok := s.Lookup(apikey.Prefix + "not-a-real-token-000000"); ok {
+		if _, _, ok, _ := s.Lookup(apikey.Prefix + "not-a-real-token-000000"); ok {
 			t.Fatal("a bogus token authenticated")
 		}
-		if _, _, ok := s.Lookup(""); ok {
+		if _, _, ok, _ := s.Lookup(""); ok {
 			t.Fatal("an empty token authenticated")
 		}
 		if err := s.Revoke(tok); err != nil {
 			t.Fatalf("revoke: %v", err)
 		}
-		if _, _, ok := s.Lookup(tok); ok {
+		if _, _, ok, _ := s.Lookup(tok); ok {
 			t.Fatal("a revoked token authenticated")
 		}
 	})
@@ -62,7 +62,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 			t.Fatalf("create: %v", err)
 		}
 		tok := issueToken(t, s, "bob", "phone-agent")
-		if m, label, ok := s.Lookup(tok); !ok ||
+		if m, label, ok, _ := s.Lookup(tok); !ok ||
 			m != "bob" || label != "phone-agent" {
 			t.Fatalf("lookup = %q, %q, %v; want bob, phone-agent, true", m, label, ok)
 		}
@@ -71,7 +71,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
-		if m, _, ok := srv.Lookup(tok); !ok || m != "bob" {
+		if m, _, ok, _ := srv.Lookup(tok); !ok || m != "bob" {
 			t.Fatalf("server-handle lookup = %q, %v; want bob, true", m, ok)
 		}
 	})
@@ -162,7 +162,7 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if _, _, ok := srv.Lookup(tok); !ok {
+	if _, _, ok, _ := srv.Lookup(tok); !ok {
 		t.Fatal("server handle did not see the CLI's mint")
 	}
 
@@ -170,14 +170,14 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 		t.Fatalf("revoke: %v", err)
 	}
 
-	if _, _, ok := srv.Lookup(tok); ok {
+	if _, _, ok, _ := srv.Lookup(tok); ok {
 		t.Fatal(
 			"a revoked token still answered after a cross-handle revoke — something " +
 				"cached the allow",
 		)
 	}
 
-	if m, _, ok := srv.Lookup(kept); !ok || m != "carol" {
+	if m, _, ok, _ := srv.Lookup(kept); !ok || m != "carol" {
 		t.Fatalf("sibling token lookup = %q, %v; want carol, true", m, ok)
 	}
 }
@@ -203,7 +203,7 @@ func TestHandEditRevocation(t *testing.T) {
 	if err := os.WriteFile(path, out, 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, _, ok := s.Lookup(tok); ok {
+	if _, _, ok, _ := s.Lookup(tok); ok {
 		t.Fatal("a hand-deleted token still answered")
 	}
 }
@@ -298,10 +298,15 @@ func TestFileFailsClosed(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatalf("corrupt: %v", err)
 	}
-	if _, _, ok := s.Lookup(tok); ok {
+	if _, _, ok, lerr := s.Lookup(tok); ok {
 		t.Fatal(
 			"a corrupted tokens file still authenticated — lookup must fail closed",
 		)
+	} else if lerr == nil {
+		// The fault must reach the caller: an ownership check that
+		// cannot see it answers 404 for a key that may still be
+		// live (#412).
+		t.Fatal("a corrupted tokens file answered no fault")
 	}
 }
 
@@ -349,15 +354,15 @@ func TestRevokeLabeledKillsTheAppSet(t *testing.T) {
 		t.Fatalf("revoke labeled = %d, %v; want 2, nil", n, err)
 	}
 	for _, tok := range []string{tok1, tok2} {
-		if _, _, ok := s.Lookup(tok); ok {
+		if _, _, ok, _ := s.Lookup(tok); ok {
 			t.Fatalf("a revoked token (%s…) still resolves", tok[:8])
 		}
 	}
-	if m, label, ok := s.Lookup(kept); !ok || m != "alice" || label != "phone" {
+	if m, label, ok, _ := s.Lookup(kept); !ok || m != "alice" || label != "phone" {
 		t.Fatalf("other-label lookup = %q, %q, %v; "+
 			"want alice, phone, true", m, label, ok)
 	}
-	if m, _, ok := s.Lookup(other); !ok || m != "bob" {
+	if m, _, ok, _ := s.Lookup(other); !ok || m != "bob" {
 		t.Fatalf("other-member lookup = %q, %v; want bob, true", m, ok)
 	}
 	if n, err := s.RevokeLabeled("alice", "laptop-openai"); err == nil || n != 0 {
@@ -380,13 +385,13 @@ func TestRevokeMemberSweepsTheMember(t *testing.T) {
 	if err != nil || n != 2 {
 		t.Fatalf("revoke member = %d, %v; want 2, nil", n, err)
 	}
-	if _, _, ok := s.Lookup(tok1); ok {
+	if _, _, ok, _ := s.Lookup(tok1); ok {
 		t.Fatal("a swept token still resolves")
 	}
-	if _, _, ok := s.Lookup(tok2); ok {
+	if _, _, ok, _ := s.Lookup(tok2); ok {
 		t.Fatal("a swept token still resolves")
 	}
-	if _, _, ok := s.Lookup(kept); !ok {
+	if _, _, ok, _ := s.Lookup(kept); !ok {
 		t.Fatal("bob's token died in alice's sweep")
 	}
 	if n, err := s.RevokeMember("alice"); err != nil || n != 0 {

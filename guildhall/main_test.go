@@ -520,7 +520,7 @@ func TestNodeTokenSeedLogsUnderNewName(t *testing.T) {
 		t.Errorf("the seed log line still uses the pre-rename wording:\n%s", out)
 	}
 
-	tok, member, ok := store.Lookup("n_1")
+	tok, member, ok, _ := store.Lookup("n_1")
 	if !ok {
 		t.Fatalf("the seeded node does not authenticate")
 	}

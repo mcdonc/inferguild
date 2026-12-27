@@ -244,7 +244,7 @@ func TestTokenMintIsMemberScoped(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &mint); err != nil {
 		t.Fatalf("decode mint: %v (%s)", err, body)
 	}
-	member, label, ok := toks.Lookup(mint.Token)
+	member, label, ok, _ := toks.Lookup(mint.Token)
 	if !ok || member != "ada" || label != "laptop-openai" {
 		t.Fatalf("minted token bound wrong: %q %q %v", member, label, ok)
 	}
@@ -253,7 +253,7 @@ func TestTokenMintIsMemberScoped(t *testing.T) {
 		`{"token":"`+mint.Token+`"}`); sc != http.StatusNotFound {
 		t.Fatalf("foreign revoke: %d %s, want 404", sc, body)
 	}
-	if _, _, ok := toks.Lookup(mint.Token); !ok {
+	if _, _, ok, _ := toks.Lookup(mint.Token); !ok {
 		t.Fatal("a foreign revoke killed the token")
 	}
 
@@ -261,7 +261,7 @@ func TestTokenMintIsMemberScoped(t *testing.T) {
 		`{"token":"`+mint.Token+`"}`); sc != http.StatusOK {
 		t.Fatalf("owner revoke: %d %s", sc, body)
 	}
-	if _, _, ok := toks.Lookup(mint.Token); ok {
+	if _, _, ok, _ := toks.Lookup(mint.Token); ok {
 		t.Fatal("the owner's revoke left the token standing")
 	}
 }
@@ -439,7 +439,7 @@ func TestNodeMintRoutePinsTheShapes(t *testing.T) {
 		t.Fatalf("mint reply = %s (%v), want ada's node identity", body, err)
 	}
 
-	tok, member, ok := credstore.NewNodeTokens(led).Lookup(minted.NodeID)
+	tok, member, ok, _ := credstore.NewNodeTokens(led).Lookup(minted.NodeID)
 	_ = tok
 	if !ok || member != "ada" {
 		t.Fatalf("the minted identity did not bind: lookup (%q, %q, %v)",
@@ -525,7 +525,7 @@ func TestFounderTokenRoutes(t *testing.T) {
 		minted.Token == "" {
 		t.Fatalf("mint reply lost the mint: %s", body)
 	}
-	if m, label, ok := toks.Lookup(minted.Token); !ok ||
+	if m, label, ok, _ := toks.Lookup(minted.Token); !ok ||
 		m != "ada" || label != "laptop-openai" {
 		t.Fatalf("the minted token does not answer as ada's")
 	}
@@ -556,7 +556,7 @@ func TestFounderTokenRoutes(t *testing.T) {
 	if !strings.Contains(body, `"revoked": 1`) {
 		t.Fatalf("revoke reply lost the count: %s", body)
 	}
-	if _, _, ok := toks.Lookup(minted.Token); ok {
+	if _, _, ok, _ := toks.Lookup(minted.Token); ok {
 		t.Fatal("the revoked token still answers")
 	}
 	sc, _ = memberDo(t, srv, brinToken, "POST",

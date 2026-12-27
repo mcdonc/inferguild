@@ -80,19 +80,19 @@ func TestMemberDisableCLI(t *testing.T) {
 	if m, ok := memberTokens.Lookup(bobToken); !ok || m != "bob" {
 		t.Fatalf("bob token lookup = %q, %v; want bob, true", m, ok)
 	}
-	if _, _, ok := apiKeys.Lookup(aliceTok1); ok {
+	if _, _, ok, _ := apiKeys.Lookup(aliceTok1); ok {
 		t.Fatal("alice's key still resolves")
 	}
-	if _, _, ok := apiKeys.Lookup(aliceTok2); ok {
+	if _, _, ok, _ := apiKeys.Lookup(aliceTok2); ok {
 		t.Fatal("alice's second key still resolves")
 	}
-	if m, _, ok := apiKeys.Lookup(bobTok); !ok || m != "bob" {
+	if m, _, ok, _ := apiKeys.Lookup(bobTok); !ok || m != "bob" {
 		t.Fatalf("bob key lookup = %q, %v; want bob, true", m, ok)
 	}
-	if _, _, ok := nodes.Lookup("n_alice"); ok {
+	if _, _, ok, _ := nodes.Lookup("n_alice"); ok {
 		t.Fatal("alice's node still resolves")
 	}
-	if _, m, ok := nodes.Lookup("n_bob"); !ok || m != "bob" {
+	if _, m, ok, _ := nodes.Lookup("n_bob"); !ok || m != "bob" {
 		t.Fatalf("bob node lookup = %q, %v; want bob, true", m, ok)
 	}
 
@@ -107,7 +107,7 @@ func TestMemberDisableCLI(t *testing.T) {
 	if !strings.Contains(errOut, "no member binding") {
 		t.Fatalf("disable stderr %q lacks the flat-node note", errOut)
 	}
-	if _, _, ok := nodes.Lookup("n_old"); !ok {
+	if _, _, ok, _ := nodes.Lookup("n_old"); !ok {
 		t.Fatal("the flat-shape node vanished — a sweep cannot name it, so it stays")
 	}
 }

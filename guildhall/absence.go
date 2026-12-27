@@ -148,7 +148,7 @@ func memberBindingOf(
 	store identity.Store,
 ) func(nodeID string) (string, bool) {
 	return func(nodeID string) (string, bool) {
-		_, member, ok := store.Lookup(nodeID)
+		_, member, ok, _ := store.Lookup(nodeID)
 		return member, ok
 	}
 }

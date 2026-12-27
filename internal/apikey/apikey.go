@@ -80,9 +80,16 @@ type entry struct {
 // Store is the API-key store surface the hall drives: issue,
 // lookup, revoke, sweep. The file store and the ledger-backed
 // store in internal/credstore both implement it (#232).
+//
+// Lookup keeps a store fault apart from an unknown key (#412):
+// ok is false for a token the store does not hold — unknown,
+// revoked, empty — and err answers only a store that would not
+// answer. An auth gate refuses both the same way (the fail-closed
+// rule); an ownership check answers the unknown key its 404 and
+// the fault its 500.
 type Store interface {
 	Issue(member, label string) (string, error)
-	Lookup(presented string) (member, label string, ok bool)
+	Lookup(presented string) (member, label string, ok bool, err error)
 	Revoke(presented string) error
 	RevokeLabeled(member, label string) (int, error)
 	RevokeMember(member string) (int, error)
@@ -138,18 +145,21 @@ func (s *Map) Issue(member, label string) (string, error) {
 // Lookup resolves one presented token to its member and label. ok
 // is false for an unknown, revoked, or empty token — every failure
 // is the same failure, and the caller answers every one of them
-// with the same 401 (no oracle).
-func (s *Map) Lookup(presented string) (member, label string, ok bool) {
+// with the same 401 (no oracle). err stays nil: the map holds no
+// store that can fault (#412).
+func (s *Map) Lookup(
+	presented string,
+) (member, label string, ok bool, err error) {
 	if presented == "" {
-		return "", "", false
+		return "", "", false, nil
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	e, found := s.m[hash(presented)]
 	if !found || e.Member == "" {
-		return "", "", false
+		return "", "", false, nil
 	}
-	return e.Member, e.Label, true
+	return e.Member, e.Label, true, nil
 }
 
 // ErrNoneToRevoke is Revoke's answer when the plaintext names no
@@ -315,26 +325,30 @@ func (s *File) Issue(member, label string) (string, error) {
 }
 
 // Lookup implements the shared method set; see Map.Lookup. A file
-// that stopped parsing authenticates nobody: fail closed, and the
-// auth failures in the log are the operator's signal. The write
-// lock covers the read too — every request's auth serializes
-// behind this mutex plus one disk read (phase-0 scale, deliberate:
-// the fresh read is what makes revocation immediate).
-func (s *File) Lookup(presented string) (member, label string, ok bool) {
+// that stopped parsing answers the fault as err: an auth gate
+// refuses it like an unknown (fail closed), and an ownership check
+// answers the fault its 500 instead of a 404 for a key that may
+// still be live (#412). The write lock covers the read too —
+// every request's auth serializes behind this mutex plus one disk
+// read (phase-0 scale, deliberate: the fresh read is what makes
+// revocation immediate).
+func (s *File) Lookup(
+	presented string,
+) (member, label string, ok bool, err error) {
 	if presented == "" {
-		return "", "", false
+		return "", "", false, nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m, err := load(s.path)
 	if err != nil {
-		return "", "", false
+		return "", "", false, err
 	}
 	e, found := m[hash(presented)]
 	if !found || e.Member == "" {
-		return "", "", false
+		return "", "", false, nil
 	}
-	return e.Member, e.Label, true
+	return e.Member, e.Label, true, nil
 }
 
 // Revoke implements the shared method set; see Map.Revoke.

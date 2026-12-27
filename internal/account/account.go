@@ -189,7 +189,7 @@ func (s *Surface) StatusHandler() http.Handler {
 		if !ok {
 			return
 		}
-		_, member, _ := s.Nodes.Lookup(nodeID)
+		_, member, _, _ := s.Nodes.Lookup(nodeID)
 		if member == "" {
 			http.Error(
 				w,
@@ -230,8 +230,8 @@ func nodeAuth(
 		http.Error(w, "unknown node or bad token", http.StatusUnauthorized)
 		return "", false
 	}
-	want, _, ok := store.Lookup(nodeID)
-	if !ok || !identity.Matches(tok, want) {
+	want, _, ok, err := store.Lookup(nodeID)
+	if err != nil || !ok || !identity.Matches(tok, want) {
 		w.Header().Set("WWW-Authenticate", `GuildNode realm="guildhall"`)
 		http.Error(w, "unknown node or bad token", http.StatusUnauthorized)
 		return "", false

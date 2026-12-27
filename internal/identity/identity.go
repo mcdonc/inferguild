@@ -32,8 +32,11 @@ type Store interface {
 	// plaintext in the phase-0 compat view; callers authenticate a
 	// presented token with Matches, never by reading this back as a
 	// secret. ok is false when the node is unknown or its stored
-	// value is empty.
-	Lookup(nodeID string) (token, member string, ok bool)
+	// value is empty. err answers only a store that would not
+	// answer (#412): an auth gate refuses the fault like an unknown
+	// (fail closed), and an ownership check answers the fault its
+	// 500 instead of a 404 for a node that may still be bound.
+	Lookup(nodeID string) (token, member string, ok bool, err error)
 	// Mint records a node's credential — link.granted's persistent
 	// half. Re-minting an existing node replaces its token (a
 	// re-linked node gets a fresh secret).
@@ -154,15 +157,16 @@ func NewMap(m map[string]string) *Map {
 	return &Map{m: out}
 }
 
-// Lookup implements Store.
-func (s *Map) Lookup(nodeID string) (string, string, bool) {
+// Lookup implements Store. The map holds no store that can fault:
+// err stays nil (#412).
+func (s *Map) Lookup(nodeID string) (string, string, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	e, ok := s.m[nodeID]
 	if !ok || e.Token == "" {
-		return "", "", false
+		return "", "", false, nil
 	}
-	return e.Token, e.Member, true
+	return e.Token, e.Member, true, nil
 }
 
 // Mint implements Store.
@@ -278,8 +282,11 @@ func OpenFile(path string) (*File, error) {
 	return &File{path: path}, nil
 }
 
-// Lookup implements Store.
-func (s *File) Lookup(nodeID string) (string, string, bool) {
+// Lookup implements Store. A file that stopped parsing answers the
+// fault as err: an auth gate refuses it like an unknown (fail
+// closed), and an ownership check answers the fault its 500
+// instead of a 404 for a node that may still be bound (#412).
+func (s *File) Lookup(nodeID string) (string, string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m, err := load(s.path)
@@ -287,13 +294,13 @@ func (s *File) Lookup(nodeID string) (string, string, bool) {
 		// A store that stopped parsing mid-run authenticates
 		// nobody: fail closed, and let the operator see the broken
 		// file through the startup log's cousin — the auth failures.
-		return "", "", false
+		return "", "", false, err
 	}
 	e, ok := m[nodeID]
 	if !ok || e.Token == "" {
-		return "", "", false
+		return "", "", false, nil
 	}
-	return e.Token, e.Member, true
+	return e.Token, e.Member, true, nil
 }
 
 // Mint implements Store.

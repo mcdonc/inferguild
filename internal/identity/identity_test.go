@@ -11,7 +11,7 @@ import (
 
 func TestMapBasics(t *testing.T) {
 	s := identity.NewMap(map[string]string{"n_1": "ntok_a"})
-	if token, member, ok := s.Lookup("n_1"); !ok || token != "ntok_a" ||
+	if token, member, ok, _ := s.Lookup("n_1"); !ok || token != "ntok_a" ||
 		member != "" {
 		t.Fatalf(
 			"Lookup(n_1) = %q, %q, %v; want ntok_a, \"\", true",
@@ -20,7 +20,7 @@ func TestMapBasics(t *testing.T) {
 			ok,
 		)
 	}
-	if _, _, ok := s.Lookup("n_2"); ok {
+	if _, _, ok, _ := s.Lookup("n_2"); ok {
 		t.Fatal("Lookup(n_2) = ok for an unknown node")
 	}
 	if err := s.Mint("n_1", "ntok_b"); err != nil {
@@ -29,7 +29,7 @@ func TestMapBasics(t *testing.T) {
 	if err := s.Bind("n_1", "alice"); err != nil {
 		t.Fatalf("Bind: %v", err)
 	}
-	if token, member, ok := s.Lookup("n_1"); !ok || token != "ntok_b" ||
+	if token, member, ok, _ := s.Lookup("n_1"); !ok || token != "ntok_b" ||
 		member != "alice" {
 		t.Fatalf(
 			"Lookup after mint+bind = %q, %q, %v; want ntok_b, alice, true",
@@ -41,7 +41,7 @@ func TestMapBasics(t *testing.T) {
 	if err := s.Revoke("n_1"); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	if _, _, ok := s.Lookup("n_1"); ok {
+	if _, _, ok, _ := s.Lookup("n_1"); ok {
 		t.Fatal("Lookup after revoke = ok")
 	}
 	if err := s.Revoke("n_1"); err == nil {
@@ -69,7 +69,7 @@ func TestBindUnknownNodeErrors(t *testing.T) {
 		t.Fatal("File.Bind on an unknown node succeeded")
 	}
 
-	if token, _, ok := s.Lookup("n_1"); !ok || token != "ntok_1" {
+	if token, _, ok, _ := s.Lookup("n_1"); !ok || token != "ntok_1" {
 		t.Errorf(
 			"rejected Bind changed the store: Lookup(n_1) = %q, %v",
 			token,
@@ -86,10 +86,10 @@ func TestMapEmptyTokenAuthenticatesNobody(t *testing.T) {
 	if err := s.Mint("n_1", ""); err == nil {
 		t.Fatal("Mint with an empty token succeeded")
 	}
-	if _, _, ok := s.Lookup("n_1"); !ok {
+	if _, _, ok, _ := s.Lookup("n_1"); !ok {
 		t.Fatal("Mint with an empty token clobbered a good credential")
 	}
-	if _, _, ok := identity.NewMap(
+	if _, _, ok, _ := identity.NewMap(
 		map[string]string{"n_1": ""},
 	).Lookup("n_1"); ok {
 		t.Fatal("an empty token authenticates")
@@ -184,7 +184,7 @@ func TestFileFlatFixtureCompat(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenFile: %v", err)
 	}
-	if token, member, ok := s.Lookup("n_dev_1"); !ok || token != "ntok_dev1" ||
+	if token, member, ok, _ := s.Lookup("n_dev_1"); !ok || token != "ntok_dev1" ||
 		member != "" {
 		t.Fatalf(
 			"Lookup = %q, %q, %v; want ntok_dev1, \"\", true",
@@ -193,7 +193,7 @@ func TestFileFlatFixtureCompat(t *testing.T) {
 			ok,
 		)
 	}
-	if _, _, ok := s.Lookup("n_dev_2"); ok {
+	if _, _, ok, _ := s.Lookup("n_dev_2"); ok {
 		t.Fatal("Lookup(n_dev_2) = ok for an unknown node")
 	}
 }
@@ -230,7 +230,7 @@ func TestFileMintWriteShapeAndPerms(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-open after mint: %v", err)
 	}
-	if token, member, ok := again.Lookup("n_9f2c"); !ok ||
+	if token, member, ok, _ := again.Lookup("n_9f2c"); !ok ||
 		token != "ntok_secret" ||
 		member != "alice" {
 		t.Fatalf(
@@ -240,7 +240,7 @@ func TestFileMintWriteShapeAndPerms(t *testing.T) {
 			ok,
 		)
 	}
-	if token, _, ok := again.Lookup("n_dev_1"); !ok || token != "ntok_dev1" {
+	if token, _, ok, _ := again.Lookup("n_dev_1"); !ok || token != "ntok_dev1" {
 		t.Fatalf(
 			"flat fixture entry lost by the rich rewrite: %q, %v",
 			token,
@@ -265,8 +265,35 @@ func TestFileRevocationByHandEdit(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := s.Lookup("n_1"); ok {
+	if _, _, ok, _ := s.Lookup("n_1"); ok {
 		t.Fatal("a hand-deleted token still authenticates")
+	}
+}
+
+func TestFileLookupNamesTheFault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "tokens.json")
+	if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := identity.OpenFile(path)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	if err := s.Mint("n_1", "ntok_a"); err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	if err := os.WriteFile(path, []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok, lerr := s.Lookup("n_1"); ok {
+		t.Fatal(
+			"a corrupted tokens file still authenticated — lookup must fail closed",
+		)
+	} else if lerr == nil {
+		// The fault must reach the caller: an ownership check that
+		// cannot see it answers 404 for a node that may still be
+		// bound (#412).
+		t.Fatal("a corrupted tokens file answered no fault")
 	}
 }
 
@@ -285,7 +312,7 @@ func TestFileRevoke(t *testing.T) {
 	if err := s.Revoke("n_1"); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	if _, _, ok := s.Lookup("n_1"); ok {
+	if _, _, ok, _ := s.Lookup("n_1"); ok {
 		t.Fatal("Lookup after revoke = ok")
 	}
 	if err := s.Revoke("n_1"); err == nil {
@@ -454,13 +481,13 @@ func TestRevokeMemberSweep(t *testing.T) {
 	if err != nil || n != 2 {
 		t.Fatalf("revoke member = %d, %v; want 2, nil", n, err)
 	}
-	if _, _, ok := s.Lookup("n_alice"); ok {
+	if _, _, ok, _ := s.Lookup("n_alice"); ok {
 		t.Fatal("a swept node still resolves")
 	}
-	if _, _, ok := s.Lookup("n_alice2"); ok {
+	if _, _, ok, _ := s.Lookup("n_alice2"); ok {
 		t.Fatal("a swept node still resolves")
 	}
-	if _, m, ok := s.Lookup("n_bob"); !ok || m != "bob" {
+	if _, m, ok, _ := s.Lookup("n_bob"); !ok || m != "bob" {
 		t.Fatalf("bob node lookup = %q, %v; want bob, true", m, ok)
 	}
 
@@ -477,7 +504,7 @@ func TestRevokeMemberSweep(t *testing.T) {
 	if n, err := flat.RevokeMember("alice"); err != nil || n != 0 {
 		t.Fatalf("sweep over a flat file = %d, %v; want 0, nil", n, err)
 	}
-	if _, _, ok := flat.Lookup("n_flat"); !ok {
+	if _, _, ok, _ := flat.Lookup("n_flat"); !ok {
 		t.Fatal("the flat-shape node vanished — a sweep cannot name it, so it stays")
 	}
 	if n, err := s.RevokeMember("alice"); err != nil || n != 0 {

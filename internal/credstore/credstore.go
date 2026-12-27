@@ -171,19 +171,30 @@ func (s *APIKeys) Issue(member, label string) (string, error) {
 	return tok, nil
 }
 
-// Lookup names the member and label a presented key mints to.
-func (s *APIKeys) Lookup(presented string) (member, label string, ok bool) {
+// Lookup names the member and label a presented key mints to. An
+// unknown key answers ok=false with no error; a store fault
+// answers err — the two the ownership check keeps apart (#412).
+func (s *APIKeys) Lookup(
+	presented string,
+) (member, label string, ok bool, err error) {
 	if presented == "" {
-		return "", "", false
+		return "", "", false, nil
 	}
 	row, err := queries.New(s.led.DB()).ApiKeyByHash(
 		context.Background(), apikey.Fingerprint(presented))
-	if err != nil || row.Member == "" {
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", "", false, nil
+		}
+		return "", "", false,
+			fmt.Errorf("credstore: lookup api key: %w", err)
+	}
+	if row.Member == "" {
 		// A memberless row authenticates nobody — the file
 		// store's rule (Lookup fails closed, apikey.go's own).
-		return "", "", false
+		return "", "", false, nil
 	}
-	return row.Member, row.Label, true
+	return row.Member, row.Label, true, nil
 }
 
 // Revoke removes a presented key; an unknown key answers
@@ -252,20 +263,28 @@ func NewNodeTokens(led *ledger.Store) *NodeTokens {
 // Lookup returns a node's stored value and member; an unknown or
 // empty token authenticates nobody. The stored value is the
 // token's fingerprint (#244) — callers compare it with
-// identity.Matches, never read it back as a secret.
-func (s *NodeTokens) Lookup(nodeID string) (token, member string, ok bool) {
+// identity.Matches, never read it back as a secret. An unknown
+// node answers ok=false with no error; a store fault answers err —
+// the two the ownership check keeps apart (#412).
+func (s *NodeTokens) Lookup(
+	nodeID string,
+) (token, member string, ok bool, err error) {
 	if nodeID == "" {
-		return "", "", false
+		return "", "", false, nil
 	}
 	row, err := queries.New(s.led.DB()).NodeTokenByNode(
 		context.Background(), nodeID)
 	if err != nil {
-		return "", "", false
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", "", false, nil
+		}
+		return "", "", false,
+			fmt.Errorf("credstore: lookup node token: %w", err)
 	}
 	if row.Token == "" {
-		return "", "", false
+		return "", "", false, nil
 	}
-	return row.Token, row.Member, true
+	return row.Token, row.Member, true, nil
 }
 
 // Mint records a node's credential as its fingerprint (#244): the

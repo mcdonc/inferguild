@@ -548,8 +548,19 @@ func (s *memberSurface) nodeRevokeHandler(
 	// The ownership check first, so a race and a stranger's node
 	// stay apart the way the api-key revoke keeps them: the lookup
 	// answers who owns the id (or that it is nobody's), and the
-	// owner-scoped delete does the killing.
-	_, owner, ok := nt.Lookup(id)
+	// owner-scoped delete does the killing. A store fault is not
+	// "not yours" either: the 404 would claim the account does not
+	// hold a node that may still be bound, so the fault answers
+	// 500 with the fixed sentence and the truth goes to the log
+	// (#412).
+	_, owner, ok, err := nt.Lookup(id)
+	if err != nil {
+		s.log.Error("node revoke lookup failed",
+			"member", member, "node", id, "err", err)
+		http.Error(w, "the revoke failed — try again",
+			http.StatusInternalServerError)
+		return
+	}
 	if !ok || owner != member {
 		http.Error(w, "no such node on your account", http.StatusNotFound)
 		return

@@ -102,7 +102,7 @@ func mountFleetRoute(
 	view := fleetHandler(
 		h.Nodes,
 		func(nodeID string) string {
-			_, member, _ := store.Lookup(nodeID)
+			_, member, _, _ := store.Lookup(nodeID)
 			return member
 		},
 		catIDs,

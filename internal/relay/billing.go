@@ -437,7 +437,7 @@ func (r *Relay) selfDealtOnly(member, model string) bool {
 		if !servesModel(n, model) {
 			continue
 		}
-		if _, m, ok := r.cfg.Identity.Lookup(n.ID); ok &&
+		if _, m, ok, _ := r.cfg.Identity.Lookup(n.ID); ok &&
 			m != "" && m != member {
 			return false
 		}
@@ -507,7 +507,7 @@ func (r *Relay) postSpend(j *job, prompt, output int64) {
 
 func (r *Relay) creditMember(j *job) string {
 	if r.cfg.Identity != nil {
-		if _, m, ok := r.cfg.Identity.Lookup(j.nodeID); ok && m != "" {
+		if _, m, ok, _ := r.cfg.Identity.Lookup(j.nodeID); ok && m != "" {
 			return m
 		}
 	}
