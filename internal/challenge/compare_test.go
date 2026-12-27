@@ -22,10 +22,6 @@ func resultWithLogprobs(vals ...float64) *protocol.ProbeResult {
 	return &protocol.ProbeResult{Probe: "p", Logprobs: lp(vals...)}
 }
 
-func refLogprobs(vals ...float64) *protocol.ChallengeReference {
-	return &protocol.ChallengeReference{Probe: "p", Logprobs: vals}
-}
-
 func TestCanaryComparesNormalized(t *testing.T) {
 
 	res := &protocol.ProbeResult{Probe: "p", Text: "  Gamma.\t"}

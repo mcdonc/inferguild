@@ -1,6 +1,6 @@
 # golangci-lint — the consolidation home for linting as code lands (#2+).
-# Enabled: duplicate-code detection, the file-length cap (#9), and the
-# 80-column line-length gate (#98).
+# Enabled: duplicate-code detection, the file-length cap (#9), the
+# 80-column line-length gate (#98), and the unused-code check (#373).
 #
 # Scope decision (issue #3): dupl and the gocyclo pre-commit hook run on
 # *runtime code only* — test files are excluded from both. Test
@@ -14,6 +14,13 @@
 # The limit is 1000 because the golangci-lint team benchmarked filen's
 # original 500-line default across real projects and found it too
 # small (golangci-lint PR #5081).
+#
+# Scope decision (#373): the unused check analyzes only the current
+# GOOS/GOARCH. A helper used only from a build-tagged test file for
+# another platform reads as unused here. The tree is clean on linux
+# and darwin today. Generated code gets no exclusion: a query defined
+# but never wired into Go should die, and the fix lives in the .sql,
+# not at the finding site.
 version: "2"
 
 linters:
@@ -22,6 +29,7 @@ linters:
     - dupl
     - lll
     - revive
+    - unused
 
   settings:
     dupl:

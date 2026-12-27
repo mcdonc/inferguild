@@ -108,9 +108,9 @@ git-hooks.nix. They run on every commit:
 - `gocyclo` fails when a runtime function's cyclomatic complexity is
   over 15. Test files are exempt.
 - `golangci-lint` runs dupl (duplicate code, threshold 100 tokens),
-  lll (80-column lines), and revive (file-length cap). It verifies
-  its config on every commit. `.golangci.yml` carries the scope
-  decisions.
+  lll (80-column lines), revive (file-length cap), and the
+  unused-code check (#373). It verifies its config on every commit.
+  `.golangci.yml` carries the scope decisions.
 - `sqlc` regenerates `internal/ledger/queries/` and fails when the
   committed code drifted. The regenerated files are already in your
   working tree. Stage them and commit.
