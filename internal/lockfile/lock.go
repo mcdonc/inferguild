@@ -26,9 +26,11 @@ import "os"
 // daemon's and the operator's). The best-effort chmod pins 0666
 // whatever the creator's umask did; only the file's owner can
 // apply it, and the NixOS module's prestart normalizes the rest.
-// (On Windows the chmod is inert — the byte-range lock needs no
-// shareable mode, and the sidecar still holds no secrets.) The fd
-// stays open for the lock's life; closing it releases the lock,
+// On Windows the chmod is inert and the two-account shape costs
+// more: opening the sidecar demands write access through the
+// file's ACL, os.Chmod cannot grant that, and a shared store there
+// needs both accounts granted write on the sidecar by hand. The
+// fd stays open for the lock's life; closing it releases the lock,
 // including on process death, so a crashed writer cannot wedge the
 // store.
 func Exclusive(path string, fn func() error) error {

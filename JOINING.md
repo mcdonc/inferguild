@@ -254,7 +254,9 @@ Windows tarball holds `guild.exe`, and an ARM machine swaps every
 curl.exe -fsSL https://guildhall.example/release/guild-windows-amd64.tar.gz -o guild-windows-amd64.tar.gz
 curl.exe -fsSL https://guildhall.example/release/SHA256SUMS -o SHA256SUMS
 $sum = (Get-FileHash guild-windows-amd64.tar.gz -Algorithm SHA256).Hash.ToLower()
-$want = (Select-String -Path SHA256SUMS -Pattern 'guild-windows-amd64\.tar\.gz$').Line.Split(' ')[0]
+$m = Select-String -Path SHA256SUMS -Pattern 'guild-windows-amd64\.tar\.gz$'
+$want = ""
+if ($m) { $want = $m.Line.Split(' ')[0] }
 if ($sum -eq $want) {
   tar -xzf guild-windows-amd64.tar.gz
   .\guild.exe attach `
@@ -266,8 +268,9 @@ if ($sum -eq $want) {
 }
 ```
 
-Windows 10 and later ship `curl.exe` and `tar.exe`, and the block
-uses them. PowerShell's `Get-FileHash` stands in for `sha256sum`.
+Windows 10 from the April 2018 update on ships `curl.exe` and
+`tar.exe`, and the block uses them. PowerShell's `Get-FileHash`
+stands in for `sha256sum`.
 The attach is the same four facts; only the path separators
 change.
 
@@ -377,8 +380,8 @@ the state dir, and nothing needs sudo.
        curl -fsSL https://<your guildhall>/release/guild-$goos-$goarch.tar.gz \
          | tar -xz -C /tmp/inferguild-setup
 
-   An Intel Mac stops here: the club serves Apple Silicon and Linux
-   amd64/arm64 only. Nothing was installed.
+   An Intel Mac stops here: the club serves Apple Silicon, Linux
+   amd64/arm64, and Windows amd64/arm64. Nothing was installed.
 2. **Probe** asks the engine what it serves:
    `/tmp/inferguild-setup/guild setup probe --engine-url …`. The
    ids arrive with best-effort weights-path hints, and a context

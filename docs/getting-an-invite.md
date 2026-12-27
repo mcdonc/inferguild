@@ -76,8 +76,9 @@ tar -xzf guild-windows-amd64.tar.gz
 .\guild.exe --version
 ```
 
-Windows 10 and later ship `curl.exe` and `tar.exe` with the
-system, and the commands above use them. Move `guild.exe`
+Windows 10 from the April 2018 update on ships `curl.exe` and
+`tar.exe` with the system, and the commands above use them. Move
+`guild.exe`
 somewhere on your `PATH`, or run it as `.\guild.exe`.
 
 Some halls serve no release set. Ask the founder for the install
@@ -116,7 +117,9 @@ in for `sha256sum`:
 curl.exe -fsSL https://guildhall.example/release/guild-windows-amd64.tar.gz -o guild-windows-amd64.tar.gz
 curl.exe -fsSL https://guildhall.example/release/SHA256SUMS -o SHA256SUMS
 $sum = (Get-FileHash guild-windows-amd64.tar.gz -Algorithm SHA256).Hash.ToLower()
-$want = (Select-String -Path SHA256SUMS -Pattern 'guild-windows-amd64\.tar\.gz$').Line.Split(' ')[0]
+$m = Select-String -Path SHA256SUMS -Pattern 'guild-windows-amd64\.tar\.gz$'
+$want = ""
+if ($m) { $want = $m.Line.Split(' ')[0] }
 if ($sum -eq $want) {
   tar -xzf guild-windows-amd64.tar.gz
 } else {

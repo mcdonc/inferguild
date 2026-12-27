@@ -212,13 +212,23 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 
 func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 	// #418: a windows tarball in the set must advertise as a
-	// windows platform — the platform matrix grew, and the parse
-	// is what turns a staged name into a manifest entry.
+	// windows platform, and a guildhall tarball must stay an
+	// ordinary pinned artifact — served, checksummed, never a
+	// guild platform entry (the manifest is the member update
+	// frame, guild bundles only).
 	f := stageSet(t, func(files map[string][]byte) {
 		files["guild-windows-amd64.tar.gz"] = tarGz(
 			t,
 			tarEntry{
 				name: "guild.exe",
+				mode: 0o755,
+				body: "#!/bin/sh\n",
+			},
+		)
+		files["guildhall-windows-amd64.tar.gz"] = tarGz(
+			t,
+			tarEntry{
+				name: "guildhall.exe",
 				mode: 0o755,
 				body: "#!/bin/sh\n",
 			},
@@ -273,6 +283,26 @@ func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 		man.Sums.Key != "guild-engine-signing.pub" {
 		t.Errorf("sums refs = %+v", man.Sums)
 	}
+	// The guildhall tarball is served as an ordinary pinned
+	// artifact: 200 on its stable URL, the bytes the channel
+	// verified at Open.
+	code, hall := get(t, srv, "/release/guildhall-windows-amd64.tar.gz")
+	if code != http.StatusOK {
+		t.Errorf("guildhall tarball: status %d, want 200", code)
+	}
+	want := stagedFile(t, f, "guildhall-windows-amd64.tar.gz")
+	if !bytes.Equal(hall, want) {
+		t.Errorf("guildhall tarball: served bytes differ from the staged file")
+	}
+}
+
+func stagedFile(t *testing.T, f *fixture, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
 
 func TestOpenRefusesTamperedArtifact(t *testing.T) {

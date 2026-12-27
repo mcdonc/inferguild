@@ -90,7 +90,9 @@ guild.exe, and an ARM machine swaps every amd64 for arm64:
     curl.exe -fsSL <guildhall>/release/SHA256SUMS -o SHA256SUMS
     $sum = (Get-FileHash $t -Algorithm SHA256).Hash.ToLower()
     $pat = [regex]::Escape($t) + '$'
-    $want = (Select-String -Path SHA256SUMS -Pattern $pat).Line.Split(' ')[0]
+    $m = Select-String -Path SHA256SUMS -Pattern $pat
+    $want = ""
+    if ($m) { $want = $m.Line.Split(' ')[0] }
     if ($sum -eq $want) {
       tar -xzf $t
     } else {
@@ -98,10 +100,13 @@ guild.exe, and an ARM machine swaps every amd64 for arm64:
       Write-Output "nothing was installed"
     }
 
-Windows 10 and later ship curl.exe and tar.exe, and the block
-uses them. PowerShell's Get-FileHash stands in for sha256sum. The
-verbs below run as .\guild.exe from the same directory, and the
-state dir default is %USERPROFILE%\.local\state\guild.
+Windows 10 from the April 2018 update on ships curl.exe and
+tar.exe, and the block uses them. PowerShell's Get-FileHash stands
+in for sha256sum. A hall serving a set older than this one has no
+windows line in the sums, and the check answers with the same
+failure message. The verbs below run as .\guild.exe from the same
+directory, and the state dir default is
+%USERPROFILE%\.local\state\guild.
 
 ## 2. Probe: what does the engine actually serve?
 

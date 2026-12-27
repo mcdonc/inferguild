@@ -34,7 +34,8 @@ import (
 // the fix: without writability the daemon could bind no guild.sock
 // and persist no catalog.json, and the empty identity would retry a
 // hello that can never pass. The mending act for that shape is a
-// chown or a re-attach by whoever owns the dir. (The module's
+// permission grant (chown on unix) or a re-attach by whoever
+// owns the dir. (The module's
 // hardened namespace cannot run this mkdir at all — ProtectSystem
 // leaves the tree read-only inside it — so the module's activation
 // script creates the dir first; this creation is the bare-run

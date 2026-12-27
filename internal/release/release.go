@@ -1,6 +1,6 @@
 // Package release is the guildhall's release channel (issue #54):
-// it serves the artifact set CI produced — the guild binaries per
-// GOOS/GOARCH, and their checksums — at
+// it serves the artifact set CI produced — the guild and guildhall
+// binaries per GOOS/GOARCH, and their checksums — at
 // stable URLs. Attach-only (#110): the set is serving binaries; no
 // engine bundles exist.
 //
