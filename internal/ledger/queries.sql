@@ -311,6 +311,15 @@ DELETE FROM sessions WHERE id_hash = ?;
 -- name: DeleteSessionsByMember :execrows
 DELETE FROM sessions WHERE member = ?;
 
+-- name: DeleteExpiredSessions :execrows
+DELETE FROM sessions WHERE expires <= ?;
+
+-- name: CountSessionsByMember :one
+SELECT COUNT(*) FROM sessions WHERE member = ?;
+
+-- name: OldestSessionsForMember :many
+SELECT id_hash FROM sessions WHERE member = ? ORDER BY issued LIMIT ?;
+
 -- name: DeleteNodeTokensByMember :execrows
 DELETE FROM node_tokens WHERE member = ?;
 

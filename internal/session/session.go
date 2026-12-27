@@ -17,10 +17,12 @@
 // the member token stays the only key to those.
 //
 // Expiry is rolling, thirty days: every lookup slides the window
-// forward, and an expired session is the same failure as an
-// unknown one — the login page again, no oracle. Revoke takes one
-// session (logout) or every session a member holds (the disable
-// sweep).
+// forward, and the hall re-sets the cookie with it — an expired
+// session is the same failure as an unknown one, the login page
+// again, no oracle. Revoke takes one session (logout) or every
+// session a member holds (the interface the disable sweep's
+// store-side shape answers; the hall's own sweep runs the
+// ledger's DeleteSessionsByMember in the disable's transaction).
 package session
 
 import (
@@ -78,7 +80,7 @@ func Fingerprint(presented string) string {
 
 // Map is the in-memory store: tests and any surface that holds no
 // ledger. The zero value is an empty store that authenticates
-// nobody.
+// nobody and mints on the wall clock.
 type Map struct {
 	mu  sync.RWMutex
 	m   map[string]entry // sha256 hex → entry
@@ -109,6 +111,9 @@ func (s *Map) Mint(ctx context.Context, member string) (string, error) {
 	if s.m == nil {
 		s.m = make(map[string]entry)
 	}
+	if s.now == nil {
+		s.now = time.Now
+	}
 	s.m[h] = entry{Member: member, Expires: s.now().Add(TTL)}
 	return id, nil
 }
@@ -124,6 +129,9 @@ func (s *Map) Lookup(ctx context.Context, presented string) (string, bool) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.now == nil {
+		s.now = time.Now
+	}
 	e, ok := s.m[Fingerprint(presented)]
 	if !ok {
 		return "", false

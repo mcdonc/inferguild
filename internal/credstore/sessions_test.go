@@ -70,24 +70,94 @@ func sessionIDShape(id string) bool {
 	return id[:len(session.Prefix)] == session.Prefix
 }
 
-func TestSessionsMintEventRow(t *testing.T) {
+func TestSessionsMintWritesNoEvents(t *testing.T) {
 	ctx := context.Background()
 	led, s := sessionStore(t)
 	id, err := s.Mint(ctx, "cy")
 	if err != nil {
 		t.Fatalf("Mint: %v", err)
 	}
+	if err := s.Revoke(ctx, id); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	// The record is the row itself, the member-token store's
+	// discipline: no member-event rows, so a scripted login loop
+	// cannot grow an append-only table.
 	events, err := led.Events(ctx, "cy")
 	if err != nil {
 		t.Fatalf("Events: %v", err)
 	}
-	if len(events) != 1 || events[0].Kind != ledger.EventSessionMint {
-		t.Fatalf("events = %+v, want one %s row",
-			events, ledger.EventSessionMint)
+	if len(events) != 0 {
+		t.Fatalf("events = %+v, want none — the sessions row is the record",
+			events)
 	}
-	if events[0].Detail != session.Fingerprint(id) {
-		t.Errorf("mint event detail = %q, want the ID's fingerprint",
-			events[0].Detail)
+}
+
+func TestSessionsEvictionCap(t *testing.T) {
+	ctx := context.Background()
+	_, s := sessionStore(t)
+	ids := make([]string, 0, credstore.MaxSessionsPerMember+1)
+	for i := 0; i <= credstore.MaxSessionsPerMember; i++ {
+		id, err := s.Mint(ctx, "cy")
+		if err != nil {
+			t.Fatalf("Mint %d: %v", i, err)
+		}
+		ids = append(ids, id)
+	}
+	// The cap holds: the oldest session left when the newest
+	// landed, and the member is never locked out.
+	if _, ok := s.Lookup(ctx, ids[0]); ok {
+		t.Error("the oldest session survived the cap")
+	}
+	for i, id := range ids[1:] {
+		if _, ok := s.Lookup(ctx, id); !ok {
+			t.Errorf("mint %d: a live session does not look up", i+1)
+		}
+	}
+}
+
+func TestSessionsMintPrunesExpiredRows(t *testing.T) {
+	ctx := context.Background()
+	led, s := sessionStore(t)
+	id, err := s.Mint(ctx, "cy")
+	if err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	if _, err := led.DB().Exec(
+		"UPDATE sessions SET expires = '2000-01-01T00:00:00.000000000Z'",
+	); err != nil {
+		t.Fatalf("age the row: %v", err)
+	}
+	// A mint for anyone prunes every expired row: the table's only
+	// unbounded-growth risk dies at the next login.
+	if _, err := s.Mint(ctx, "ada"); err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	var n int
+	if err := led.DB().QueryRow(
+		"SELECT COUNT(*) FROM sessions WHERE member = 'cy'",
+	).Scan(&n); err != nil {
+		t.Fatalf("count rows: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("the expired row survived a mint: %d rows", n)
+	}
+	if _, ok := s.Lookup(ctx, id); ok {
+		t.Error("the expired session still looks up")
+	}
+}
+
+func TestSessionsMintRefusesDisabledMember(t *testing.T) {
+	ctx := context.Background()
+	led, s := sessionStore(t)
+	if _, err := s.Mint(ctx, "cy"); err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	if _, _, _, _, err := led.DisableMember(ctx, "cy"); err != nil {
+		t.Fatalf("DisableMember: %v", err)
+	}
+	if _, err := s.Mint(ctx, "cy"); err == nil {
+		t.Error("a disabled member minted a session")
 	}
 }
 
@@ -153,9 +223,9 @@ func TestSessionsExpiredRowDiesAtLookup(t *testing.T) {
 	}
 }
 
-func TestSessionsRevokeAndEventRow(t *testing.T) {
+func TestSessionsRevoke(t *testing.T) {
 	ctx := context.Background()
-	led, s := sessionStore(t)
+	_, s := sessionStore(t)
 	id, err := s.Mint(ctx, "cy")
 	if err != nil {
 		t.Fatalf("Mint: %v", err)
@@ -165,19 +235,6 @@ func TestSessionsRevokeAndEventRow(t *testing.T) {
 	}
 	if _, ok := s.Lookup(ctx, id); ok {
 		t.Error("a revoked session still looks up")
-	}
-	// The mint and the revoke read as one story.
-	events, err := led.Events(ctx, "cy")
-	if err != nil {
-		t.Fatalf("Events: %v", err)
-	}
-	if len(events) != 2 || events[0].Kind != ledger.EventSessionMint ||
-		events[1].Kind != ledger.EventSessionRevoke {
-		t.Fatalf("events = %+v, want a mint row then a revoke row", events)
-	}
-	if events[0].Detail != events[1].Detail {
-		t.Errorf("mint detail %q != revoke detail %q",
-			events[0].Detail, events[1].Detail)
 	}
 	// Revoke again: the no-such-session sentinel, not a silent
 	// success and not a broken store.

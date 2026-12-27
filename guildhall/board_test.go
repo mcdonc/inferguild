@@ -44,7 +44,7 @@ func boardHall(t *testing.T) (
 	mountMemberRoutes(mux, msurf)
 	sessions := credstore.NewSessions(led)
 	mountBoardRoutes(mux, boardSurfaceOf(
-		msurf, led, credstore.NewNodeTokens(led), "testguild", ""))
+		msurf, led, credstore.NewNodeTokens(led), "testguild", "", ""))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, led, memberTokens, sessions
@@ -266,6 +266,84 @@ func TestCookieReadsBoardPage(t *testing.T) {
 	}
 }
 
+// TestCookieSlidesOnUse: the window rolls on use — the board
+// render re-sets the cookie's Max-Age, the store's row slide and
+// the browser's cookie agreeing. A daily reader is never asked to
+// log in again.
+func TestCookieSlidesOnUse(t *testing.T) {
+	srv, _, memberTokens, _ := boardHall(t)
+	alice := mustMemberToken(t, memberTokens, "alice")
+	resp, _ := browserDo(t, srv, http.MethodPost,
+		"/login", "", loginForm(alice))
+	c := boardCookieOf(t, resp)
+	if c == nil {
+		t.Fatal("no session cookie to read the board with")
+	}
+	resp, _ = browserDo(t, srv, http.MethodGet,
+		"/leaderboard", c.Value, "")
+	slid := boardCookieOf(t, resp)
+	if slid == nil || slid.Value != c.Value {
+		t.Fatalf("the board render did not re-set the cookie: %+v", slid)
+	}
+	if want := int(session.TTL / time.Second); slid.MaxAge != want {
+		t.Errorf("the slid cookie Max-Age = %d, want %d", slid.MaxAge, want)
+	}
+	if cc := resp.Header.Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("board page Cache-Control = %q, want no-store", cc)
+	}
+}
+
+// TestLoginFormOriginThroughProxy: behind a prefix-keeping proxy
+// that rewrites Host, the form's Origin still names the hall the
+// link base advertises — the login answers.
+func TestLoginFormOriginThroughProxy(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "ledger.db")
+	seedBoard(t, path)
+	led, err := ledger.Open(ctx, path)
+	if err != nil {
+		t.Fatalf("reopen ledger: %v", err)
+	}
+	t.Cleanup(func() { _ = led.Close() })
+	memberTokens := credstore.NewMemberTokens(led)
+	msurf := memberWiringOf(memberTokens, credstore.NewAPIKeys(led), led,
+		"", -100, nil, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	mux := http.NewServeMux()
+	mountBoardRoutes(mux, boardSurfaceOf(msurf, led,
+		credstore.NewNodeTokens(led), "testguild",
+		"https://guild.example.com", ""))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	alice := mustMemberToken(t, memberTokens, "alice")
+	req, err := http.NewRequest(http.MethodPost,
+		srv.URL+"/login", strings.NewReader(loginForm(alice)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	// The proxy shape: Origin names the public host the link base
+	// advertises; req.Host is the upstream the proxy dialed.
+	req.Header.Set("Origin", "https://guild.example.com")
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("proxied-origin POST /login = %d, want 303",
+			resp.StatusCode)
+	}
+	if boardCookieOf(t, resp) == nil {
+		t.Error("the proxied-origin login set no cookie")
+	}
+}
+
 // TestBearerStillAnswersJSON is acceptance 6: the Bearer header
 // answers the member gate and the JSON board, even when the same
 // request could take HTML.
@@ -421,7 +499,8 @@ func TestBoardPrefixMounts(t *testing.T) {
 		"", -100, nil, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	mux := http.NewServeMux()
 	mountBoardRoutes(mux, boardSurfaceOf(
-		msurf, led, credstore.NewNodeTokens(led), "testguild", "/hall"))
+		msurf, led, credstore.NewNodeTokens(led), "testguild", "",
+		"/hall"))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 

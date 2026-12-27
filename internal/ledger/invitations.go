@@ -608,21 +608,6 @@ func parseTS(ts string) (time.Time, error) {
 // verbatim. Never verified — the member's word is the record.
 const EventAddress = "address"
 
-// EventSessionMint is the member_events kind for a browser
-// session's mint (#437): the detail is the session ID's SHA-256
-// hash, the sessions row's own key, so an operator can match the
-// event to the row it minted. Never the ID itself — the hash is
-// the whole storage story.
-const EventSessionMint = "session-mint"
-
-// EventSessionRevoke is the member_events kind for one browser
-// session's end (#437): a logout. The detail is the session ID's
-// SHA-256 hash — the mint event's own detail — so one session's
-// two rows read as one story. The disable sweep writes no events:
-// the disable itself is the record, the member-token store's own
-// rule.
-const EventSessionRevoke = "session-revoke"
-
 // RecordAddress writes the address change as a member event
 // (#128): self-executing, visible in the ledger, never verified.
 // The member must exist (EnsureMember first — the caller has it).

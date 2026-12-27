@@ -31,7 +31,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/ledger/queries"
 	"github.com/mcdonc/inferguild/internal/membertoken"
-	"github.com/mcdonc/inferguild/internal/session"
 )
 
 // tsLayout is the ledger's fixed-width UTC stamp (ledger's
@@ -40,17 +39,6 @@ import (
 const tsLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 func now() string { return time.Now().UTC().Format(tsLayout) }
-
-// stamp is a session row's expiry in the ledger's fixed-width UTC
-// shape, so the TEXT column compares and orders like time.
-func stamp(t time.Time) string { return t.UTC().Format(tsLayout) }
-
-// parseStamp reads one back. A row that stopped parsing is
-// expired — fail closed, the way a token file that stopped
-// parsing authenticates nobody.
-func parseStamp(s string) (time.Time, error) {
-	return time.Parse(tsLayout, s)
-}
 
 func refusesSystem(
 	ctx context.Context, q *queries.Queries, member string,
@@ -273,131 +261,6 @@ func (s *APIKeys) RevokeMember(
 		ctx, member)
 	if err != nil {
 		return 0, fmt.Errorf("credstore: sweep api keys: %w", err)
-	}
-	return int(n), nil
-}
-
-// Sessions is the ledger-backed session store (#437): the
-// session.Store surface over the ledger's sessions table. The
-// board's login mints through it; the row holds the session ID's
-// SHA-256 hash, never the ID. The mint and the single-session
-// revoke land their member-event rows in the same transaction as
-// the row they touch — the tier's row discipline.
-type Sessions struct{ led *ledger.Store }
-
-// NewSessions builds the store over an open ledger.
-func NewSessions(led *ledger.Store) *Sessions {
-	return &Sessions{led: led}
-}
-
-// Mint mints a session for member and records its hash. The ID is
-// returned once — nothing in the store can reproduce it. The
-// mint's member-event row rides the insert's transaction.
-func (s *Sessions) Mint(
-	ctx context.Context, member string,
-) (string, error) {
-	id, h, err := session.Mint(member)
-	if err != nil {
-		return "", err
-	}
-	err = s.led.WithTx(ctx, func(q *queries.Queries) error {
-		if err := q.InsertSession(ctx, queries.InsertSessionParams{
-			IDHash: h, Member: member, Issued: now(),
-			Expires: stamp(time.Now().UTC().Add(session.TTL)),
-		}); err != nil {
-			return err
-		}
-		_, err := q.InsertMemberEvent(ctx, queries.InsertMemberEventParams{
-			Ts: now(), Member: member,
-			Kind: ledger.EventSessionMint, Detail: h,
-		})
-		return err
-	})
-	if err != nil {
-		return "", fmt.Errorf("credstore: mint session: %w", err)
-	}
-	return id, nil
-}
-
-// Lookup names the member a presented session ID reads for. A
-// store error authenticates nobody — the member-token store's
-// fail-closed rule. A hit slides the expiry forward (the rolling
-// window), and an expired row dies here, the lazy sweep.
-func (s *Sessions) Lookup(
-	ctx context.Context, presented string,
-) (string, bool) {
-	if presented == "" {
-		return "", false
-	}
-	q := queries.New(s.led.DB())
-	h := session.Fingerprint(presented)
-	row, err := q.SessionByHash(ctx, h)
-	if err != nil || row.Member == "" {
-		return "", false
-	}
-	expires, err := parseStamp(row.Expires)
-	if err != nil || !expires.After(time.Now().UTC()) {
-		_, _ = q.DeleteSession(ctx, h)
-		return "", false
-	}
-	_ = q.TouchSession(ctx, queries.TouchSessionParams{
-		Expires: stamp(time.Now().UTC().Add(session.TTL)), IDHash: h,
-	})
-	return row.Member, true
-}
-
-// errNoSession is Revoke's answer for an ID the store never held
-// or already dropped: the member-token store's rule — a revoke
-// that names nothing is an error, not a silent success. It is
-// session.ErrUnknown wrapped, so a logout can tell "already gone"
-// from a broken store across the interface.
-var errNoSession = session.ErrUnknown
-
-// Revoke removes one presented session; an unknown session is an
-// error. The revoke's member-event row rides the delete's
-// transaction, so the sessions row and its record end together.
-func (s *Sessions) Revoke(ctx context.Context, presented string) error {
-	if presented == "" {
-		return fmt.Errorf("credstore: revoke needs an ID, not empty")
-	}
-	h := session.Fingerprint(presented)
-	err := s.led.WithTx(ctx, func(q *queries.Queries) error {
-		row, err := q.SessionByHash(ctx, h)
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return errNoSession
-			}
-			return err
-		}
-		n, err := q.DeleteSession(ctx, h)
-		if err != nil || n == 0 {
-			return errNoSession
-		}
-		_, err = q.InsertMemberEvent(ctx, queries.InsertMemberEventParams{
-			Ts: now(), Member: row.Member,
-			Kind: ledger.EventSessionRevoke, Detail: h,
-		})
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("credstore: revoke session: %w", err)
-	}
-	return nil
-}
-
-// RevokeMember removes every session of a member and returns the
-// count; zero is a normal answer, not an error. No events: the
-// disable sweep is itself the record, the member-token store's
-// own rule.
-func (s *Sessions) RevokeMember(
-	ctx context.Context, member string,
-) (int, error) {
-	if member == "" {
-		return 0, fmt.Errorf("credstore: revoke needs a member, not empty")
-	}
-	n, err := queries.New(s.led.DB()).DeleteSessionsByMember(ctx, member)
-	if err != nil {
-		return 0, fmt.Errorf("credstore: revoke member sessions: %w", err)
 	}
 	return int(n), nil
 }

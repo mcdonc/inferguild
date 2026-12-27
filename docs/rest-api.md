@@ -14,8 +14,8 @@ operator who wants to see what the CLI sends.
 - Every member route reads the member from the token. No route
   takes a member name.
 - No member route renders HTML. The answer is JSON. The one
-  exception is the board page (#437): a browser reads it as HTML,
-  and every other client reads the same route as JSON.
+  exception is the board page (#437): the member token answers
+  JSON, and the session cookie answers the HTML page.
 - A bad or missing token is the same 401 everywhere.
 - A route whose store is missing answers 503 and says which one.
 
@@ -96,17 +96,26 @@ token and gets the JSON board. A browser gets HTML.
 A browser with no session sees the login page. The form posts the
 member token to `POST /login`. A good token mints a browser
 session, and the reply sets the cookie that carries it. The cookie
-is `HttpOnly`, `Secure`, and `SameSite=Strict`, and it lasts
-thirty days from each visit. The member token never enters a
+is `HttpOnly`, `Secure`, and `SameSite=Strict`, and the window
+rolls: each visit renews it, so it lasts thirty days from the last
+visit, never from login alone. The member token never enters a
 cookie and is never logged. A bad token gets the same 401 as
 everywhere else.
 
 The cookie reads the board page and nothing else. No member act
-answers it. `POST /logout` ends the session it names, and the
-member disable kills a member's sessions with the other
-credentials. The cookie needs a secure origin: the hall's HTTPS
-address, or a loopback browser, which every current browser treats
-as secure.
+answers it. One member holds at most five live sessions. A sixth
+login retires the oldest, so a member is never locked out of the
+board by a browser he no longer has. `POST /logout` ends the
+session it names, and the member disable kills a member's
+sessions with the other credentials.
+
+The login form must come from the hall's own origin: the host the
+request hit, or the origin the link base names — a prefix-keeping
+proxy that rewrites Host is the latter shape and works. The cookie
+needs a secure origin: the hall's HTTPS address, or a loopback one
+in Chrome and Firefox. Safari refuses Secure cookies on loopback,
+and a plain-HTTP hall cannot serve the browser login at all — the
+CLI needs no cookie and keeps working.
 
 ## Status codes
 

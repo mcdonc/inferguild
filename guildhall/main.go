@@ -439,7 +439,7 @@ func runServer(cfg serverCfg) int {
 	// read — the member-token gate opens it, and the browser half
 	// (#437) logs a member in once with the token and reads the
 	// page on a session cookie.
-	mountTheBoard(mux, msurf, led, store, cfg.guildName, prefix)
+	mountTheBoard(mux, msurf, led, store, cfg.guildName, base, prefix)
 	// The fleet view (#319): the hall's registry — the connected
 	// nodes, their states, and the models they serve — so a member
 	// can read why a model is not responding. Guild-wide, distinct

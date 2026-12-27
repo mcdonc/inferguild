@@ -44,8 +44,9 @@ import (
 const boardCookieName = "guild_session"
 
 // boardSurface is the browser half's wiring: the member surface it
-// gates through, the session store the login mints into, and the
-// ledger and node identity the board page reads.
+// gates through, the session store the login mints into, the
+// ledger and node identity the board page reads, and the link
+// base's host — the origin a form behind a reverse proxy claims.
 type boardSurface struct {
 	member   *memberSurface
 	sessions session.Store
@@ -53,6 +54,7 @@ type boardSurface struct {
 	nodes    identity.Store
 	name     string
 	prefix   string
+	baseHost string
 }
 
 // boardSurfaceOf builds the surface from the pieces runServer
@@ -61,14 +63,19 @@ type boardSurface struct {
 // shape the lanes run on.
 func boardSurfaceOf(
 	s *memberSurface, led *ledger.Store, nodes identity.Store,
-	name, prefix string,
+	name, base, prefix string,
 ) *boardSurface {
 	if s == nil || led == nil {
 		return nil
 	}
+	var baseHost string
+	if u, err := url.Parse(base); err == nil {
+		baseHost = strings.ToLower(u.Host)
+	}
 	return &boardSurface{
 		member: s, sessions: credstore.NewSessions(led),
 		led: led, nodes: nodes, name: name, prefix: prefix,
+		baseHost: baseHost,
 	}
 }
 
@@ -97,9 +104,9 @@ func mountBoardRoutes(mux *http.ServeMux, b *boardSurface) {
 // ledger.
 func mountTheBoard(
 	mux *http.ServeMux, s *memberSurface, led *ledger.Store,
-	nodes identity.Store, name, prefix string,
+	nodes identity.Store, name, base, prefix string,
 ) {
-	if b := boardSurfaceOf(s, led, nodes, name, prefix); b != nil {
+	if b := boardSurfaceOf(s, led, nodes, name, base, prefix); b != nil {
 		mountBoardRoutes(mux, b)
 		return
 	}
@@ -122,6 +129,10 @@ func (b *boardSurface) boardHandler() http.Handler {
 		}
 		if id, ok := boardCookieValue(req); ok {
 			if member, ok := b.sessions.Lookup(req.Context(), id); ok {
+				// The window rolls on use: the store's row slid at
+				// Lookup, and the cookie's Max-Age slides with it —
+				// a daily reader is never asked to log in again.
+				setBoardCookie(w, id, b.cookiePath())
 				b.renderBoard(w, req, member)
 				return
 			}
@@ -202,10 +213,13 @@ func (b *boardSurface) logoutHandler() http.Handler {
 }
 
 // renderBoard gathers the board's own reads — the same reads the
-// JSON handler serves — and renders the page for member.
+// JSON handler serves — and renders the page for member. The
+// page is member facts, so it never lands in a cache: no-store,
+// the logout's promise on a shared machine.
 func (b *boardSurface) renderBoard(
 	w http.ResponseWriter, req *http.Request, member string,
 ) {
+	w.Header().Set("Cache-Control", "no-store")
 	now := time.Now().UTC()
 	rows, err := b.led.Leaderboard(req.Context(), ledger.LeaderboardWindow, now)
 	if err != nil {
@@ -253,10 +267,14 @@ func (b *boardSurface) boardPath() string {
 
 // sameOriginForm is the login and logout forms' CSRF guard. A
 // browser always sends Origin on a cross-origin POST; when the
-// header is present and its host is not the hall the request hit,
-// the form is not this hall's own page and the answer is a plain
-// refusal. No Origin header — curl, the CLI's tests — is not a
-// browser form: allowed.
+// header is present and its host is neither the host the request
+// hit nor the link base's own host, the form is not this hall's
+// page and the answer is a plain refusal. The base's host is the
+// proxy shape: the hall sits behind a prefix-keeping proxy that
+// rewrites Host, and the forms still came from the origin the
+// hall itself advertises. No Origin header — curl, the CLI's
+// tests — is not a browser form: allowed. Hosts compare folded —
+// Origin is always lowercase, a proxy may not be.
 func (b *boardSurface) sameOriginForm(
 	w http.ResponseWriter, req *http.Request,
 ) bool {
@@ -265,12 +283,20 @@ func (b *boardSurface) sameOriginForm(
 		return true
 	}
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" || u.Host != req.Host {
+	if err != nil {
 		http.Error(w, "that form did not come from this hall",
 			http.StatusForbidden)
 		return false
 	}
-	return true
+	host := strings.ToLower(u.Host)
+	if host != "" &&
+		(host == strings.ToLower(req.Host) ||
+			(b.baseHost != "" && host == b.baseHost)) {
+		return true
+	}
+	http.Error(w, "that form did not come from this hall",
+		http.StatusForbidden)
+	return false
 }
 
 // wantsBoardHTML is the browser test: the Accept header names
@@ -282,9 +308,9 @@ func wantsBoardHTML(req *http.Request) bool {
 
 // setBoardCookie sets the session cookie: HttpOnly (no script
 // reads it), Secure (it never travels plain HTTP — the browser
-// login needs the hall's https origin, or a loopback browser,
-// which every current browser treats as secure), SameSite=Strict
-// (it never leaves the hall's own pages), and the session's
+// login needs the hall's HTTPS origin; loopback counts as secure
+// to Chrome and Firefox, but not to Safari), SameSite=Strict (it
+// never leaves the hall's own pages), and the session's
 // thirty-day window as Max-Age.
 func setBoardCookie(w http.ResponseWriter, id, path string) {
 	http.SetCookie(w, &http.Cookie{
