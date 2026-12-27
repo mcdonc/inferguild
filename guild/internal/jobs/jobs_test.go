@@ -1,14 +1,17 @@
 package jobs_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mcdonc/inferguild/guild/internal/jobs"
 	"github.com/mcdonc/inferguild/internal/mockengine"
@@ -246,6 +249,111 @@ func TestRunEngineError(t *testing.T) {
 		!strings.Contains(e.Message, "mock-8b-q4") {
 		t.Fatalf("want unresolvable-model error, got %+v", events[0])
 	}
+}
+
+// TestRunLogsLifecycle pins #416: at the daemon's default log level
+// the runner logs one line before the job and one after it — the
+// start, then the outcome: the finish reason, the error code, or the
+// cancellation (§5's silent job). The clock advances one fixed step
+// per call so the elapsed time is deterministic, and the logger
+// carries nil HandlerOptions — the shape the daemon builds — so the
+// test pins the lines' visibility at the default level.
+func TestRunLogsLifecycle(t *testing.T) {
+	logged := func(url string) (*jobs.Runner, *bytes.Buffer) {
+		base := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
+		calls := 0
+		buf := &bytes.Buffer{}
+		r := jobs.New(jobs.Config{
+			Resolve: fixedResolver(url),
+			Now: func() time.Time {
+				calls++
+				if calls == 1 {
+					return base
+				}
+				return base.Add(1500 * time.Millisecond)
+			},
+			Log: slog.New(slog.NewTextHandler(buf, nil)),
+		})
+		return r, buf
+	}
+	wantLines := func(t *testing.T, buf *bytes.Buffer, wants ...string) {
+		t.Helper()
+		out := buf.String()
+		for _, want := range wants {
+			if !strings.Contains(out, want) {
+				t.Errorf("log missing %s:\n%s", want, out)
+			}
+		}
+	}
+
+	t.Run("finished", func(t *testing.T) {
+		_, srv := startCaptureEngine(
+			t,
+			func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{},"+
+					"\"finish_reason\":\"stop\"}]}\n\n")
+				fmt.Fprint(w, "data: [DONE]\n\n")
+			},
+		)
+		run, buf := logged(srv.URL)
+		collect(context.Background(), run, testJobStart())
+		wantLines(t, buf,
+			`msg="job started"`,
+			`msg="job finished"`,
+			`finish=stop`,
+			`elapsed=1.5s`,
+		)
+	})
+
+	t.Run("failed", func(t *testing.T) {
+		_, srv := startCaptureEngine(
+			t,
+			func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, "boom", http.StatusBadGateway)
+			},
+		)
+		run, buf := logged(srv.URL)
+		collect(context.Background(), run, testJobStart())
+		wantLines(t, buf,
+			`msg="job started"`,
+			`msg="job failed"`,
+			"code="+protocol.CodeEngineError,
+			`elapsed=1.5s`,
+		)
+	})
+
+	t.Run("cancelled", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		_, srv := startCaptureEngine(
+			t,
+			func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprintf(
+					w,
+					"data: %s\n\n",
+					`{"choices":[{"index":0,"delta":{"content":"one"}}]}`,
+				)
+				cancel()
+
+				<-r.Context().Done()
+			},
+		)
+		run, buf := logged(srv.URL)
+		collect(ctx, run, testJobStart())
+		wantLines(t, buf,
+			`msg="job started"`,
+			`msg="job cancelled"`,
+			`elapsed=1.5s`,
+		)
+		out := buf.String()
+		if strings.Contains(out, `msg="job finished"`) ||
+			strings.Contains(out, `msg="job failed"`) {
+			t.Errorf(
+				"cancelled job logged a terminal outcome:\n%s", out,
+			)
+		}
+	})
 }
 
 func TestRunJSONEngine(t *testing.T) {

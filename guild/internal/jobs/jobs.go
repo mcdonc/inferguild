@@ -83,12 +83,56 @@ func New(cfg Config) *Runner {
 // A ctx that ends before the stream does emits nothing further —
 // job.cancel's §5 discipline (a cancelled job needs neither done nor
 // error).
+//
+// The log carries one line before the job and one after it (#416):
+// "job started" when the run begins, then the outcome — "job
+// finished" with the finish reason, "job failed" with the error
+// code, or "job cancelled" when §5's silence claimed the job. Each
+// line carries the job id, the model, and the elapsed time.
 func (r *Runner) Run(
 	ctx context.Context,
 	job *protocol.JobStart,
 	emit func(protocol.Message),
 ) {
-	r.log.Debug("job started", "job", job.Job, "model", job.Model)
+	start := r.cfg.Now()
+	r.log.Info("job started", "job", job.Job, "model", job.Model)
+	// The terminal frame — stream.done, stream.error, or the 429
+	// path's reject — carries the outcome. The flag tells the defer
+	// below the job reached one, so a cancelled job (no terminal,
+	// §5) gets its own line instead.
+	var terminal bool
+	say := emit
+	emit = func(m protocol.Message) {
+		switch t := m.(type) {
+		case *protocol.StreamDone:
+			terminal = true
+			r.log.Info("job finished",
+				"job", job.Job, "model", job.Model,
+				"finish", t.FinishReason,
+				"elapsed",
+				r.cfg.Now().Sub(start).Round(time.Millisecond))
+		case *protocol.StreamError:
+			terminal = true
+			r.log.Warn("job failed",
+				"job", job.Job, "model", job.Model,
+				"code", t.Code,
+				"elapsed",
+				r.cfg.Now().Sub(start).Round(time.Millisecond))
+		case *protocol.JobReject:
+			// The 429 path warns on its own; the frame is the
+			// job's terminal either way.
+			terminal = true
+		}
+		say(m)
+	}
+	defer func() {
+		if !terminal && ctx.Err() != nil {
+			r.log.Info("job cancelled",
+				"job", job.Job, "model", job.Model,
+				"elapsed",
+				r.cfg.Now().Sub(start).Round(time.Millisecond))
+		}
+	}()
 	baseURL, ok := r.cfg.Resolve(job.Model)
 	if !ok {
 		emit(errEvent(job, "no engine endpoint for model "+job.Model))
