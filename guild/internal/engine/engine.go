@@ -28,7 +28,9 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -187,6 +189,15 @@ type endpoint struct {
 	parallel int
 	models   []ModelSpec
 }
+
+// errEmptyBody marks a response whose body carried no answer at
+// all — the decode of an empty or whitespace-only body, after the
+// status check passed. It is distinct from the transport's io.EOF
+// on purpose: a connection that dies before answering also
+// unwraps to io.EOF, and a health probe must not wave that
+// through. The sentinel says where the error came from — the body,
+// not the wire.
+var errEmptyBody = errors.New("empty body")
 
 // slotProbe is one endpoint's /slots answer, trimmed to the two
 // counts the daemon uses. total is the slot count: the admission
@@ -454,7 +465,18 @@ func (s *Supervisor) probeEndpoint(
 		baseURL+"/health",
 		&health,
 	); err != nil {
-		return slotProbe{}, gpu.Device{}, fmt.Errorf("health probe: %w", err)
+		// The health answer is the 200 itself. The contract's table
+		// says the body may carry a device report, and vLLM (a named
+		// engine) answers 200 with no body at all. An empty body is
+		// not a health failure: there is no device report, and the OS
+		// probe labels the node. A broken answer — truncated, wrong
+		// shape, or a connection that dies before answering — is a
+		// different error and still fails the probe. The sentinel
+		// says where the error came from: the empty-body case is the
+		// only one the probe forgives.
+		if !errors.Is(err, errEmptyBody) {
+			return slotProbe{}, gpu.Device{}, fmt.Errorf("health probe: %w", err)
+		}
 	}
 	if health.Device != nil {
 		dev = gpu.Device{
@@ -504,7 +526,18 @@ func (s *Supervisor) getJSON(
 	if out == nil {
 		return nil
 	}
-	return json.NewDecoder(resp.Body).Decode(out)
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		// An empty or whitespace-only body is the contract's
+		// silence, not a broken answer: mark it with the sentinel so
+		// callers can forgive it, and keep every other decode error
+		// (including the transport's own EOF, which unwraps from the
+		// client's error too) as-is.
+		if errors.Is(err, io.EOF) {
+			return errEmptyBody
+		}
+		return err
+	}
+	return nil
 }
 
 func (s *Supervisor) recompute(contentChanged bool) {
