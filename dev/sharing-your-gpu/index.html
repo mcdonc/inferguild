@@ -1256,6 +1256,14 @@ engine software.</p>
 </tbody>
 </table>
 <p>Ollama cannot attach today.</p>
+<p>A single-file format (gguf, rad, a bare safetensors file) in a
+weights directory that holds two of them (an old model's weights
+left beside the new one) needs the <code>file</code> fact: the bare name of
+the container the engine loads, inside the path. Without it the
+lane refuses, since which one the engine loads is not guessable.
+Index-based sets already name their shards, so <code>file</code> does not
+apply to them. <code>setup write</code> and <code>setup check</code> take the same
+<code>--file</code> flag.</p>
 <h3 id="let-the-daemon-find-the-facts">Let the daemon find the facts<a class="headerlink" href="#let-the-daemon-find-the-facts" title="Permanent link">&para;</a></h3>
 <p>The <code>guild setup</code> verbs find the facts for you:</p>
 <ol>
