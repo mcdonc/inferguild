@@ -109,8 +109,11 @@ git-hooks.nix. They run on every commit:
   over 15. Test files are exempt.
 - `golangci-lint` runs dupl (duplicate code, threshold 100 tokens),
   lll (80-column lines), revive (file-length cap), and the
-  unused-code check (#373). It verifies its config on every commit.
-  `.golangci.yml` carries the scope decisions.
+  unused-code check (#373). It also runs the correctness linters:
+  staticcheck, errcheck, errorlint, unparam, gocritic, ineffassign,
+  wastedassign, copyloopvar, and misspell (#425). It verifies its
+  config on every commit. `.golangci.yml` carries the scope
+  decisions.
 - `sqlc` regenerates `internal/ledger/queries/` and fails when the
   committed code drifted. The regenerated files are already in your
   working tree. Stage them and commit.
