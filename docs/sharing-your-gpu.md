@@ -77,12 +77,14 @@ Declare what your engine loads.
 
 Ollama cannot attach today.
 
-A weights directory that holds two containers of one format (an
-old model's weights left beside the new one) needs the `file`
-fact: the bare name of the container the engine loads, inside the
-path. Without it the lane refuses, since which one the engine
-loads is not guessable. `setup write` and `setup check` take the
-same `--file` flag.
+A single-file format (gguf, rad, a bare safetensors file) in a
+weights directory that holds two of them (an old model's weights
+left beside the new one) needs the `file` fact: the bare name of
+the container the engine loads, inside the path. Without it the
+lane refuses, since which one the engine loads is not guessable.
+Index-based sets already name their shards, so `file` does not
+apply to them. `setup write` and `setup check` take the same
+`--file` flag.
 
 ### Let the daemon find the facts
 

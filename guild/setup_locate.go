@@ -351,7 +351,7 @@ func checkSet(container, path, file string) (*setupCheckResult, error) {
 	if err == nil && len(names) > 0 {
 		return factResult(path, container, names)
 	}
-	snap, ok, serr := resolveHFSnapshot(container, path)
+	snap, ok, serr := resolveHFSnapshot(container, path, file)
 	if serr != nil {
 		return nil, serr
 	}
@@ -396,7 +396,7 @@ func factResult(
 }
 
 func resolveHFSnapshot(
-	container, path string,
+	container, path, file string,
 ) (string, bool, error) {
 	snapRoot := filepath.Join(path, "snapshots")
 	fi, err := os.Stat(snapRoot)
@@ -413,7 +413,9 @@ func resolveHFSnapshot(
 			continue
 		}
 		dir := filepath.Join(snapRoot, rev.Name())
-		if names, derr := propose.ContainerFiles(container, dir); derr == nil &&
+		if names, derr := propose.ContainerFilesNamed(
+			container, dir, file,
+		); derr == nil &&
 			len(names) > 0 {
 			hits = append(hits, dir)
 		}

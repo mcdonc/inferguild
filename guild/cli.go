@@ -234,6 +234,9 @@ fresh identity even when one stands.`,
 			"exl2, exl3, nvfp4")
 	cmd.Flags().String("path", "",
 		"the directory the container lies in")
+	cmd.Flags().String("file", "",
+		"the one container file inside --path, when the directory "+
+			"holds several of the format")
 	cmd.Flags().String("quant", "",
 		"the quantization the engine serves")
 	cmd.Flags().Int("context", 0,

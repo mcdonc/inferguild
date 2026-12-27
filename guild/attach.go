@@ -59,6 +59,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	model, _ := cmd.Flags().GetString("model")
 	container, _ := cmd.Flags().GetString("container")
 	path, _ := cmd.Flags().GetString("path")
+	file, _ := cmd.Flags().GetString("file")
 	quant, _ := cmd.Flags().GetString("quant")
 	context, _ := cmd.Flags().GetInt("context")
 	hall, _ := cmd.Flags().GetString("hall")
@@ -77,7 +78,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 
 	if code := attachConfig(cmd, log, model, engineURL, identity, container,
-		path, quant, context, state, enginePath); code != 0 {
+		path, file, quant, context, state, enginePath); code != 0 {
 		return code
 	}
 	if code := attachPin(log, hall, state); code != 0 {
@@ -103,7 +104,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 
 func attachConfig(
 	cmd *cobra.Command, log *slog.Logger,
-	model, engineURL, identity, container, path, quant string,
+	model, engineURL, identity, container, path, file, quant string,
 	context int, state, enginePath string,
 ) int {
 	// The trim happens once, here: both intake halves write the
@@ -150,12 +151,12 @@ func attachConfig(
 		return 0
 	}
 	return attachNewModel(cmd, log, model, engineURL, identity, container,
-		path, quant, context, state, enginePath)
+		path, file, quant, context, state, enginePath)
 }
 
 func attachNewModel(
 	cmd *cobra.Command, log *slog.Logger,
-	model, engineURL, identity, container, path, quant string,
+	model, engineURL, identity, container, path, file, quant string,
 	context int, state, enginePath string,
 ) int {
 	if engineURL == "" {
@@ -178,7 +179,7 @@ func attachNewModel(
 		return 2
 	}
 	res, err := writeConfig(writeInput{
-		id: model, container: container, path: path,
+		id: model, container: container, path: path, file: file,
 		quant: quant, context: context,
 		engineURL: engineURL, identity: identity,
 		state:      state,

@@ -579,6 +579,25 @@ func compareSet(
 	set protocol.ArtifactSet,
 	spec engine.ModelSpec,
 ) error {
+	if spec.File != "" {
+		// The named container must be one the blessed set
+		// carries (#421): a name the set does not hold would
+		// leave the lane measuring a container the entry never
+		// blessed.
+		named := false
+		for _, f := range set.Files {
+			if f.Name == spec.File {
+				named = true
+				break
+			}
+		}
+		if !named {
+			return fmt.Errorf(
+				"file %q is not a file of the accepted %s set — name "+
+					"one of the set's files, or drop --file",
+				spec.File, set.Format)
+		}
+	}
 	for i := range set.Files {
 		f := &set.Files[i]
 		// The name rides in the signed set, but serve time applies

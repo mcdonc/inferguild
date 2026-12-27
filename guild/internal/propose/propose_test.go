@@ -193,6 +193,21 @@ func TestNamedFileMustBeACandidate(t *testing.T) {
 	}
 }
 
+func TestNamedFileRefusesIndexSet(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "model.safetensors.index.json",
+		`{"weight_map": {"blk.0": "model-00001-of-00001.safetensors"}}`)
+	writeFile(t, dir, "model-00001-of-00001.safetensors", "shard")
+	if _, err := ContainerFilesNamed(
+		"safetensors", dir, "model-00001-of-00001.safetensors",
+	); err == nil {
+		t.Fatal("--file accepted on an index set; the index governs")
+	}
+	if _, err := ContainerFiles("safetensors", dir); err != nil {
+		t.Fatalf("index set without --file refused: %v", err)
+	}
+}
+
 func TestSafetensorsSet(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "model.safetensors.index.json",

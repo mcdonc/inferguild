@@ -360,9 +360,10 @@ func oneOf(
 		// The member named the container (#421). It must be a
 		// bare file name inside the directory, and one of the
 		// format's candidates.
-		if file != filepath.Base(file) || file == "." || file == ".." {
+		if err := protocol.ValidateShardName(file); err != nil {
 			return nil, fmt.Errorf(
-				"--file %q names a file inside %s, not a path", file, dir)
+				"--file %q names a file inside %s, not a path: %w",
+				file, dir, err)
 		}
 		for _, n := range found {
 			if n == file {
@@ -414,6 +415,14 @@ func safetensorsSet(
 	}
 	if !hasIndex {
 		return oneOf(names, ".safetensors", container, dir, file)
+	}
+	if file != "" {
+		// The index names the whole set; a --file would claim a
+		// selection the set does not make (#421).
+		return nil, fmt.Errorf(
+			"--file %q does not apply in %s — %s names the set's "+
+				"shards, and the set is measured whole",
+			file, dir, indexName)
 	}
 	b, err := os.ReadFile(filepath.Join(dir, indexName))
 	if err != nil {
