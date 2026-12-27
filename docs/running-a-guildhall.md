@@ -10,6 +10,10 @@ hall. A small VPS is enough.
 - A TLS certificate.
 - An SMTP relay, if you want mail.
 
+This page walks a Linux host. Windows builds of the guildhall
+binary ship in the release set (#418), but the steps below are
+the Linux ones.
+
 ## First boot
 
 Run the hall as its own user. Every step below runs as that user,

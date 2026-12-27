@@ -48,6 +48,34 @@ jobs:
               - '!**/*.md'
               - '!LICENSE'
 
+  # The Windows smoke (#418): the only place anything actually
+  # runs a windows binary. The devenv job's cross-compile step
+  # proves the builds exist; this proves they start — the same
+  # --version smoke the Linux binaries get below. Nix does not run
+  # on a windows runner, so the Go toolchain comes from setup-go
+  # pinned to go.mod's directive (the smoke is version-tolerant —
+  # the nix-pinned toolchain stays the build authority).
+  windows-smoke:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build and smoke-run the windows binaries
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = '0'
+          go build -trimpath -o guild.exe ./guild
+          go build -trimpath -o guildhall.exe ./guildhall
+          .\guild.exe --version
+          .\guildhall.exe --version
+
   # The docs prose lint (issue #204): the AGENTS.md banned-verb tells
   # a script can check — "names <path>", and every form of ride and
   # dial — in the root chapters, docs/, and the READMEs. Deliberately
@@ -95,6 +123,22 @@ jobs:
 
       - name: Build (go build ./...)
         run: devenv shell -- build
+
+      # The Windows builds (#418): both binaries must cross-compile
+      # for every served windows platform — the release set and
+      # the docs' download instructions assume it. A cross-compile
+      # needs no windows runner, only GOOS/GOARCH, so the gate runs
+      # on the host toolchain and fails at PR time instead of the
+      # nightly release.
+      - name: Windows cross-compile (guild and guildhall)
+        run: |
+          devenv shell -- bash -c '
+            set -e
+            for arch in amd64 arm64; do
+              CGO_ENABLED=0 GOOS=windows GOARCH=$arch \
+                go build -trimpath ./guild ./guildhall
+            done
+          '
 
       # The ledger's query layer is generated (sqlc, #32) and the
       # generated Go is committed: a queries.sql edit without a

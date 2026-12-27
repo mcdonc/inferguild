@@ -376,10 +376,11 @@ anchor and already has TLS. The served set carries checksums, and the
 hall's own boot check proves them coherent (#168). (GitHub Releases
 becomes a mirror if the software goes public; it is never a member
 dependency.) Attach-only (#110): the release unit is a
-**guild bundle per platform** — linux/amd64, linux/arm64,
-darwin/arm64 — and nothing else. There is no darwin/amd64. Intel
-Macs get no serving mode. The engine matrix agrees: the flake builds
-for aarch64-darwin only. There is no engine bundle to choose,
+**guild bundle and a guildhall bundle per platform** —
+linux/amd64, linux/arm64, darwin/arm64, windows/amd64, and
+windows/arm64 (#418) — and nothing else. There is no darwin/amd64.
+Intel Macs get no serving mode. The engine matrix agrees: the flake
+builds for aarch64-darwin only. There is no engine bundle to choose,
 download, or trust: the daemon meters an engine the member runs.
 
 One binary, two scopes (#157): the member verbs (`guild join`,

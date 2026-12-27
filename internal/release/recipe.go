@@ -77,8 +77,36 @@ recipe version names:
     tar -xzf /tmp/inferguild-setup/guild-$goos-$goarch.tar.gz \
       -C /tmp/inferguild-setup
 
-An Intel Mac stops here — the guild serves Apple Silicon and Linux
-amd64/arm64 only. Nothing was installed.
+An Intel Mac stops here — the guild serves Apple Silicon, Linux
+amd64/arm64, and Windows amd64/arm64. Nothing was installed.
+
+### Windows
+
+The same fetch and check in PowerShell. The Windows tarball holds
+guild.exe, and an ARM machine swaps every amd64 for arm64:
+
+    $t = "guild-windows-amd64.tar.gz"
+    curl.exe -fsSL <guildhall>/release/$t -o $t
+    curl.exe -fsSL <guildhall>/release/SHA256SUMS -o SHA256SUMS
+    $sum = (Get-FileHash $t -Algorithm SHA256).Hash.ToLower()
+    $pat = [regex]::Escape($t) + '$'
+    $m = Select-String -Path SHA256SUMS -Pattern $pat
+    $want = ""
+    if ($m) { $want = $m.Line.Split(' ')[0] }
+    if ($sum -eq $want) {
+      tar -xzf $t
+    } else {
+      Write-Output "checksum failed: the download is tampered"
+      Write-Output "nothing was installed"
+    }
+
+Windows 10 from the April 2018 update on ships curl.exe and
+tar.exe, and the block uses them. PowerShell's Get-FileHash stands
+in for sha256sum. A hall serving a set older than this one has no
+windows line in the sums, and the check answers with the same
+failure message. The verbs below run as .\guild.exe from the same
+directory, and the state dir default is
+%USERPROFILE%\.local\state\guild.
 
 ## 2. Probe: what does the engine actually serve?
 
@@ -163,13 +191,15 @@ means the daemon will boot this.
 ` + "`setup schema`" + ` prints the config's whole shape when a field
 is unclear. A new model reaches the daemon at its next restart —
 Linux: systemctl restart guild; macOS: launchctl
-kickstart -k system/guild.
+kickstart -k system/guild; Windows: restart the task that runs
+the daemon.
 
 ## 7. Run
 
 The rest is the operator's platform: the service (systemd,
-launchd, the NixOS module) runs the daemon with the identity and
-config attach wrote. The daemon offers its models and serves.
+launchd, Task Scheduler, the NixOS module) runs the daemon with
+the identity and config attach wrote. The daemon offers its
+models and serves.
 ` + "`guild status`" + ` shows where it stands;
 ` + "`guild pause`" + ` gives the member's GPU back,
 any time, in seconds.

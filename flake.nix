@@ -66,13 +66,14 @@
           version = self.shortRev or self.dirtyShortRev or "unknown";
         };
         # The pinned Go toolchain (this flake's own nixpkgs), for
-        # the release job's guild staging (#54): cross-compiles
-        # the CGO-free guild for every served platform.
+        # the release job's staging (#54, #418): cross-compiles
+        # the CGO-free guild and guildhall for every served platform.
         go = (pkgsFor system).go;
 
-        # The release set (#168): the guild tarballs per served
-        # platform, the version stamp, the pinned public key, and
-        # the checksum index — built from this same source, so a
+        # The release set (#168, #418): the guild and guildhall
+        # tarballs per served platform, the version stamp, the
+        # pinned public key, and the checksum index — built from
+        # this same source, so a
         # guildhall host points releaseDir at this output's store
         # path and a lock bump moves the daemon and the set
         # together. The set's store name stays stable across

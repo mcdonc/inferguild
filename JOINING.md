@@ -192,7 +192,8 @@ One command takes a bare machine to a serving node. Nothing here
 needs root. The daemon runs as you, on a state directory you own.
 Attach runs as the same user (you, or the account you made for
 the daemon). The state directory lives in your home:
-`~/.local/state/guild` on Linux. It is the daemon's whole
+`~/.local/state/guild` on Linux and
+`%USERPROFILE%\.local\state\guild` on Windows. It is the daemon's whole
 configuration after attach: `node.json` holds the identity,
 `engine.json` the engine config, and `catalog.pub` the pinned
 trust root. The pin stands once: a re-run keeps it. Upgrading
@@ -245,6 +246,34 @@ tampered download cannot fall through to it. macOS ships
 `shasum`, not `sha256sum`; the `sum` line handles both. One file
 is checked, not the whole set.
 
+On Windows the same fetch and the same gate, in PowerShell. The
+Windows tarball holds `guild.exe`, and an ARM machine swaps every
+`amd64` for `arm64`:
+
+```powershell
+curl.exe -fsSL https://guildhall.example/release/guild-windows-amd64.tar.gz -o guild-windows-amd64.tar.gz
+curl.exe -fsSL https://guildhall.example/release/SHA256SUMS -o SHA256SUMS
+$sum = (Get-FileHash guild-windows-amd64.tar.gz -Algorithm SHA256).Hash.ToLower()
+$m = Select-String -Path SHA256SUMS -Pattern 'guild-windows-amd64\.tar\.gz$'
+$want = ""
+if ($m) { $want = $m.Line.Split(' ')[0] }
+if ($sum -eq $want) {
+  tar -xzf guild-windows-amd64.tar.gz
+  .\guild.exe attach `
+    --engine-url http://127.0.0.1:8000 --model qwen3-32b `
+    --container gguf --path C:\models\qwen3-32b `
+    --quant q4_k_m --context 32768 --hall https://guildhall.example
+} else {
+  Write-Output "checksum failed: the download is tampered — nothing was extracted"
+}
+```
+
+Windows 10 from the April 2018 update on ships `curl.exe` and
+`tar.exe`, and the block uses them. PowerShell's `Get-FileHash`
+stands in for `sha256sum`.
+The attach is the same four facts; only the path separators
+change.
+
 One requirement sits here. The daemon speaks plain HTTP to your engine and
 sends no credentials. An engine that demands an API key cannot join yet
 (#153). If yours is key-protected, exempt loopback (`127.0.0.1`) at your
@@ -252,7 +281,8 @@ front proxy, or point the daemon at a listener that needs no key. A
 key-protected engine refuses the health check, and nothing
 attaches.
 
-The one-liner runs on Linux and on Apple Silicon Macs. An Intel Mac
+The one-liner runs on Linux, on Apple Silicon Macs, and on
+Windows. An Intel Mac
 gets no serving mode: the club's engines build for Apple Silicon
 only. (The member verbs — join, tokens, the tab — run anywhere Go
 builds.)
@@ -350,8 +380,8 @@ the state dir, and nothing needs sudo.
        curl -fsSL https://<your guildhall>/release/guild-$goos-$goarch.tar.gz \
          | tar -xz -C /tmp/inferguild-setup
 
-   An Intel Mac stops here: the club serves Apple Silicon and Linux
-   amd64/arm64 only. Nothing was installed.
+   An Intel Mac stops here: the club serves Apple Silicon, Linux
+   amd64/arm64, and Windows amd64/arm64. Nothing was installed.
 2. **Probe** asks the engine what it serves:
    `/tmp/inferguild-setup/guild setup probe --engine-url …`. The
    ids arrive with best-effort weights-path hints, and a context

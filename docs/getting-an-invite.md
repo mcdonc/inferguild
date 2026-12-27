@@ -48,9 +48,10 @@ You are a member now.
 ## Get the guild binary
 
 The member verbs live in the `guild` binary. The hall serves a
-release set under `/release`. The set holds one tarball per
-platform, plus the `SHA256SUMS` checksum file. Linux x86, Linux
-ARM, and Apple Silicon Macs get a tarball. An Intel Mac does not.
+release set under `/release`. The set holds one `guild` and one
+`guildhall` tarball per platform, plus the `SHA256SUMS` checksum
+file. Linux x86, Linux ARM, Apple Silicon Macs, and Windows x86
+and ARM machines get a tarball. An Intel Mac does not.
 
 The invite mail carries a signup link. The link starts with
 the hall's URL. The page after you join shows a one-liner for
@@ -62,6 +63,22 @@ curl -fsSL https://guildhall.example/release/guild-$(uname -s | tr A-Z a-z)-$(un
 
 The `guild` binary unpacks into the current directory. Move it
 somewhere on your `PATH`, or run it as `./guild`.
+
+### On Windows
+
+The same fetch in PowerShell. The Windows tarball holds
+`guild.exe`, and the commands below call it that way. An ARM
+machine swaps every `amd64` for `arm64`:
+
+```powershell
+curl.exe -fsSL https://guildhall.example/release/guild-windows-amd64.tar.gz -o guild-windows-amd64.tar.gz
+tar -xzf guild-windows-amd64.tar.gz
+.\guild.exe --version
+```
+
+Windows 10 from the April 2018 update on ships `curl.exe` and
+`tar.exe` with the system, and the commands above use them. Move
+`guild.exe` somewhere on your `PATH`, or run it as `.\guild.exe`.
 
 Some halls serve no release set. Ask the founder for the install
 command.
@@ -91,6 +108,26 @@ fi
 
 The `if` gates the unpack. A failed check extracts nothing and
 runs nothing.
+
+On Windows the same check, in PowerShell — `Get-FileHash` stands
+in for `sha256sum`:
+
+```powershell
+curl.exe -fsSL https://guildhall.example/release/guild-windows-amd64.tar.gz -o guild-windows-amd64.tar.gz
+curl.exe -fsSL https://guildhall.example/release/SHA256SUMS -o SHA256SUMS
+$sum = (Get-FileHash guild-windows-amd64.tar.gz -Algorithm SHA256).Hash.ToLower()
+$m = Select-String -Path SHA256SUMS -Pattern 'guild-windows-amd64\.tar\.gz$'
+$want = ""
+if ($m) { $want = $m.Line.Split(' ')[0] }
+if ($sum -eq $want) {
+  tar -xzf guild-windows-amd64.tar.gz
+} else {
+  Write-Output "checksum failed: the download is tampered — nothing was extracted"
+}
+```
+
+The `if` gates the unpack here too. A failed check extracts
+nothing and runs nothing.
 
 ## Rather use a terminal?
 

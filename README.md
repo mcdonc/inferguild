@@ -195,7 +195,9 @@ The full threat table, the disclosure ladder, and the deferred pieces:
   rung, leak canaries. macOS support moves here too: the
   LaunchDaemon install path and the Mac pass over the docs
   (#107's installer work starts there).
-  Phase 0 installs and documents Linux only.
+  Phase 0's documented install path is Linux. The release set
+  itself already carries Linux, Apple Silicon, and Windows
+  builds (#418), and the download docs cover all three.
 - **Phase 2:** direct peer-to-peer transport, so the guildhall stops
   relaying content.
 - **Phase 3 (optional):** 70B+ models sharded across machines,

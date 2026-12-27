@@ -1,9 +1,12 @@
-# The release workflow (attach-only, #110): the guild distributes one
-# artifact class — the daemon — for the platforms it serves. There
+# The release workflow (attach-only, #110): the guild
+# distributes two artifact classes — the member command and
+# the guildhall — for the platforms it serves. There
 # is no engine matrix to build, verify, or sign: every daemon meters
 # an engine the member runs (ENGINES.md's attach chapter), so
-# the release set is serving nodes, one checksum index, and the
-# pinned public half.
+# the release set is serving binaries, one checksum index, and the
+# pinned public half. Windows builds land with #418: the set
+# carries windows/amd64 and windows/arm64 tarballs beside the
+# others, holding a .exe each.
 #
 # Triggers: nightly (a fresh set always exists), version tags, and
 # manual dispatch. The mock lane re-runs here — a release commit
@@ -71,14 +74,16 @@ jobs:
       # uses.
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
-      # The daemon binaries the release channel serves (#54): one
-      # tarball per GOOS/GOARCH, member name `daemon`,
+      # The binaries the release channel serves (#54, #418): one
+      # `guild` and one `guildhall` tarball per GOOS/GOARCH,
       # version-stamped. Attach-only (#110): there is no engine
-      # archive to stage beside them — the set is serving nodes, the
-      # version stamp, the public key, and one SHA256SUMS.
+      # archive to stage beside them — the set is serving binaries,
+      # the version stamp, the public key, and one SHA256SUMS.
       # darwin is arm64 only (#107): Intel Macs get no daemon, the
       # same shape the engine matrix excludes (aarch64-darwin only).
-      - name: Build the daemon binaries for every served platform
+      # windows tarballs carry a .exe (cmd and PowerShell run
+      # PATHEXT names); every other platform stays bare.
+      - name: Build the binaries for every served platform
         run: |
           set -euo pipefail
           mkdir -p release
@@ -92,12 +97,19 @@ jobs:
           # normalization covers it and the full-tag shape alike.)
           version=${version#guild-}
           version="v${version#v}"
-          for platform in linux/amd64 linux/arm64 darwin/arm64; do
+          for platform in \
+            linux/amd64 linux/arm64 darwin/arm64 \
+            windows/amd64 windows/arm64; do
             goos=${platform%/*}; goarch=${platform#*/}
+            ext=""
+            if [ "$goos" = windows ]; then ext=".exe"; fi
             tmp=$(mktemp -d)
-            CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch "$go" build -trimpath \
-              -ldflags "-X main.version=$version" -o "$tmp/guild" ./guild
-            tar czf "release/guild-$goos-$goarch.tar.gz" -C "$tmp" guild
+            for cmd in guild guildhall; do
+              CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch "$go" build -trimpath \
+                -ldflags "-X main.version=$version" -o "$tmp/$cmd$ext" ./$cmd
+              tar czf "release/$cmd-$goos-$goarch.tar.gz" \
+                -C "$tmp" "$cmd$ext"
+            done
           done
           printf '%s\n' "$version" > release/guild.version
 
@@ -106,7 +118,10 @@ jobs:
           set -euo pipefail
           mkdir -p release
           cp keys/guild-engine-signing.pub release/
-          test "$(ls release/*.tar.gz | wc -l)" -eq 3
+          # Five platforms, two binaries (#418): the count pins the
+          # matrix — a dropped platform fails here, not in a
+          # member's download.
+          test "$(ls release/*.tar.gz | wc -l)" -eq 10
 
           (cd release && sha256sum *.tar.gz guild.version > SHA256SUMS)
           ls -la release/
@@ -121,16 +136,19 @@ jobs:
           echo "release tag: $tag"
           if ! gh release view "$tag" > /dev/null 2>&1; then
             gh release create "$tag" --title "guild $version (attach-only)" \
-              --notes "The guild's member command for every served platform.
+              --notes "The guild and guildhall binaries for every served
+          platform: linux amd64/arm64, darwin arm64, and windows
+          amd64/arm64 (#418 — the windows tarballs hold a .exe).
 
           The daemon meters an engine the member runs (attach-only,
           #110) — no engine bundles ship. Verify the download with
-          \`sha256sum -c SHA256SUMS\`."
+          \`sha256sum -c SHA256SUMS\`; on windows, \`Get-FileHash\`
+          answers the same check."
           fi
           gh release upload "$tag" release/* --clobber
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: daemon-release
+          name: release-set
           path: release/
           retention-days: 90
