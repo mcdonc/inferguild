@@ -32,7 +32,9 @@ func main() {
 		log.Error("smtpsink: opening the out file", "err", err)
 		os.Exit(1)
 	}
-	defer f.Close()
+	// The accept loop never returns and every failure path is
+	// an os.Exit, so no deferred close would ever run; the
+	// process exit closes the fd.
 	var mu sync.Mutex
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {

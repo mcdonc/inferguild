@@ -62,12 +62,7 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 		protocol.AssuranceHashVerified,
 	} {
 		if err := validateBootFlags(
-			"l",
 			"t",
-			false,
-			"",
-			"",
-			"",
 			"",
 			"",
 			"",
@@ -94,12 +89,7 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 		"hash-verifed",
 	} {
 		err := validateBootFlags(
-			"l",
 			"t",
-			false,
-			"",
-			"",
-			"",
 			"",
 			"",
 			"",
@@ -125,12 +115,7 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 func TestChallengesFlagValidation(t *testing.T) {
 
 	if err := validateBootFlags(
-		"l",
 		"t",
-		false,
-		"",
-		"",
-		"",
 		"",
 		"",
 		"",
@@ -151,14 +136,9 @@ func TestChallengesFlagValidation(t *testing.T) {
 	}
 
 	if err := validateBootFlags(
-		"l",
 		"t",
-		false,
-		"",
-		"",
 		"",
 		"k",
-		"",
 		"",
 		"",
 		-100,
@@ -177,12 +157,7 @@ func TestChallengesFlagValidation(t *testing.T) {
 	}
 
 	if err := validateBootFlags(
-		"l",
 		"t",
-		false,
-		"",
-		"",
-		"",
 		"",
 		"",
 		"",
@@ -203,14 +178,9 @@ func TestChallengesFlagValidation(t *testing.T) {
 	}
 
 	if err := validateBootFlags(
-		"l",
 		"t",
-		false,
-		"",
-		"",
 		"",
 		"k",
-		"",
 		"",
 		"",
 		-100,
@@ -228,14 +198,9 @@ func TestChallengesFlagValidation(t *testing.T) {
 		t.Error("zero --challenge-interval was accepted")
 	}
 	if err := validateBootFlags(
-		"l",
 		"t",
-		false,
-		"",
-		"",
 		"",
 		"k",
-		"",
 		"",
 		"",
 		-100,

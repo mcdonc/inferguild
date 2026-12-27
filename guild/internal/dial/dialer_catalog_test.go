@@ -106,7 +106,7 @@ func TestCatalogUpdatePassedToCallback(t *testing.T) {
 		return nil
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	wait()
 
@@ -133,7 +133,7 @@ func TestCatalogRefusalKeptSessionAlive(t *testing.T) {
 		return errors.New("refused: signature did not verify")
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	wait()
 
@@ -157,7 +157,7 @@ func TestCatalogUnwiredWarns(t *testing.T) {
 	cfg := dialjobConfig(f.url())
 	cfg.Log = newLockedLogger(logBuf)
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	wait()
 

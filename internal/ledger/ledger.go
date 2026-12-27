@@ -389,7 +389,7 @@ func migrate(db *sql.DB) error {
 			return fmt.Errorf("begin migration v%d: %w", version, err)
 		}
 		if _, err := tx.Exec(stmt); err != nil {
-			tx.Rollback()
+			_ = tx.Rollback()
 			return fmt.Errorf("apply migration v%d: %w", version, err)
 		}
 		// The version row rides the DDL's transaction. OR IGNORE keeps
@@ -401,7 +401,7 @@ func migrate(db *sql.DB) error {
 				" (version, applied_at) VALUES (?, ?)",
 			version, formatTS(time.Now()),
 		); err != nil {
-			tx.Rollback()
+			_ = tx.Rollback()
 			return fmt.Errorf("record migration v%d: %w", version, err)
 		}
 		if err := tx.Commit(); err != nil {

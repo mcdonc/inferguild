@@ -48,13 +48,12 @@ func TestCapDispatchesVerbatim(t *testing.T) {
 		cfg.Billing = &relay.Billing{Catalog: thinkerCatalog()}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertiseDigest(protocol.NodeStateActive, "m-think", 1, "sha256:think")
+	n.advertiseDigest("m-think", 1, "sha256:think")
 	waitActive(t, h, "n_a")
 	jobs := serveEvents(
 		n,
 		[]string{"the answer"},
 		protocol.UsageReport{PromptTokens: 4, OutputTokens: 1},
-		"stop",
 	)
 
 	resp := postChat(
@@ -111,7 +110,6 @@ func TestNoCatalogStillVerbatim(t *testing.T) {
 		n,
 		[]string{"plain"},
 		protocol.UsageReport{PromptTokens: 4, OutputTokens: 1},
-		"stop",
 	)
 	resp := postChat(
 		t, srv, chatBody("m-q4", "hi", true, `"max_tokens":200`),
@@ -171,13 +169,12 @@ func TestAliasFoldsVerbatim(t *testing.T) {
 		cfg.Billing = &relay.Billing{Catalog: thinkerCatalog()}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	n.advertiseDigest(protocol.NodeStateActive, "m-think", 1, "sha256:think")
+	n.advertiseDigest("m-think", 1, "sha256:think")
 	waitActive(t, h, "n_a")
 	jobs := serveEvents(
 		n,
 		[]string{"alias answer"},
 		protocol.UsageReport{PromptTokens: 4, OutputTokens: 1},
-		"stop",
 	)
 
 	resp := postChat(

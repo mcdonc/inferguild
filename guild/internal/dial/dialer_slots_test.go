@@ -64,9 +64,9 @@ func (b *blockingJobs) waitStarted(t *testing.T, n int) {
 // frames are the session-start ad (consumed first, or eaten by a
 // recvType's capacity-skip before the dones are read) and this
 // poke.
-func waitIdleAd(t *testing.T, p *framePump, d time.Duration) {
+func waitIdleAd(t *testing.T, p *framePump) {
 	t.Helper()
-	deadline := time.After(d)
+	deadline := time.After(2 * time.Second)
 	for {
 		select {
 		case fr, ok := <-p.ch:
@@ -89,10 +89,10 @@ func waitIdleAd(t *testing.T, p *framePump, d time.Duration) {
 // with. With the heartbeat parked long, nothing new arrives
 // unprompted, and the quiet window outlasts any loop iteration
 // caught mid-send.
-func drainAds(t *testing.T, p *framePump, quiet time.Duration) {
+func drainAds(t *testing.T, p *framePump) {
 	t.Helper()
 	for {
-		deadline := time.After(quiet)
+		deadline := time.After(150 * time.Millisecond)
 		select {
 		case fr, ok := <-p.ch:
 			if !ok {
@@ -161,7 +161,7 @@ func TestJobStartRejectedWhenOverloaded(t *testing.T) {
 		close(blocked.release)
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
-		waitIdleAd(t, pump, 2*time.Second)
+		waitIdleAd(t, pump)
 		f.send(conn, jobStartFrame("j_o4"))
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
 	})
@@ -173,7 +173,7 @@ func TestJobStartRejectedWhenOverloaded(t *testing.T) {
 		return slotsReport(2)
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	blocked.waitStarted(t, 2)
@@ -248,7 +248,7 @@ func TestOverloadGatePoolsPerEndpoint(t *testing.T) {
 			map[string]string{"mock-1": "e1", "mock-2": "e2"}
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	// j_pa and j_pb hold the 2-slot pool; j_pd never parks
@@ -302,7 +302,7 @@ func TestOverloadGateSharesPoolAcrossModels(t *testing.T) {
 			map[string]string{"mock-1": "shared", "mock-2": "shared"}
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	blocked.waitStarted(t, 2)
@@ -349,7 +349,7 @@ func TestOverloadedGateResizesOnAdvertisement(t *testing.T) {
 		}
 
 		slots.Store(2)
-		drainAds(t, pump, 150*time.Millisecond)
+		drainAds(t, pump)
 		d.Notify()
 		pump.recvCapacity(t, 2*time.Second)
 		f.send(conn, jobStartFrame("j_r3"))
@@ -365,7 +365,7 @@ func TestOverloadedGateResizesOnAdvertisement(t *testing.T) {
 		return slotsReport(int(slots.Load()))
 	}
 	d = dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	blocked.waitStarted(t, 2)
@@ -401,7 +401,7 @@ func TestCancelledJobFreesPermit(t *testing.T) {
 		<-started
 		f.send(conn, jobCancelFrame("j_c1"))
 		<-canceled
-		waitIdleAd(t, pump, 2*time.Second)
+		waitIdleAd(t, pump)
 
 		f.send(conn, jobStartFrame("j_c2"))
 		done := pump.recvType(
@@ -433,7 +433,7 @@ func TestCancelledJobFreesPermit(t *testing.T) {
 		return slotsReport(1)
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	select {
@@ -481,7 +481,7 @@ func TestChallengeClaimsCapacityPermit(t *testing.T) {
 		// is the release proof, and the retried dispatch runs.
 		close(held)
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
-		waitIdleAd(t, pump, 2*time.Second)
+		waitIdleAd(t, pump)
 		f.send(conn, challengeDispatchFrame("ch_retry"))
 		res := pump.recvType(
 			t,
@@ -521,7 +521,7 @@ func TestChallengeClaimsCapacityPermit(t *testing.T) {
 		return slotsReport(1)
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	select {
@@ -560,7 +560,7 @@ func TestOverloadGateUnwired(t *testing.T) {
 	cfg := dialjobConfig(f.url())
 	cfg.Jobs = blocked.Run // Slots stays nil
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	blocked.waitStarted(t, 4)
@@ -608,7 +608,7 @@ func TestOverloadGateHoldsClaimedPoolAcrossRemap(t *testing.T) {
 		// The remap lands as a refresh: report 2 answers e2:1 with
 		// mock-1 moved onto it, and e1 dropped (closed).
 		mode.Store(2)
-		drainAds(t, pump, 150*time.Millisecond)
+		drainAds(t, pump)
 		d.Notify()
 		pump.recvCapacity(t, 2*time.Second)
 
@@ -631,7 +631,7 @@ func TestOverloadGateHoldsClaimedPoolAcrossRemap(t *testing.T) {
 		// pool it was claimed from.
 		close(releaseR1)
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
-		waitIdleAd(t, pump, 2*time.Second)
+		waitIdleAd(t, pump)
 
 		// The pin: e2's permit is still the challenge's. A release
 		// that re-resolved mock-1 at retirement would have freed e2
@@ -692,7 +692,7 @@ func TestOverloadGateHoldsClaimedPoolAcrossRemap(t *testing.T) {
 			map[string]string{"mock-1": "e2"}
 	}
 	d = dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	select {
@@ -736,7 +736,7 @@ func TestOverloadGateShrinkRefusesUntilReturn(t *testing.T) {
 		<-started
 		<-started
 		slots.Store(1)
-		drainAds(t, pump, 150*time.Millisecond)
+		drainAds(t, pump)
 		d.Notify()
 		pump.recvCapacity(t, 2*time.Second)
 
@@ -753,7 +753,7 @@ func TestOverloadGateShrinkRefusesUntilReturn(t *testing.T) {
 		close(release12)
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
-		waitIdleAd(t, pump, 2*time.Second)
+		waitIdleAd(t, pump)
 		f.send(conn, jobStartFrame("j_h4"))
 		<-started // j_h4 holds the one permit the shrink left
 		f.send(conn, jobStartFrame("j_h5"))
@@ -791,7 +791,7 @@ func TestOverloadGateShrinkRefusesUntilReturn(t *testing.T) {
 		return slotsReport(int(slots.Load()))
 	}
 	d = dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	select {
@@ -839,7 +839,7 @@ func TestOverloadGateUnknownModelClaimsLargestPool(t *testing.T) {
 		// too, and stays closed after the permit returns (the pool
 		// is closed, not deleted — its count is zero).
 		mode.Store(2)
-		drainAds(t, pump, 150*time.Millisecond)
+		drainAds(t, pump)
 		d.Notify()
 		pump.recvCapacity(t, 2*time.Second)
 		f.send(conn, jobStartModelFrame("j_f3", "mystery-70b"))
@@ -854,7 +854,7 @@ func TestOverloadGateUnknownModelClaimsLargestPool(t *testing.T) {
 
 		close(blocked.release)
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
-		waitIdleAd(t, pump, 2*time.Second)
+		waitIdleAd(t, pump)
 		f.send(conn, jobStartModelFrame("j_f4", "mystery-70b"))
 		rej = pump.recvType(
 			t,
@@ -880,7 +880,7 @@ func TestOverloadGateUnknownModelClaimsLargestPool(t *testing.T) {
 		return nil, nil
 	}
 	d = dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	blocked.waitStarted(t, 1)
@@ -927,7 +927,7 @@ func TestOverloadGateClampsNegativeSource(t *testing.T) {
 		return slotsReport(-3)
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	select {
@@ -974,7 +974,7 @@ func TestPausedOutranksOverloaded(t *testing.T) {
 		return slotsReport(0)
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	select {

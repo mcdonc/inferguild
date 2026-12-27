@@ -473,9 +473,9 @@ func (d *Dialer) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		failures = d.nextFailureCount(failures, ran, err)
+		failures = d.nextFailureCount(failures, ran)
 		wait := d.cfg.Jitter(d.backoff(failures))
-		d.logRetry(failures, ran, err, wait)
+		d.logRetry(failures, err, wait)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -486,7 +486,7 @@ func (d *Dialer) Run(ctx context.Context) error {
 	}
 }
 
-func (d *Dialer) nextFailureCount(failures int, ran bool, err error) int {
+func (d *Dialer) nextFailureCount(failures int, ran bool) int {
 	if ran {
 		return 1
 	}
@@ -495,12 +495,11 @@ func (d *Dialer) nextFailureCount(failures int, ran bool, err error) int {
 
 func (d *Dialer) logRetry(
 	failures int,
-	ran bool,
 	err error,
 	wait time.Duration,
 ) {
-	switch {
-	case failures == 1:
+	switch failures {
+	case 1:
 		if _, _, ok := d.creds.Current(); !ok {
 			d.log.Warn("no node identity stored; run `guild attach`",
 				"backoff", wait)

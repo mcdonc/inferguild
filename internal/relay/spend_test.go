@@ -47,12 +47,12 @@ func waitEntries(t *testing.T, s *ledger.Store, n int) []ledger.Entry {
 func wantSpendEntry(
 	t *testing.T,
 	e ledger.Entry,
-	debit, credit, job, node, model string,
+	debit, credit, job, model string,
 	groats int64,
 ) {
 	t.Helper()
 	if e.Debit != debit || e.Credit != credit || e.Kind != "spend" ||
-		e.Job != job || e.Node != node || e.Model != model || e.Groats != groats {
+		e.Job != job || e.Node != "n_a" || e.Model != model || e.Groats != groats {
 		t.Fatalf(
 			"entry = %+v, want spend %s → %s, %d groats, job %s on %s (%s)",
 			e,
@@ -60,7 +60,7 @@ func wantSpendEntry(
 			credit,
 			groats,
 			job,
-			node,
+			"n_a",
 			model,
 		)
 	}
@@ -149,7 +149,6 @@ func TestAbsentMaxTokensPricedAtDefault(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false, `"max_tokens":1000`))
@@ -191,7 +190,6 @@ func TestFloorRowOverridesConfigDefault(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
@@ -243,7 +241,6 @@ func TestSpendPostsDoubleEntry(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -264,7 +261,7 @@ func TestSpendPostsDoubleEntry(t *testing.T) {
 			)
 		}
 		want := groatsFor(row.Prompt+row.Output, 1)
-		wantSpendEntry(t, es[0], "dev", "op", job.Job, "n_a", "m-q4", want)
+		wantSpendEntry(t, es[0], "dev", "op", job.Job, "m-q4", want)
 		if bal, err := led.Balance("dev"); err != nil || bal != -want {
 			t.Fatalf(
 				"dev balance %d (err %v), want −%d — spending goes negative",
@@ -320,7 +317,6 @@ func TestUnboundNodeSelfDeals(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -335,7 +331,7 @@ func TestUnboundNodeSelfDeals(t *testing.T) {
 		row := waitMetered(t, led, job.Job)
 		es := waitEntries(t, led, 1)
 		want := groatsFor(row.Prompt+row.Output, 1)
-		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "n_a", "m-q4", want)
+		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "m-q4", want)
 		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
 			t.Fatalf(
 				"balance %d (err %v), want 0 — a self-dealt entry moves nothing",
@@ -394,7 +390,7 @@ func TestStreamErrorPostsSpend(t *testing.T) {
 	wantPrompt, wantOutput := wantCounts(t, body, "partial ", "words")
 	row := waitMetered(t, led, <-jobIDs)
 	es := waitEntries(t, led, 1)
-	wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-q4",
+	wantSpendEntry(t, es[0], "dev", "dev", row.Job, "m-q4",
 		groatsFor(wantPrompt+wantOutput, 250))
 }
 
@@ -466,7 +462,7 @@ func TestClientGonePostsSpend(t *testing.T) {
 	job := <-jobIDs
 	row := waitMetered(t, led, job)
 	es := waitEntries(t, led, 1)
-	wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-q4",
+	wantSpendEntry(t, es[0], "dev", "dev", row.Job, "m-q4",
 		groatsFor(wantPrompt+wantOutput, 250))
 }
 
@@ -626,7 +622,6 @@ func TestFloorBoundaryEqualityPasses(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
@@ -674,7 +669,6 @@ func TestSpendPricesAtTheServedRung(t *testing.T) {
 		t,
 		h,
 		n,
-		protocol.NodeStateActive,
 		protocol.AssuranceDeclared,
 		"",
 	)
@@ -683,7 +677,6 @@ func TestSpendPricesAtTheServedRung(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
@@ -747,7 +740,6 @@ func TestSelfDealtJobBypassesFloorGate(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -765,7 +757,7 @@ func TestSelfDealtJobBypassesFloorGate(t *testing.T) {
 		row := waitMetered(t, led, job.Job)
 		es := waitEntries(t, led, 1)
 		want := groatsFor(row.Prompt+row.Output, 1)
-		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "n_a", "m-q4", want)
+		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "m-q4", want)
 		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
 			t.Fatalf(
 				"balance %d (err %v), want 0 — the self-dealt entry moves nothing",
@@ -881,7 +873,6 @@ func TestUnboundNodeBypassesFloorGate(t *testing.T) {
 		n,
 		[]string{"hello guild"},
 		protocol.UsageReport{},
-		"stop",
 	)
 	resp := postChat(t, srv, body)
 	if resp.StatusCode != http.StatusOK {
@@ -898,7 +889,7 @@ func TestUnboundNodeBypassesFloorGate(t *testing.T) {
 		row := waitMetered(t, led, job.Job)
 		es := waitEntries(t, led, 1)
 		want := groatsFor(row.Prompt+row.Output, 1)
-		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "n_a", "m-q4", want)
+		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "m-q4", want)
 		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
 			t.Fatalf("balance %d (err %v), want 0", bal, err)
 		}

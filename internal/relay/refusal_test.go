@@ -227,6 +227,6 @@ func TestCompletedEmptyAnswerBillsThePrompt(t *testing.T) {
 
 	es := waitEntries(t, led, 1)
 	wantPrompt, _ := wantCounts(t, body)
-	wantSpendEntry(t, es[0], "dev", "dev", row.Job, "n_a", "m-q4",
+	wantSpendEntry(t, es[0], "dev", "dev", row.Job, "m-q4",
 		groatsFor(wantPrompt, 250))
 }

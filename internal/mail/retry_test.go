@@ -241,8 +241,8 @@ func greylistOnce(conn net.Conn) {
 	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
-	w.WriteString("220 greylist relay ready\r\n")
-	w.Flush()
+	_, _ = w.WriteString("220 greylist relay ready\r\n")
+	_ = w.Flush()
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
@@ -252,11 +252,11 @@ func greylistOnce(conn net.Conn) {
 		switch {
 		case strings.HasPrefix(cmd, "EHLO"),
 			strings.HasPrefix(cmd, "HELO"):
-			w.WriteString("250-greylist greets you\r\n250 OK\r\n")
-			w.Flush()
+			_, _ = w.WriteString("250-greylist greets you\r\n250 OK\r\n")
+			_ = w.Flush()
 		case strings.HasPrefix(cmd, "MAIL FROM:"):
-			w.WriteString("450 4.7.1 try again later\r\n")
-			w.Flush()
+			_, _ = w.WriteString("450 4.7.1 try again later\r\n")
+			_ = w.Flush()
 			return
 		}
 	}
@@ -271,8 +271,8 @@ func (g *greylistRelay) serveOne(conn net.Conn) {
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
 	say := func(line string) {
-		w.WriteString(line + "\r\n")
-		w.Flush()
+		_, _ = w.WriteString(line + "\r\n")
+		_ = w.Flush()
 	}
 	say("220 greylist relay ready")
 	var body strings.Builder

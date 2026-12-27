@@ -357,9 +357,13 @@ func checkSet(container, path, file string) (*setupCheckResult, error) {
 	}
 	if ok {
 		names, derr := propose.ContainerFilesNamed(container, snap, file)
-		if derr != nil || len(names) == 0 {
+		if derr != nil {
+			return nil, fmt.Errorf("%s in %s: %w", container, snap, derr)
+		}
+		if len(names) == 0 {
 			return nil, fmt.Errorf(
-				"%s in %s: %v", container, snap, derr)
+				"%s in %s: the snapshot holds no file named %s",
+				container, snap, file)
 		}
 		res, ferr := factResult(snap, container, names)
 		if res != nil {
@@ -368,7 +372,7 @@ func checkSet(container, path, file string) (*setupCheckResult, error) {
 		return res, ferr
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s in %s: %v", container, path, err)
+		return nil, fmt.Errorf("%s in %s: %w", container, path, err)
 	}
 	return nil, fmt.Errorf(
 		"%s in %s: the directory holds no set for that container",

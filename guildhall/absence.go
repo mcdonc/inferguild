@@ -210,14 +210,7 @@ func (s *absenceSweeper) sweep() {
 	if s.stopped() {
 		return
 	}
-	t, err := s.snapshot()
-	if err != nil {
-		s.log.Warn(
-			"absence sweep skipped — the next tick retries",
-			"err", err,
-		)
-		return
-	}
+	t := s.snapshot()
 	s.forgetUntracked(t)
 	if s.stopped() {
 		return
@@ -240,7 +233,7 @@ func (s *absenceSweeper) sweep() {
 	s.sweepFounder(t)
 }
 
-func (s *absenceSweeper) snapshot() (*absenceTick, error) {
+func (s *absenceSweeper) snapshot() *absenceTick {
 	t := &absenceTick{now: s.now()}
 	t.today = t.now.UTC().Format("2006-01-02")
 	t.cat = make(map[string]bool)
@@ -251,7 +244,7 @@ func (s *absenceSweeper) snapshot() (*absenceTick, error) {
 	for _, n := range s.nodes() {
 		t.nodes[n.ID] = n
 	}
-	return t, nil
+	return t
 }
 
 func (s *absenceSweeper) forgetUntracked(t *absenceTick) {
@@ -333,11 +326,12 @@ func (s *absenceSweeper) forgetSeenRows(
 
 func (s *absenceSweeper) drop(what, a, b string) {
 	var err error
-	if b == "" {
+	switch {
+	case b == "":
 		err = s.led.DropAbsenceNode(a)
-	} else if what == "seen model" {
+	case what == "seen model":
 		err = s.led.DropAbsenceSeen(a, b)
-	} else {
+	default:
 		err = s.led.DropAbsenceEpisode(a, b)
 	}
 	if err != nil {
@@ -410,7 +404,7 @@ type modelLast struct {
 
 func (s *absenceSweeper) sweepOwner(t *absenceTick) {
 	perNode, undecided := s.ownerQuiet(t)
-	nodeEps, pending := s.ownerEpisodes(t, perNode, undecided)
+	nodeEps, pending := s.ownerEpisodes(perNode, undecided)
 	s.mailOwners(t, nodeEps, pending)
 }
 
@@ -457,7 +451,6 @@ func (s *absenceSweeper) ownerQuiet(
 }
 
 func (s *absenceSweeper) ownerEpisodes(
-	t *absenceTick,
 	perNode map[string]*quiet,
 	undecided map[string]bool,
 ) (map[string]ledger.AbsenceEpisode, map[string][]string) {

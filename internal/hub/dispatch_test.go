@@ -11,13 +11,13 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-func testJobStart(jobID string) *protocol.JobStart {
+func testJobStart() *protocol.JobStart {
 	return &protocol.JobStart{
 		Envelope: protocol.Envelope{
 			V: protocol.Version, Type: protocol.TypeJobStart,
 			MID: "rl_1", TS: time.Now().UTC(),
 		},
-		Job:   jobID,
+		Job:   "j_1",
 		Model: "m-q4",
 		Request: protocol.ChatRequest{
 			Messages: []protocol.ChatMessage{
@@ -27,23 +27,19 @@ func testJobStart(jobID string) *protocol.JobStart {
 	}
 }
 
-func connectNode(
-	t *testing.T,
-	srv *httptest.Server,
-	nodeID string,
-) *testClient {
+func connectNode(t *testing.T, srv *httptest.Server) *testClient {
 	t.Helper()
 	c := dialNode(t, srv, true)
-	c.send(t, testHello(nodeID, testToken))
+	c.send(t, testHello(testNodeID, testToken))
 	expectWelcome(t, c)
 	return c
 }
 
 func TestSendDeliversToLiveSession(t *testing.T) {
 	h, srv := startTestHub(t, nil)
-	c := connectNode(t, srv, testNodeID)
+	c := connectNode(t, srv)
 
-	if err := h.Send(testNodeID, testJobStart("j_1")); err != nil {
+	if err := h.Send(testNodeID, testJobStart()); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	msg := c.recvFrame(t, 2*time.Second)
@@ -62,20 +58,20 @@ func TestSendDeliversToLiveSession(t *testing.T) {
 func TestSendToNodeWithoutSession(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 
-	if err := h.Send("n_nope", testJobStart("j_1")); !errors.Is(
+	if err := h.Send("n_nope", testJobStart()); !errors.Is(
 		err,
 		hub.ErrNodeOffline,
 	) {
 		t.Fatalf("unknown node: want ErrNodeOffline, got %v", err)
 	}
 
-	c := connectNode(t, srv, testNodeID)
+	c := connectNode(t, srv)
 	c.close()
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected
 	})
-	if err := h.Send(testNodeID, testJobStart("j_1")); !errors.Is(
+	if err := h.Send(testNodeID, testJobStart()); !errors.Is(
 		err,
 		hub.ErrNodeOffline,
 	) {
@@ -105,13 +101,13 @@ func TestSendWaitsForHandshake(t *testing.T) {
 	t.Cleanup(held.unhold)
 	held.waitParked(t)
 	// Registered, handshake not finished: Send can find the session.
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, ok := h.Get(testNodeID)
 		return ok && n.Connected
 	})
 
 	sent := make(chan error, 1)
-	go func() { sent <- h.Send(testNodeID, testJobStart("j_1")) }()
+	go func() { sent <- h.Send(testNodeID, testJobStart()) }()
 
 	// The frame must not jump the handshake: nothing reaches the
 	// node while its welcome has not gone out.
@@ -154,7 +150,7 @@ func TestSendFailsWhenSessionDiesMidHandshake(t *testing.T) {
 	held.waitParked(t)
 
 	sent := make(chan error, 1)
-	go func() { sent <- h.Send(testNodeID, testJobStart("j_1")) }()
+	go func() { sent <- h.Send(testNodeID, testJobStart()) }()
 	c.recvNothing(t, 150*time.Millisecond)
 
 	c.close()
@@ -210,7 +206,7 @@ func TestOnFrameReceivesUnhandledFrames(t *testing.T) {
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.OnFrame = rec.onFrame
 	})
-	c := connectNode(t, srv, testNodeID)
+	c := connectNode(t, srv)
 
 	c.send(t, testCapacity(protocol.NodeStateActive))
 	c.send(t, &protocol.StreamDelta{
@@ -243,13 +239,13 @@ func TestOnFrameSeesUnknownTypes(t *testing.T) {
 			}
 		}
 	})
-	c := connectNode(t, srv, testNodeID)
+	c := connectNode(t, srv)
 
 	c.sendRaw(t, mustJSON(map[string]any{
 		"v": protocol.Version, "type": "model.load", "mid": "bd_9",
 		"ts": time.Now().UTC().Format(time.RFC3339Nano), "model": "m-q4",
 	}))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		return unknown == 1
@@ -268,12 +264,12 @@ func (d *downRecorder) onNodeDown(nodeID string) {
 	d.downs = append(d.downs, nodeID)
 }
 
-func (d *downRecorder) count(nodeID string) int {
+func (d *downRecorder) count() int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	n := 0
 	for _, id := range d.downs {
-		if id == nodeID {
+		if id == testNodeID {
 			n++
 		}
 	}
@@ -285,19 +281,18 @@ func TestOnNodeDownFiresOnDisconnect(t *testing.T) {
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.OnNodeDown = down.onNodeDown
 	})
-	c := connectNode(t, srv, testNodeID)
+	c := connectNode(t, srv)
 	c.close()
 	waitFor(
 		t,
-		2*time.Second,
-		func() bool { return down.count(testNodeID) == 1 },
+		func() bool { return down.count() == 1 },
 	)
 
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected
 	})
-	if got := down.count(testNodeID); got != 1 {
+	if got := down.count(); got != 1 {
 		t.Fatalf("OnNodeDown fired %d times for one session", got)
 	}
 }
@@ -307,18 +302,17 @@ func TestOnNodeDownFiresOnReplacement(t *testing.T) {
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.OnNodeDown = down.onNodeDown
 	})
-	c1 := connectNode(t, srv, testNodeID)
+	c1 := connectNode(t, srv)
 	c1.send(t, testCapacity(protocol.NodeStateActive))
 
-	c2 := connectNode(t, srv, testNodeID)
+	c2 := connectNode(t, srv)
 	c2.send(t, testCapacity(protocol.NodeStateActive))
 	waitFor(
 		t,
-		2*time.Second,
-		func() bool { return down.count(testNodeID) == 1 },
+		func() bool { return down.count() == 1 },
 	)
 
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, ok := nodeState(t, h, testNodeID)
 		return ok && n.Connected && n.State == protocol.NodeStateActive &&
 			n.Capacity != nil
@@ -329,7 +323,7 @@ func TestAttachRewiresHandlers(t *testing.T) {
 	rec := &frameRecorder{}
 	down := &downRecorder{}
 	h, srv := startTestHub(t, nil)
-	c := connectNode(t, srv, testNodeID)
+	c := connectNode(t, srv)
 
 	h.Attach(rec.onFrame, down.onNodeDown)
 
@@ -344,8 +338,7 @@ func TestAttachRewiresHandlers(t *testing.T) {
 	c.close()
 	waitFor(
 		t,
-		2*time.Second,
-		func() bool { return down.count(testNodeID) == 1 },
+		func() bool { return down.count() == 1 },
 	)
 }
 
@@ -353,7 +346,7 @@ func TestAttachRewiresHandlers(t *testing.T) {
 // panic, session unharmed — the pre-relay hub behavior.
 func TestOnFrameNilIsPlainIgnore(t *testing.T) {
 	h, srv := startTestHub(t, nil)
-	c := connectNode(t, srv, testNodeID)
+	c := connectNode(t, srv)
 
 	c.send(t, &protocol.StreamDone{
 		Envelope: protocol.Envelope{

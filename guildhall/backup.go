@@ -83,9 +83,9 @@ func ensureBackupDir(dir string) error {
 	}
 	name := probe.Name()
 	if err := probe.Close(); err != nil {
-		os.Remove(name)
+		_ = os.Remove(name)
 		return fmt.Errorf("backup dir %s is not writable: %w", dir, err)
 	}
-	os.Remove(name)
+	_ = os.Remove(name)
 	return nil
 }

@@ -13,7 +13,6 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/credstore"
-	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/membertoken"
 )
@@ -23,7 +22,6 @@ func memberHall(t *testing.T) (
 	*ledger.Store,
 	membertoken.Store,
 	apikey.Store,
-	*hub.Hub,
 ) {
 	t.Helper()
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
@@ -33,7 +31,6 @@ func memberHall(t *testing.T) (
 	t.Cleanup(func() { _ = led.Close() })
 	memberTokens := credstore.NewMemberTokens(led)
 	toks := credstore.NewAPIKeys(led)
-	h := hub.New(hub.Config{})
 	if err := led.EnsureMember("ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
@@ -43,7 +40,7 @@ func memberHall(t *testing.T) (
 	mountMemberRoutes(mux, msurf)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return srv, led, memberTokens, toks, h
+	return srv, led, memberTokens, toks
 }
 
 func memberDo(
@@ -88,7 +85,7 @@ func mintedInvitation(
 }
 
 func TestRedeemMintsOnce(t *testing.T) {
-	srv, led, memberTokens, _, _ := memberHall(t)
+	srv, led, memberTokens, _ := memberHall(t)
 	inv := mintedInvitation(t, led, "cy", "inv_TESTCREW23")
 
 	sc, body := memberDo(t, srv, "", "POST",
@@ -133,7 +130,7 @@ func TestRedeemMintsOnce(t *testing.T) {
 // one member-token row, and the transaction (not a hand-undo)
 // is what emptied them (#232).
 func TestRedeemGrantsExactlyOnceUnderRace(t *testing.T) {
-	srv, led, _, _, _ := memberHall(t)
+	srv, led, _, _ := memberHall(t)
 	inv := mintedInvitation(t, led, "cy", "inv_RACECREW99")
 
 	const racers = 8
@@ -197,7 +194,7 @@ func TestRedeemGrantsExactlyOnceUnderRace(t *testing.T) {
 }
 
 func TestRedeemRefuses(t *testing.T) {
-	srv, led, _, _, _ := memberHall(t)
+	srv, led, _, _ := memberHall(t)
 	wrong := mintedInvitation(t, led, "cy", "inv_WR9NGNAME2")
 
 	rsc, rbody := memberDo(t, srv, "", "POST",
@@ -227,7 +224,7 @@ func TestRedeemRefuses(t *testing.T) {
 }
 
 func TestTokenMintIsMemberScoped(t *testing.T) {
-	srv, _, memberTokens, toks, _ := memberHall(t)
+	srv, _, memberTokens, toks := memberHall(t)
 
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	bobToken := mustMemberToken(t, memberTokens, "bob")
@@ -267,7 +264,7 @@ func TestTokenMintIsMemberScoped(t *testing.T) {
 }
 
 func TestTabIsTheMembersOwn(t *testing.T) {
-	srv, led, memberTokens, _, _ := memberHall(t)
+	srv, led, memberTokens, _ := memberHall(t)
 	if err := led.EnsureMember("dev"); err != nil {
 		t.Fatalf("EnsureMember(dev): %v", err)
 	}
@@ -304,7 +301,7 @@ func TestTabIsTheMembersOwn(t *testing.T) {
 }
 
 func TestTabCarriesOnlyTheNewestEntries(t *testing.T) {
-	srv, led, memberTokens, _, _ := memberHall(t)
+	srv, led, memberTokens, _ := memberHall(t)
 	if err := led.EnsureMember("dev"); err != nil {
 		t.Fatalf("EnsureMember(dev): %v", err)
 	}
@@ -345,7 +342,7 @@ func TestTabCarriesOnlyTheNewestEntries(t *testing.T) {
 }
 
 func TestAddressLandsInTheLedger(t *testing.T) {
-	srv, led, memberTokens, _, _ := memberHall(t)
+	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 
 	sc, body := memberDo(t, srv, adaToken, "POST", "/account/address",
@@ -420,7 +417,7 @@ func TestAddressLandsInTheLedger(t *testing.T) {
 }
 
 func TestNodeMintRoutePinsTheShapes(t *testing.T) {
-	srv, led, memberTokens, _, _ := memberHall(t)
+	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 
 	sc, body := memberDo(t, srv, adaToken, "POST", "/nodes", "")
@@ -498,7 +495,7 @@ func mustMemberToken(
 }
 
 func TestFounderTokenRoutes(t *testing.T) {
-	srv, led, memberTokens, toks, _ := memberHall(t)
+	srv, led, memberTokens, toks := memberHall(t)
 	if err := led.EnsureMember("brin"); err != nil {
 		t.Fatalf("EnsureMember(brin): %v", err)
 	}

@@ -116,7 +116,7 @@ func TestLookupSeparatesUnknownFromFault(t *testing.T) {
 
 func TestNodeTokensLifecycle(t *testing.T) {
 	led := openLedger(t)
-	var s *credstore.NodeTokens = credstore.NewNodeTokens(led)
+	s := credstore.NewNodeTokens(led)
 	var _ identity.Store = s
 
 	if err := s.Mint("n_1", "ntok_a"); err != nil {

@@ -75,7 +75,7 @@ func mintGuild(identity, modelID, modelPath string) (*guild, error) {
 		return nil, err
 	}
 	fail := func(err error) (*guild, error) {
-		os.RemoveAll(dir)
+		_ = os.RemoveAll(dir)
 		return nil, err
 	}
 	pubDER, err := x509.MarshalPKIXPublicKey(pub)
@@ -127,7 +127,7 @@ func mintGuild(identity, modelID, modelPath string) (*guild, error) {
 	return &guild{identity: identity, dir: dir, store: store}, nil
 }
 
-func (g *guild) close() { os.RemoveAll(g.dir) }
+func (g *guild) close() { _ = os.RemoveAll(g.dir) }
 
 type superviseStart struct {
 	sup  *engine.Supervisor
@@ -189,8 +189,8 @@ func (g *guild) startSupervisor(
 	if err := eng.Start(); err != nil {
 		return nil, fmt.Errorf("start %s: %w", argv[0], err)
 	}
-	engDone := make(chan error, 1)
-	go func() { engDone <- eng.Wait() }()
+	engDone := make(chan struct{}, 1)
+	go func() { _ = eng.Wait(); engDone <- struct{}{} }()
 
 	sup := engine.New(engine.Config{
 		Identity:       g.identity,
@@ -205,12 +205,13 @@ func (g *guild) startSupervisor(
 		BenchTimeout:   2 * time.Minute,
 		Log:            log,
 	})
-	done := make(chan error, 1)
+	done := make(chan struct{}, 1)
 	runCtx, cancel := context.WithCancel(ctx)
-	go func() { done <- sup.Run(runCtx) }()
+	go func() { _ = sup.Run(runCtx); done <- struct{}{} }()
 	stop := func() {
 		cancel()
-		eng.Process.Kill()
+		// The kill is best-effort: the process may already be gone.
+		_ = eng.Process.Kill()
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):

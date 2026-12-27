@@ -46,7 +46,7 @@ func TestEmptyHealthBodyIsActive(t *testing.T) {
 	cfg := urlConfig(srv.URL)
 	cfg.Parallel = 2 // the no-/slots fallback: the configured concurrency
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 
 	poll(t, "active behind an empty-body /health", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
@@ -88,7 +88,7 @@ func TestTruncatedHealthBodyIsUnhealthy(t *testing.T) {
 	cfg := urlConfig(srv.URL)
 	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 
 	// The probe ran and failed it: the alert names the health probe,
 	// and the node never reaches active on a broken answer.
@@ -133,7 +133,7 @@ func TestDeadConnectionHealthProbeFails(t *testing.T) {
 	cfg := urlConfig("http://" + ln.Addr().String())
 	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
 	s := engine.New(cfg)
-	stop := runSupervisor(t, s)
+	stop, _ := runSupervisor(t, s)
 
 	poll(t, "the dead endpoint's health-probe alert logged", 2*time.Second,
 		func() bool {

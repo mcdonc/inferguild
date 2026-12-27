@@ -124,8 +124,8 @@ func TestResolveConfigBadValuesNameTheKey(t *testing.T) {
 			want: "auth",
 		},
 		"unknown key is refused": {
-			body: "adress: typo\n",
-			want: "adress",
+			body: "nosuchkey: typo\n",
+			want: "nosuchkey",
 		},
 		"non-scalar value is refused": {
 			body: "rate:\n  - 1\n  - 2\n",

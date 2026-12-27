@@ -17,6 +17,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -35,7 +36,8 @@ func main() {
 		os.Exit(1)
 	}
 	if err := check(*path); err != nil {
-		if fs, ok := err.(*findings); ok {
+		var fs *findings
+		if errors.As(err, &fs) {
 			for _, f := range fs.list {
 				fmt.Printf("ledgercheck: %s\n", f)
 			}

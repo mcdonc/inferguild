@@ -63,7 +63,7 @@ func startMisbehavStack(
 ) *misbehavStack {
 	t.Helper()
 
-	cl := newCatalogLoop(t, "mock-8b-q4")
+	cl := newCatalogLoop(t)
 	logBuf := &syncBuffer{}
 	log := slog.New(slog.NewTextHandler(logBuf, nil))
 
@@ -174,9 +174,9 @@ func startMisbehavStack(
 	}
 }
 
-func chatPost(t *testing.T, url, body string) (int, string) {
+func chatPost(t *testing.T, url string) (int, string) {
 	t.Helper()
-	resp, err := http.Post(url, "application/json", strings.NewReader(body))
+	resp, err := http.Post(url, "application/json", strings.NewReader(mbBody))
 	if err != nil {
 		t.Fatalf("POST: %v", err)
 	}
@@ -299,7 +299,7 @@ func TestMisbehavingHangMidStream(t *testing.T) {
 	})
 	s := startMisbehavStack(t, handler, true)
 
-	code, body := chatPost(t, s.srv.URL+"/v1/chat/completions", mbBody)
+	code, body := chatPost(t, s.srv.URL+"/v1/chat/completions")
 	if code != http.StatusOK {
 		t.Fatalf("status %d — the stream opened before the wedge", code)
 	}
@@ -325,7 +325,7 @@ func TestMisbehavingHangMidStream(t *testing.T) {
 	}
 
 	// The node survived: a second job works.
-	code2, body2 := chatPost(t, s.srv.URL+"/v1/chat/completions", mbBody)
+	code2, body2 := chatPost(t, s.srv.URL+"/v1/chat/completions")
 	if code2 != http.StatusOK || !strings.Contains(body2, "[DONE]") {
 		t.Errorf("second job after the hang: %d %q", code2, body2)
 	}
@@ -360,7 +360,7 @@ func TestMisbehavingLyingUsage(t *testing.T) {
 	})
 	s := startMisbehavStack(t, handler, true)
 
-	code, _ := chatPost(t, s.srv.URL+"/v1/chat/completions", mbBody)
+	code, _ := chatPost(t, s.srv.URL+"/v1/chat/completions")
 	if code != http.StatusOK {
 		t.Fatalf("status %d", code)
 	}
@@ -427,7 +427,7 @@ func TestMisbehavingWrongModelName(t *testing.T) {
 		t.Fatal("node went active against an engine that does not serve the model")
 	}
 
-	code, body := chatPost(t, s.srv.URL+"/v1/chat/completions", mbBody)
+	code, body := chatPost(t, s.srv.URL+"/v1/chat/completions")
 	if code == http.StatusOK {
 		t.Errorf(
 			"the gateway routed a job to a node whose engine 404s "+
@@ -464,7 +464,7 @@ func TestMisbehavingGarbageChunks(t *testing.T) {
 	})
 	s := startMisbehavStack(t, handler, true)
 
-	code, body := chatPost(t, s.srv.URL+"/v1/chat/completions", mbBody)
+	code, body := chatPost(t, s.srv.URL+"/v1/chat/completions")
 	if code != http.StatusOK {
 		t.Fatalf("status %d — the stream opened before the garbage", code)
 	}
@@ -507,7 +507,7 @@ func TestMisbehavingSlowEngine(t *testing.T) {
 	})
 	s := startMisbehavStack(t, handler, true)
 
-	code, body := chatPost(t, s.srv.URL+"/v1/chat/completions", mbBody)
+	code, body := chatPost(t, s.srv.URL+"/v1/chat/completions")
 	if code != http.StatusOK || !strings.Contains(body, "[DONE]") {
 		t.Errorf("first job behind a slow engine: %d %q", code, body)
 	}
@@ -587,7 +587,7 @@ func TestMisbehavingPauseDuringHang(t *testing.T) {
 		node, _ := s.h.Get("n_mb")
 		return node.State == protocol.NodeStateActive
 	})
-	code, body2 := chatPost(t, s.srv.URL+"/v1/chat/completions", mbBody)
+	code, body2 := chatPost(t, s.srv.URL+"/v1/chat/completions")
 	if code != http.StatusOK || !strings.Contains(body2, "[DONE]") {
 		t.Errorf("job after pause-during-hang + resume: %d %q", code, body2)
 	}

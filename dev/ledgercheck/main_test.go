@@ -8,6 +8,7 @@ package main
 // counts and no findings.
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -92,8 +93,8 @@ func TestSpendWithoutMeteredRowFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("a spend entry with no metering row passed the check")
 	}
-	fs, ok := err.(*findings)
-	if !ok {
+	var fs *findings
+	if !errors.As(err, &fs) {
 		t.Fatalf("check returned %T, want *findings", err)
 	}
 	if len(fs.list) != 1 {
@@ -118,8 +119,8 @@ func TestBoxOverdrawnFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("an overdrawn box passed the check")
 	}
-	fs, ok := err.(*findings)
-	if !ok {
+	var fs *findings
+	if !errors.As(err, &fs) {
 		t.Fatalf("check returned %T, want *findings", err)
 	}
 	if len(fs.list) != 1 {

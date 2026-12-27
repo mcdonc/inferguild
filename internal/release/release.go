@@ -164,9 +164,8 @@ func (c *Channel) Handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		f, err := os.Open(
-			a.path,
-		) //nolint:gosec // path is built from the verified whitelist
+		// a.path is built from the verified whitelist.
+		f, err := os.Open(a.path)
 		if err != nil {
 			http.Error(
 				w,
@@ -446,9 +445,8 @@ func mapKeys(sums map[string]string) []string {
 }
 
 func fileSha256(path string) (string, error) {
-	f, err := os.Open(
-		path,
-	) //nolint:gosec // path is built from the verified whitelist
+	// path is built from the verified whitelist.
+	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}

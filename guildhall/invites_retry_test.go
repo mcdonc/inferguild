@@ -99,10 +99,7 @@ func TestInviteMailRetryDoesNotBlockTheHandler(t *testing.T) {
 	// The first attempt did fire: the send rides its own
 	// goroutine, and the loop's first knock reaches the relay.
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if grey.callCount() >= 1 {
-			break
-		}
+	for grey.callCount() < 1 {
 		if time.Now().After(deadline) {
 			t.Fatal("the soft-rejecting relay was never contacted")
 		}
@@ -133,10 +130,7 @@ func TestInviteMailSuccessLineRidesTheSend(t *testing.T) {
 		t.Fatalf("the relay accepted mail to %q", msg.to)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if strings.Contains(sink.String(), "invite mailed") {
-			break
-		}
+	for !strings.Contains(sink.String(), "invite mailed") {
 		if time.Now().After(deadline) {
 			t.Fatalf("no success line after the relay accepted:\n%s",
 				sink.String())

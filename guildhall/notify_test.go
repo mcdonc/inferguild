@@ -59,8 +59,8 @@ func (s *scratchRelay) serveOne(conn net.Conn) {
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
 	say := func(line string) {
-		w.WriteString(line + "\r\n")
-		w.Flush()
+		_, _ = w.WriteString(line + "\r\n")
+		_ = w.Flush()
 	}
 	say("220 scratch relay ready")
 	var msg scratchMsg
@@ -241,10 +241,7 @@ func TestFounderMailDeadRelay(t *testing.T) {
 	intake("n_daemon", laneFrame())
 
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if strings.Contains(sink.String(), "founder notice failed") {
-			break
-		}
+	for !strings.Contains(sink.String(), "founder notice failed") {
 		if time.Now().After(deadline) {
 			t.Fatalf("no warning line for the dead relay:\n%s", sink.String())
 		}
@@ -298,7 +295,6 @@ func TestNotifyValidate(t *testing.T) {
 		{email: "founder@g.example"},
 		{email: "founder@g.example", from: "hall@g.example"},
 	} {
-		c := c
 		if err := (&c).validate(); err != nil {
 			t.Errorf("validate(%+v) = %v, want nil", c, err)
 		}

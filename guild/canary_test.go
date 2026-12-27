@@ -85,7 +85,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	fmt.Fprintln(os.Stderr, stderrControl)
 	fmt.Println(stdoutControl)
 
-	cl := newCatalogLoop(t, canaryModel)
+	cl := newCatalogLoop(t)
 	h := hub.New(
 		hub.Config{
 			Tokens:  map[string]string{canaryNodeID: canaryToken},
@@ -160,7 +160,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 		srv.URL+"/v1/chat/completions",
 		"application/json",
 		strings.NewReader(
-			chatBodyE2E(canaryModel, "please answer about "+promptMarker, true),
+			chatBodyE2E("please answer about "+promptMarker, true),
 		),
 	)
 	if err != nil {
@@ -175,7 +175,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 		if p == "[DONE]" {
 			continue
 		}
-		_, c, _ := decodeChoice(t, p)
+		c, _ := decodeChoice(t, p)
 		reply.WriteString(c)
 	}
 
@@ -210,7 +210,9 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	cancel()
 	for _, ch := range []<-chan error{dialDone, engDone} {
 		select {
-		case <-ch:
+		case err := <-ch:
+			// The wait asserts the stop, not the exit error.
+			_ = err
 		case <-time.After(2 * time.Second):
 			t.Errorf("component did not stop")
 		}

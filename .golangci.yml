@@ -1,6 +1,8 @@
 # golangci-lint — the consolidation home for linting as code lands (#2+).
 # Enabled: duplicate-code detection, the file-length cap (#9), the
-# 80-column line-length gate (#98), and the unused-code check (#373).
+# 80-column line-length gate (#98), the unused-code check (#373), and
+# the static-analysis set of #425 (staticcheck, errcheck, errorlint,
+# unparam, gocritic, ineffassign, wastedassign, copyloopvar, misspell).
 #
 # Scope decision (issue #3): dupl and the gocyclo pre-commit hook run on
 # *runtime code only* — test files are excluded from both. Test
@@ -21,15 +23,39 @@
 # and darwin today. Generated code gets no exclusion: a query defined
 # but never wired into Go should die, and the fix lives in the .sql,
 # not at the finding site.
+#
+# Scope decision (#425): errcheck runs with Close and the fmt.Fprint
+# family excluded, so its signal is calls like Rollback and Remove.
+# The fmt family is excluded by symbol (errcheck matches those
+# exactly); Close is excluded by message text, because errcheck's
+# symbol matching is per receiver type and this tree closes through
+# dozens of types. The issue cap is lifted for the same reason it was
+# widened: a capped run hides findings behind an arbitrary cut.
 version: "2"
+
+# The default cap of 50 issues per linter hid real findings behind
+# an arbitrary cut (#425): errcheck and unparam each hit the cap on
+# this tree. Run everything, fix everything.
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
 
 linters:
   default: none
   enable:
+    - copyloopvar
     - dupl
+    - errcheck
+    - errorlint
+    - gocritic
+    - ineffassign
     - lll
+    - misspell
     - revive
+    - staticcheck
+    - unparam
     - unused
+    - wastedassign
 
   settings:
     dupl:
@@ -54,9 +80,30 @@ linters:
       # long URLs, embedded one-line fixtures — split with string
       # concatenation, which preserves the value exactly.
       line-length: 80
+    errcheck:
+      # The fmt.Fprint family returns (n, error), and the error of a
+      # failed write to a buffer or a terminal is not actionable at
+      # the call site (#425). errcheck matches these symbols exactly,
+      # so they are listed here; Close is excluded by message text in
+      # the rules below instead, for the receiver-type reason the
+      # header comment gives.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
 
   exclusions:
     rules:
+      # errcheck's signal is calls like Rollback and Remove (#425).
+      # Close returns are excluded here by message text: a failed
+      # close of a file or a connection rarely changes what the
+      # caller does next, and errcheck's symbol exclusion cannot
+      # express "any type's Close" — it matches one receiver type at
+      # a time. CloseNow is the same family: the immediate close of
+      # a connection, whose error is as unactionable as Close's.
+      - linters:
+          - errcheck
+        text: "Error return value of .*(Close|CloseNow)` is not checked"
       # Runtime code only.
       - path: _test\.go
         linters:

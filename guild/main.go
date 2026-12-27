@@ -451,7 +451,7 @@ func dialPath(resolved, stateDir string) string {
 // state it landed on, and exit. No daemon is a clear error, not a
 // hang and not a silence — exit 1, the socket's path named.
 func runControl(
-	log *slog.Logger, cmdName string, cmd *cobra.Command, args []string,
+	log *slog.Logger, cmdName string, cmd *cobra.Command,
 ) int {
 	stateDir, _ := cmd.Flags().GetString("state")
 	path := socketPath(stateDir)

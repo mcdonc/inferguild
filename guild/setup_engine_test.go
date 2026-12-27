@@ -275,7 +275,7 @@ func brokenBodyServer(t *testing.T) string {
 			"HTTP/1.1 200 OK\r\n" +
 				"Content-Length: 50\r\n\r\n{\"data\":"))
 		if tcp, ok := conn.(*net.TCPConn); ok {
-			tcp.SetLinger(0)
+			_ = tcp.SetLinger(0)
 		}
 		_ = conn.Close()
 	}()

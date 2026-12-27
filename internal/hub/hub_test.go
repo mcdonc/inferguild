@@ -158,7 +158,7 @@ func (c *testClient) recvNothing(t *testing.T, d time.Duration) {
 	}
 }
 
-func (c *testClient) recvErr(t *testing.T, d time.Duration) {
+func (c *testClient) recvErr(t *testing.T) {
 	t.Helper()
 	select {
 	case m := <-c.frames:
@@ -166,8 +166,8 @@ func (c *testClient) recvErr(t *testing.T, d time.Duration) {
 	case err := <-c.errs:
 
 		_ = err
-	case <-time.After(d):
-		t.Fatalf("connection still open after %v", d)
+	case <-time.After(2 * time.Second):
+		t.Fatalf("connection still open after 2s")
 	}
 }
 
@@ -199,16 +199,16 @@ func expectWelcome(t *testing.T, c *testClient) *protocol.Welcome {
 }
 
 // waitFor polls cond until it holds or the timeout dies.
-func waitFor(t *testing.T, d time.Duration, cond func() bool) {
+func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(d)
+	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return
 		}
 		time.Sleep(2 * time.Millisecond)
 	}
-	t.Fatalf("condition not met within %v", d)
+	t.Fatalf("condition not met within 2s")
 }
 
 // nodeState polls the registry for id's state.
@@ -306,7 +306,7 @@ func TestSessionHappyPath(t *testing.T) {
 	}
 
 	c.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Connected && n.State == protocol.NodeStateActive
 	})
@@ -348,7 +348,7 @@ func TestSessionHappyPath(t *testing.T) {
 	}
 
 	c.close()
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected && n.State == hub.StateOffline
 	})
@@ -377,7 +377,7 @@ func TestVersionMatrix(t *testing.T) {
 				return
 			}
 			expectError(t, c, tc.code)
-			c.recvErr(t, 2*time.Second)
+			c.recvErr(t)
 		})
 	}
 }
@@ -423,12 +423,12 @@ func TestAuthFailures(t *testing.T) {
 	if strings.Contains(e.Message, "ntok_nobody") {
 		t.Errorf("error message echoes the offered token: %q", e.Message)
 	}
-	c.recvErr(t, 2*time.Second)
+	c.recvErr(t)
 
 	c2 := dialNode(t, srv, true)
 	c2.send(t, testHello(testNodeID, "ntok_wrong_token"))
 	expectError(t, c2, protocol.CodeAuthFailed)
-	c2.recvErr(t, 2*time.Second)
+	c2.recvErr(t)
 
 	if log := logBuf.String(); strings.Contains(log, "ntok_wrong_token") ||
 		strings.Contains(log, testToken) {
@@ -450,9 +450,9 @@ func TestAuthFailureUnderLiveNodeIdDoesNotFireNodeDown(t *testing.T) {
 		cfg.OnNodeDown = down.onNodeDown
 	})
 	// The live session: connected, advertising, carrying jobs.
-	c1 := connectNode(t, srv, testNodeID)
+	c1 := connectNode(t, srv)
 	c1.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Connected && n.State == protocol.NodeStateActive
 	})
@@ -461,11 +461,11 @@ func TestAuthFailureUnderLiveNodeIdDoesNotFireNodeDown(t *testing.T) {
 	c2 := dialNode(t, srv, true)
 	c2.send(t, testHello(testNodeID, "ntok_wrong_token"))
 	expectError(t, c2, protocol.CodeAuthFailed)
-	c2.recvErr(t, 2*time.Second)
+	c2.recvErr(t)
 	// The failed dial's cleanup is asynchronous: give it time to
 	// run if it is going to, then hold the line.
 	time.Sleep(500 * time.Millisecond)
-	if got := down.count(testNodeID); got != 0 {
+	if got := down.count(); got != 0 {
 		t.Fatalf(
 			"OnNodeDown fired %d time(s) for a dial that never "+
 				"registered — a bad-token hello must not end the live "+
@@ -489,8 +489,7 @@ func TestAuthFailureUnderLiveNodeIdDoesNotFireNodeDown(t *testing.T) {
 	c1.close()
 	waitFor(
 		t,
-		2*time.Second,
-		func() bool { return down.count(testNodeID) == 1 },
+		func() bool { return down.count() == 1 },
 	)
 }
 
@@ -516,12 +515,12 @@ func TestHelloAuthenticatesAgainstFingerprintStore(t *testing.T) {
 	c2 := dialNode(t, srv, true)
 	c2.send(t, testHello(testNodeID, "ntok_wrong_token"))
 	expectError(t, c2, protocol.CodeAuthFailed)
-	c2.recvErr(t, 2*time.Second)
+	c2.recvErr(t)
 
 	c3 := dialNode(t, srv, true)
 	c3.send(t, testHello(testNodeID, identity.Fingerprint(testToken)))
 	expectError(t, c3, protocol.CodeAuthFailed)
-	c3.recvErr(t, 2*time.Second)
+	c3.recvErr(t)
 }
 
 func TestBadFrameKeepsSession(t *testing.T) {
@@ -543,7 +542,7 @@ func TestBadFrameKeepsSession(t *testing.T) {
 	expectError(t, c, protocol.CodeBadMessage)
 
 	c.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == protocol.NodeStateActive
 	})
@@ -575,7 +574,7 @@ func TestUnknownTypeIgnored(t *testing.T) {
 	c.recvNothing(t, 150*time.Millisecond)
 
 	c.send(t, testCapacity(protocol.NodeStatePaused))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == protocol.NodeStatePaused
 	})
@@ -596,14 +595,14 @@ func TestRegistryStateTransitions(t *testing.T) {
 	} {
 		c.send(t, testCapacity(state))
 		want := state
-		waitFor(t, 2*time.Second, func() bool {
+		waitFor(t, func() bool {
 			n, _ := nodeState(t, h, testNodeID)
 			return n.State == want
 		})
 	}
 
 	c.close()
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == hub.StateOffline
 	})
@@ -615,7 +614,7 @@ func TestSnapshotIsolation(t *testing.T) {
 	c.send(t, testHello(testNodeID, testToken))
 	expectWelcome(t, c)
 	c.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Capacity != nil
 	})
@@ -639,7 +638,7 @@ func TestDuplicateDialReplaces(t *testing.T) {
 	c1.send(t, testHello(testNodeID, testToken))
 	expectWelcome(t, c1)
 	c1.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == protocol.NodeStateActive
 	})
@@ -647,10 +646,10 @@ func TestDuplicateDialReplaces(t *testing.T) {
 	c2 := dialNode(t, srv, true)
 	c2.send(t, testHello(testNodeID, testToken))
 	expectWelcome(t, c2)
-	c1.recvErr(t, 2*time.Second)
+	c1.recvErr(t)
 
 	c2.send(t, testCapacity(protocol.NodeStatePaused))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Connected && n.State == protocol.NodeStatePaused
 	})
@@ -662,7 +661,7 @@ func TestLastAdvertisedCarriesAcrossReconnect(t *testing.T) {
 	c1.send(t, testHello(testNodeID, testToken))
 	expectWelcome(t, c1)
 	c1.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.LastAdvertised["m-q4"].IsZero()
 	})
@@ -670,7 +669,7 @@ func TestLastAdvertisedCarriesAcrossReconnect(t *testing.T) {
 	c2 := dialNode(t, srv, true)
 	c2.send(t, testHello(testNodeID, testToken))
 	expectWelcome(t, c2)
-	c1.recvErr(t, 2*time.Second)
+	c1.recvErr(t)
 
 	n, _ := nodeState(t, h, testNodeID)
 	if n.LastAdvertised["m-q4"].IsZero() {
@@ -706,7 +705,7 @@ func TestLastAdvertisedIsCapped(t *testing.T) {
 	}
 	c.send(t, big)
 
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return len(n.LastAdvertised) == wantCap
 	})
@@ -746,7 +745,7 @@ func TestHandshakeBadFirstFrame(t *testing.T) {
 			c := dialNode(t, srv, true)
 			tc.send(c)
 			expectError(t, c, protocol.CodeBadMessage)
-			c.recvErr(t, 2*time.Second)
+			c.recvErr(t)
 			if nodes := h.Nodes(); len(nodes) != 0 {
 				t.Errorf("node registered without a hello: %+v", nodes)
 			}
@@ -761,7 +760,7 @@ func TestHandshakeTimeout(t *testing.T) {
 		cfg.HandshakeTimeout = 60 * time.Millisecond
 	})
 	c := dialNode(t, srv, true)
-	c.recvErr(t, 2*time.Second)
+	c.recvErr(t)
 	if nodes := h.Nodes(); len(nodes) != 0 {
 		t.Errorf("registry not empty: %+v", nodes)
 	}
@@ -785,7 +784,7 @@ func TestCloseDuringHandshake(t *testing.T) {
 			elapsed,
 		)
 	}
-	c.recvErr(t, 2*time.Second)
+	c.recvErr(t)
 }
 
 func TestHubClose(t *testing.T) {
@@ -801,7 +800,7 @@ func TestHubClose(t *testing.T) {
 	}
 
 	h.Close()
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		for _, n := range h.Nodes() {
 			if n.Connected || n.State != hub.StateOffline {
 				return false
@@ -818,7 +817,7 @@ func TestEmptyTokensRejectEveryone(t *testing.T) {
 	c := dialNode(t, srv, true)
 	c.send(t, testHello(testNodeID, testToken))
 	expectError(t, c, protocol.CodeAuthFailed)
-	c.recvErr(t, 2*time.Second)
+	c.recvErr(t)
 }
 
 func TestCloseRefusesNewDials(t *testing.T) {
@@ -852,8 +851,8 @@ func TestOversizeFrameKillsSession(t *testing.T) {
 	})
 	c.sendRaw(t, big)
 
-	c.recvErr(t, 2*time.Second)
-	waitFor(t, 2*time.Second, func() bool {
+	c.recvErr(t)
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected && n.State == hub.StateOffline
 	})
@@ -867,7 +866,7 @@ func TestHelloEngineBuildRecorded(t *testing.T) {
 	c := dialNode(t, srv, true)
 	c.send(t, hl)
 	expectWelcome(t, c)
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, ok := nodeState(t, h, testNodeID)
 		return ok && n.EngineBuild == 1337
 	})
@@ -876,7 +875,7 @@ func TestHelloEngineBuildRecorded(t *testing.T) {
 	c2 := dialNode(t, srv, true)
 	c2.send(t, hl)
 	expectWelcome(t, c2)
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, ok := nodeState(t, h, testNodeID)
 		return ok && n.EngineBuild == 2000
 	})
@@ -886,7 +885,7 @@ func TestHelloEngineBuildRecorded(t *testing.T) {
 	hl2.Daemon.Engine = "engine-without-a-build"
 	c3.send(t, hl2)
 	expectWelcome(t, c3)
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, ok := nodeState(t, h, "n_other")
 		return ok && n.EngineBuild == 0
 	})
@@ -933,7 +932,7 @@ func TestHelloRefusesAFaultedLookup(t *testing.T) {
 	if !strings.Contains(e.Message, "unknown node or bad token") {
 		t.Fatalf("the refusal lost its fixed sentence: %q", e.Message)
 	}
-	c.recvErr(t, 2*time.Second)
+	c.recvErr(t)
 
 	log := logBuf.String()
 	if !strings.Contains(log, "node auth lookup failed") {

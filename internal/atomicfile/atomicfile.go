@@ -36,7 +36,7 @@ func WriteMode(path string, b []byte, mode os.FileMode) error {
 	// The rename replaces the temp file whatever happens from here;
 	// the only cleanup path is this deferred remove, a no-op after a
 	// successful rename.
-	defer os.Remove(tmpName)
+	defer func() { _ = os.Remove(tmpName) }()
 	if err := tmp.Chmod(mode); err != nil {
 		tmp.Close()
 		return fmt.Errorf("atomicfile: chmod %s: %w", tmpName, err)

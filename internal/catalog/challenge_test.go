@@ -65,8 +65,8 @@ func TestValidateRefusesBadChallengeData(t *testing.T) {
 			d.Models[0].Challenge.References[0].Probe = ""
 		},
 		"duplicate probe": func(d *catalog.Document) {
-			r := d.Models[0].Challenge.References
-			d.Models[0].Challenge.References = append(r, r[0])
+			c := d.Models[0].Challenge
+			c.References = append(c.References, c.References[0])
 		},
 		"both evidences": func(d *catalog.Document) {
 			d.Models[0].Challenge.References[0].Logprobs = []float64{-0.1}

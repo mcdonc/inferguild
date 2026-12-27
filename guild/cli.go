@@ -407,8 +407,8 @@ func newControlCmd(verb, short string) *cobra.Command {
 		Use:     verb,
 		Short:   short,
 		GroupID: servingGroup,
-		RunE: wrap(func(c *cobra.Command, l *slog.Logger, a []string) int {
-			return runControl(l, verb, c, a)
+		RunE: wrap(func(c *cobra.Command, l *slog.Logger, _ []string) int {
+			return runControl(l, verb, c)
 		}),
 	}
 	cmd.Flags().String("state", defaultStateDir(),

@@ -504,11 +504,11 @@ func (s *Store) Elevate(name, reason string) error {
 			Name:     name,
 		})
 	if err != nil {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return fmt.Errorf("ledger: elevate %s: %w", name, err)
 	}
 	if res == 0 {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return fmt.Errorf(
 			"ledger: %s is already of the founding cohort — the mark is "+
 				"permanent",
@@ -522,7 +522,7 @@ func (s *Store) Elevate(name, reason string) error {
 			Kind:   EventElevated,
 			Detail: reason,
 		}); err != nil {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return fmt.Errorf("ledger: elevate %s: %w", name, err)
 	}
 	if err := tx.Commit(); err != nil {

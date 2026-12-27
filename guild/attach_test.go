@@ -584,10 +584,10 @@ func TestAttachDerivesContextFromDiscoveredEngine(t *testing.T) {
 // CLI with the facts spelled, context stated so derivation stays
 // out of the way.
 func (e *attachEnv) attachRun(
-	t *testing.T, model, engineURL string, extra ...string,
+	t *testing.T, model, engineURL string,
 ) (int, string) {
 	t.Helper()
-	args := append([]string{
+	args := []string{
 		"--hall", e.hall.srv.URL,
 		"--engine-url", engineURL,
 		"--model", model, "--container", "gguf",
@@ -595,7 +595,7 @@ func (e *attachEnv) attachRun(
 		"--context", "8192",
 		"--state", e.state,
 		"--engine", filepath.Join(e.state, "engine.json"),
-	}, extra...)
+	}
 	code, _, errOut := execGuild(t, append([]string{"attach"}, args...)...)
 	return code, errOut
 }

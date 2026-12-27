@@ -81,13 +81,13 @@ type laneConfig struct {
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(os.Args[1:], log); err != nil {
+	if err := run(log); err != nil {
 		log.Error("engine-lane", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string, log *slog.Logger) error {
+func run(log *slog.Logger) error {
 	cfg := &laneConfig{}
 	flag.BoolVar(
 		&cfg.selftest,

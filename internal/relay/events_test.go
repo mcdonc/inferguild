@@ -10,11 +10,9 @@ import (
 // waitMemberEvent polls the store for one member event of a kind.
 // flagPlausibility writes the plausibility event after the spend
 // entry lands, so a test waits for the event, not the entry.
-func waitMemberEvent(
-	t *testing.T, s *ledger.Store, member, kind string,
-) ledger.Event {
+func waitMemberEvent(t *testing.T, s *ledger.Store) ledger.Event {
 	t.Helper()
-	return waitMemberEventCount(t, s, member, kind, 1)[0]
+	return waitMemberEventCount(t, s, "op", ledger.EventPlausibility, 1)[0]
 }
 
 // waitMemberEventCount polls the store until a member carries n

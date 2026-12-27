@@ -237,13 +237,13 @@ func TestHashingWindowNamesItselfInTheJournal(t *testing.T) {
 			continue
 		}
 		found = true
-		if got, _ := attrAny(rec, "model"); got != "mock-8b-q4" {
+		if got := attrAny(rec, "model"); got != "mock-8b-q4" {
 			t.Errorf("hashing line model = %v, want mock-8b-q4", got)
 		}
-		if got, _ := attrAny(rec, "path"); got != f.file {
+		if got := attrAny(rec, "path"); got != f.file {
 			t.Errorf("hashing line path = %v, want %q", got, f.file)
 		}
-		if got, _ := attrAny(rec, "bytes"); got != int64(len(weights)) {
+		if got := attrAny(rec, "bytes"); got != int64(len(weights)) {
 			t.Errorf("hashing line bytes = %v, want %d", got, len(weights))
 		}
 	}
@@ -295,19 +295,16 @@ func (r *recordLogger) records() []slog.Record {
 	return append([]slog.Record(nil), r.recs...)
 }
 
-func attrAny(rec slog.Record, key string) (any, bool) {
-	var (
-		got any
-		ok  bool
-	)
+func attrAny(rec slog.Record, key string) any {
+	var got any
 	rec.Attrs(func(a slog.Attr) bool {
 		if a.Key == key {
-			got, ok = a.Value.Any(), true
+			got = a.Value.Any()
 			return false
 		}
 		return true
 	})
-	return got, ok
+	return got
 }
 
 type persistedStamps struct {

@@ -53,17 +53,9 @@ type fakeNode struct {
 	seq    atomic.Int64
 }
 
-func dialFakeNode(
-	t *testing.T,
-	srv *httptest.Server,
-	nodeID string,
-	engine ...string,
-) *fakeNode {
+func dialFakeNode(t *testing.T, srv *httptest.Server, nodeID string) *fakeNode {
 	t.Helper()
 	eng := "mock"
-	if len(engine) > 0 {
-		eng = engine[0]
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, srv.URL+"/node", nil)
@@ -120,23 +112,14 @@ func (n *fakeNode) advertise(state, model string, slots int) {
 	}})
 }
 
-func (n *fakeNode) advertiseDigest(
-	state, model string,
-	slots int,
-	digest string,
-) {
-	n.advertiseSlots(state, []protocol.ModelSlot{{
+func (n *fakeNode) advertiseDigest(model string, slots int, digest string) {
+	n.advertiseSlots(protocol.NodeStateActive, []protocol.ModelSlot{{
 		ID: model, SlotsFree: slots, Digest: digest,
 		Assurance: protocol.AssuranceHashVerified,
 	}})
 }
 
-func (n *fakeNode) advertiseBench(
-	state, model string,
-	slots int,
-	digest string,
-	tokS float64,
-) {
+func (n *fakeNode) advertiseBench(tokS float64) {
 	n.send(&protocol.Capacity{
 		Envelope: protocol.Envelope{
 			V:    protocol.Version,
@@ -144,11 +127,11 @@ func (n *fakeNode) advertiseBench(
 			MID:  "n_c",
 			TS:   time.Now().UTC(),
 		},
-		State: state,
+		State: protocol.NodeStateActive,
 		GPU:   protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
-		Bench: map[string]float64{model + "_tok_s": tokS},
+		Bench: map[string]float64{"m-q4_tok_s": tokS},
 		Models: []protocol.ModelSlot{{
-			ID: model, SlotsFree: slots, Digest: digest,
+			ID: "m-q4", SlotsFree: 2, Digest: "sha256:ok",
 			Assurance: protocol.AssuranceHashVerified,
 		}},
 		Queue: protocol.QueueReport{},
@@ -303,7 +286,6 @@ func serveEvents(
 	n *fakeNode,
 	texts []string,
 	usage protocol.UsageReport,
-	finish string,
 ) chan *protocol.JobStart {
 	seen := make(chan *protocol.JobStart, 8)
 	go func() {
@@ -323,7 +305,7 @@ func serveEvents(
 			n.send(
 				&protocol.StreamDone{
 					Job:          job.Job,
-					FinishReason: finish,
+					FinishReason: "stop",
 					UsageReport:  usage,
 				},
 			)
@@ -341,7 +323,6 @@ func TestStreamingHappyPath(t *testing.T) {
 		n,
 		[]string{"hello ", "guild"},
 		protocol.UsageReport{PromptTokens: 4, OutputTokens: 2},
-		"stop",
 	)
 
 	resp := postChat(
@@ -440,7 +421,6 @@ func TestNonStreamingHappyPath(t *testing.T) {
 		n,
 		[]string{"one ", "body"},
 		protocol.UsageReport{PromptTokens: 1, OutputTokens: 2},
-		"stop",
 	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
@@ -514,7 +494,6 @@ func TestRejectReroutesOnce(t *testing.T) {
 		nB,
 		[]string{"served ", "by b"},
 		protocol.UsageReport{PromptTokens: 2, OutputTokens: 2},
-		"stop",
 	)
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))

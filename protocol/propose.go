@@ -44,13 +44,17 @@ func IsSha256(s string) bool {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if !('0' <= c && c <= '9') && !('a' <= c && c <= 'f') &&
-			!('A' <= c && c <= 'F') {
+		if !isHexDigit(s[i]) {
 			return false
 		}
 	}
 	return true
+}
+
+// isHexDigit reports whether c is a hexadecimal digit: 0-9, a-f,
+// or A-F.
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
 }
 
 // MaxProposalIDLen caps the string identity fields a proposal

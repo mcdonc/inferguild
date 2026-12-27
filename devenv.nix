@@ -207,7 +207,7 @@
     golangci-lint = {
       enable = true;
       name = "golangci-lint";
-      description = "golangci-lint — dupl on runtime code (tests excluded), file-length cap on all files (#9), 80-column line gate on all files (#98), unused-code check (#373); config verified every commit";
+      description = "golangci-lint — dupl on runtime code (tests excluded), file-length cap on all files (#9), 80-column line gate on all files (#98), unused-code check (#373), correctness linters: staticcheck, errcheck, errorlint, unparam, gocritic, ineffassign, wastedassign, copyloopvar, misspell (#425); config verified every commit";
       entry = "${pkgs.writeShellScript "golangci-lint-hook" ''
         set -e
         ${pkgs.golangci-lint}/bin/golangci-lint config verify

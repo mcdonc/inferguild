@@ -74,7 +74,7 @@ func expectCatalogUpdate(
 	t *testing.T,
 	c *testClient,
 	f *fakeCatalog,
-) *protocol.CatalogUpdate {
+) {
 	t.Helper()
 	msg := c.recvFrame(t, catalogUpdateBudget)
 	u, ok := msg.(*protocol.CatalogUpdate)
@@ -95,7 +95,6 @@ func expectCatalogUpdate(
 			u.Catalog.Models,
 		)
 	}
-	return u
 }
 
 func TestCatalogOnConnect(t *testing.T) {

@@ -22,12 +22,12 @@ func newVerdictSurface(t *testing.T, sender mail.Sender) *surface {
 	return s
 }
 
-func recordAddress(t *testing.T, s *surface, member, addr string) {
+func recordAddress(t *testing.T, s *surface) {
 	t.Helper()
-	if err := s.led.EnsureMember(member); err != nil {
-		t.Fatalf("ensure %s: %v", member, err)
+	if err := s.led.EnsureMember("daemon"); err != nil {
+		t.Fatalf("ensure daemon: %v", err)
 	}
-	if err := s.led.RecordAddress(member, addr); err != nil {
+	if err := s.led.RecordAddress("daemon", "cy@example.com"); err != nil {
 		t.Fatalf("record address: %v", err)
 	}
 }
@@ -50,8 +50,8 @@ func TestVerdictApprovedLane(t *testing.T) {
 	s := serveScratch(t)
 	surf := newVerdictSurface(t,
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
-	recordAddress(t, surf, "daemon", "cy@example.com")
-	surf.propose("daemon", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
+	recordAddress(t, surf)
+	surf.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
 
 	status, body := surf.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "qwen3-14b-q4",
@@ -92,9 +92,9 @@ func TestVerdictAlreadyBlessedMail(t *testing.T) {
 	s := serveScratch(t)
 	surf := newVerdictSurface(t,
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
-	recordAddress(t, surf, "daemon", "cy@example.com")
+	recordAddress(t, surf)
 
-	surf.propose("daemon", "glm-4.7-flash", "gguf", 'b', 131072, 200)
+	surf.propose("daemon", "glm-4.7-flash", 'b', 131072, 200)
 
 	status, body := surf.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "glm-4.7-flash",
@@ -127,8 +127,8 @@ func TestVerdictDeniedLane(t *testing.T) {
 	s := serveScratch(t)
 	surf := newVerdictSurface(t,
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
-	recordAddress(t, surf, "daemon", "cy@example.com")
-	surf.propose("daemon", "mistral-7b-q4", "gguf", 'd', 32768, 1000)
+	recordAddress(t, surf)
+	surf.propose("daemon", "mistral-7b-q4", 'd', 32768, 1000)
 
 	const reason = "that id names a model the guild does not stand behind"
 	status, body := surf.post("/catalog/proposals/deny", map[string]any{
@@ -165,8 +165,8 @@ func TestVerdictConcurrentApproves(t *testing.T) {
 	s := serveScratch(t)
 	surf := newVerdictSurface(t,
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
-	recordAddress(t, surf, "daemon", "cy@example.com")
-	surf.propose("daemon", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
+	recordAddress(t, surf)
+	surf.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
 
 	type outcome struct {
 		status int
@@ -204,8 +204,8 @@ func TestVerdictNamespacedID(t *testing.T) {
 	s := serveScratch(t)
 	surf := newVerdictSurface(t,
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
-	recordAddress(t, surf, "daemon", "cy@example.com")
-	surf.propose("daemon", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
+	recordAddress(t, surf)
+	surf.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
 
 	status, body := surf.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "qwen3-14b-q4",
@@ -230,7 +230,7 @@ func TestVerdictNoAddressSkips(t *testing.T) {
 	surf := newVerdictSurface(t, &fakeSender{})
 	var sink lockedBuffer
 	surf.q.vm.log = bufferLogger(&sink)
-	surf.propose("daemon", "mistral-7b-q4", "gguf", 'd', 32768, 1000)
+	surf.propose("daemon", "mistral-7b-q4", 'd', 32768, 1000)
 
 	status, body := surf.post("/catalog/proposals/deny", map[string]any{
 		"member": "daemon", "model": "mistral-7b-q4",
@@ -240,10 +240,7 @@ func TestVerdictNoAddressSkips(t *testing.T) {
 		t.Fatalf("deny: %d: %s", status, body)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if strings.Contains(sink.String(), "no address on file") {
-			break
-		}
+	for !strings.Contains(sink.String(), "no address on file") {
 		if time.Now().After(deadline) {
 			t.Fatalf("no skip line for the addressless member:\n%s",
 				sink.String())
@@ -274,8 +271,8 @@ func TestVerdictDeadRelay(t *testing.T) {
 		&mail.SMTP{Addr: "127.0.0.1:1", From: "hall@g.example"})
 	var sink lockedBuffer
 	surf.q.vm.log = bufferLogger(&sink)
-	recordAddress(t, surf, "daemon", "cy@example.com")
-	surf.propose("daemon", "qwen3-14b-q4", "gguf", 'c', 32768, 1000)
+	recordAddress(t, surf)
+	surf.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
 
 	status, body := surf.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "qwen3-14b-q4",
@@ -284,10 +281,7 @@ func TestVerdictDeadRelay(t *testing.T) {
 		t.Fatalf("approve: %d: %s", status, body)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if strings.Contains(sink.String(), "verdict mail failed") {
-			break
-		}
+	for !strings.Contains(sink.String(), "verdict mail failed") {
 		if time.Now().After(deadline) {
 			t.Fatalf("no warning line for the dead relay:\n%s",
 				sink.String())

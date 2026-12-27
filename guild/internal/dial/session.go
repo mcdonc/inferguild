@@ -418,7 +418,12 @@ func (s *session) startJob(job *protocol.JobStart) {
 		s.jobsMu.Unlock()
 		s.d.log.Warn("job rejected",
 			"job", job.Job, "model", job.Model, "reason", reason)
-		s.sendStamped(&protocol.JobReject{Job: job.Job, Reason: reason})
+		if err := s.sendStamped(
+			&protocol.JobReject{Job: job.Job, Reason: reason},
+		); err != nil {
+			s.d.log.Debug("job reject send failed",
+				"job", job.Job, "err", err)
+		}
 		return
 	}
 	jctx, cancel := context.WithCancel(s.ctx)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -106,22 +107,28 @@ func startTestHub(
 	return h, srv
 }
 
-func runDialer(t *testing.T, d *dial.Dialer) (stop func() error) {
+// runDialer starts d.Run on a cancellable context and returns stop,
+// which cancels and waits for Run to exit, plus exitErr, which
+// reports Run's exit error after stop returns. Tests that do not
+// assert the exit error discard exitErr.
+func runDialer(
+	t *testing.T,
+	d *dial.Dialer,
+) (stop func(), exitErr func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- d.Run(ctx) }()
 	t.Cleanup(cancel)
-	return func() error {
+	var exit error
+	return func() {
 		cancel()
 		select {
-		case err := <-done:
-			return err
+		case exit = <-done:
 		case <-time.After(2 * time.Second):
 			t.Fatal("Run did not return within 2s of cancellation")
-			return nil
 		}
-	}
+	}, func() error { return exit }
 }
 
 // poll waits for cond to hold, failing the test on deadline.
@@ -142,7 +149,7 @@ func TestConnectRegistersNode(t *testing.T) {
 	cfg := testConfig()
 	cfg.URL = srv.URL + "/node"
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, exitErr := runDialer(t, d)
 
 	poll(t, "node to appear in the registry", 2*time.Second, func() bool {
 		n, ok := h.Get(testNodeID)
@@ -167,7 +174,8 @@ func TestConnectRegistersNode(t *testing.T) {
 			c.Queue.Depth,
 		)
 	}
-	if err := stop(); err != nil && err != context.Canceled {
+	stop()
+	if err := exitErr(); err != nil && !errors.Is(err, context.Canceled) {
 		t.Errorf("Run returned %v, want context.Canceled", err)
 	}
 }
@@ -177,7 +185,7 @@ func TestHeartbeatCadence(t *testing.T) {
 	cfg := testConfig()
 	cfg.URL = srv.URL + "/node"
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 
 	poll(t, "first capacity", 2*time.Second, func() bool {
 		n, ok := h.Get(testNodeID)
@@ -203,7 +211,7 @@ func TestHeartbeatCadence(t *testing.T) {
 		}
 	}
 	d2 := dial.New(cfg)
-	stop2 := runDialer(t, d2)
+	stop2, _ := runDialer(t, d2)
 	poll(t, "first capacity (slow)", 2*time.Second, func() bool {
 		n, ok := h.Get(testNodeID)
 		return ok && n.Capacity != nil && n.Capacity.GPU.Name == "slow-control"
@@ -243,7 +251,7 @@ func TestRetryAfterDialFailure(t *testing.T) {
 	cfg.MinBackoff = 10 * time.Millisecond
 	cfg.MaxBackoff = 40 * time.Millisecond
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, exitErr := runDialer(t, d)
 
 	time.Sleep(500 * time.Millisecond)
 	got := conns.Load()
@@ -257,7 +265,8 @@ func TestRetryAfterDialFailure(t *testing.T) {
 			got,
 		)
 	}
-	if err := stop(); err != nil && err != context.Canceled {
+	stop()
+	if err := exitErr(); err != nil && !errors.Is(err, context.Canceled) {
 		t.Errorf("Run returned %v, want context.Canceled", err)
 	}
 }
@@ -276,7 +285,7 @@ func TestBackoffResetsAfterCleanSession(t *testing.T) {
 	cfg.MinBackoff = 10 * time.Millisecond
 	cfg.MaxBackoff = 80 * time.Millisecond
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 
 	time.Sleep(250 * time.Millisecond)
 	got := f.conns.Load()
@@ -305,7 +314,7 @@ func TestAuthFailedRetries(t *testing.T) {
 	cfg.URL = srv.URL + "/node"
 	cfg.Log = newLogger(dialLog)
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 
 	poll(t, "repeated auth failures", 2*time.Second, func() bool {
 		return strings.Count(hubLog.String(), "auth failed") >= 3
@@ -344,7 +353,7 @@ func TestGuildhallRestart(t *testing.T) {
 	cfg := testConfig()
 	cfg.URL = srv.URL + "/node"
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 
 	poll(t, "node connected to the first hub", 2*time.Second, func() bool {
 		n, ok := hub1.Get(testNodeID)
@@ -507,7 +516,7 @@ func TestRejectedHelloRetries(t *testing.T) {
 			cfg := testConfig()
 			cfg.URL = f.url()
 			d := dial.New(cfg)
-			stop := runDialer(t, d)
+			stop, _ := runDialer(t, d)
 			poll(t, "retry after rejection", 2*time.Second, func() bool {
 				return f.conns.Load() >= 2
 			})
@@ -527,7 +536,7 @@ func TestWelcomeTimeout(t *testing.T) {
 	cfg.URL = f.url()
 	cfg.WelcomeWait = 40 * time.Millisecond
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	poll(t, "redial after welcome timeout", 2*time.Second, func() bool {
 		return f.conns.Load() >= 2
 	})
@@ -581,7 +590,7 @@ func TestBadFramesNotFatal(t *testing.T) {
 	cfg := testConfig()
 	cfg.URL = f.url()
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	poll(t, "capacity to keep flowing after junk", 2*time.Second, func() bool {
 		return capacity.Load() >= 3
 	})
@@ -608,7 +617,7 @@ func TestHalfOpenDetection(t *testing.T) {
 	cfg.PingTimeout = 25 * time.Millisecond
 	cfg.MaxMisses = 3
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	poll(t, "redial after missed pings", 2*time.Second, func() bool {
 		return f.conns.Load() >= 2
 	})
@@ -645,7 +654,7 @@ func TestWireHeartbeatHonored(t *testing.T) {
 	cfg.URL = f.url()
 	cfg.Heartbeat = 0
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	poll(
 		t,
 		"a second capacity on the wire heartbeat",
@@ -676,7 +685,7 @@ func TestNilCapacityCallbackSkipped(t *testing.T) {
 	cfg.Log = newLogger(logBuf)
 	cfg.Capacity = func() *protocol.Capacity { return nil }
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	poll(t, "the nil-capacity warning", 2*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "returned nil")
 	})
@@ -741,7 +750,7 @@ func TestInvalidCapacityFrameSkipped(t *testing.T) {
 				return c
 			}
 			d := dial.New(cfg)
-			stop := runDialer(t, d)
+			stop, _ := runDialer(t, d)
 			defer stop()
 
 			poll(t, "node to connect", 2*time.Second, func() bool {
@@ -780,7 +789,7 @@ func TestRejectedFrameLogsOncePerStreak(t *testing.T) {
 		return c
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	count := func() int {

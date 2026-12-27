@@ -60,7 +60,7 @@ func TestOnCapacityAbsentIsSilent(t *testing.T) {
 	expectWelcome(t, c)
 
 	c.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == protocol.NodeStateActive
 	})

@@ -15,7 +15,7 @@ import (
 )
 
 func TestNodeListIsTheMembersOwn(t *testing.T) {
-	srv, led, memberTokens, _, _ := memberHall(t)
+	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	nodes := credstore.NewNodeTokens(led)
 	for _, b := range []struct{ node, member string }{
@@ -92,7 +92,7 @@ func TestNodeListIsTheMembersOwn(t *testing.T) {
 // the same 404 sentence (no oracle), with the caller's own nodes
 // standing.
 func TestNodeRevokeIsTheMembersOwn(t *testing.T) {
-	srv, led, memberTokens, _, _ := memberHall(t)
+	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	nodes := credstore.NewNodeTokens(led)
 	for _, b := range []struct{ node, member string }{
@@ -147,7 +147,7 @@ func TestNodeRevokeIsTheMembersOwn(t *testing.T) {
 // bound. The write leg already held the posture; this is the same
 // one, one call earlier in the same handler.
 func TestNodeRevokeLookupFaultAnswersFailure(t *testing.T) {
-	srv, led, memberTokens, _, _ := memberHall(t)
+	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	nodes := credstore.NewNodeTokens(led)
 	if err := nodes.MintBound("n_ada1", "ntok_ada1", "ada", ""); err != nil {
@@ -182,7 +182,7 @@ func TestNodeRevokeLookupFaultAnswersFailure(t *testing.T) {
 // faulted, and needs not.
 func TestNodeRevokeFaultAndLookupFaultShareOneSentence(t *testing.T) {
 	makeSrv := func() (*httptest.Server, *ledger.Store, string) {
-		srv, led, memberTokens, _, _ := memberHall(t)
+		srv, led, memberTokens, _ := memberHall(t)
 		adaToken := mustMemberToken(t, memberTokens, "ada")
 		nodes := credstore.NewNodeTokens(led)
 		if err := nodes.MintBound("n_ada1", "ntok_ada1", "ada", ""); err != nil {
@@ -225,7 +225,7 @@ func TestNodeRevokeFaultAndLookupFaultShareOneSentence(t *testing.T) {
 }
 
 func TestNodeMintReplacesTheOldRow(t *testing.T) {
-	srv, led, memberTokens, _, _ := memberHall(t)
+	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	nodes := credstore.NewNodeTokens(led)
 
@@ -287,7 +287,7 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 }
 
 func TestNodeMintReplacesOnChunkedBody(t *testing.T) {
-	srv, led, memberTokens, _, _ := memberHall(t)
+	srv, led, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 	nodes := credstore.NewNodeTokens(led)
 
@@ -326,7 +326,7 @@ func TestNodeMintReplacesOnChunkedBody(t *testing.T) {
 }
 
 func TestNodeMintRefusesMalformedBody(t *testing.T) {
-	srv, _, memberTokens, _, _ := memberHall(t)
+	srv, _, memberTokens, _ := memberHall(t)
 	adaToken := mustMemberToken(t, memberTokens, "ada")
 
 	for _, bad := range []string{"not json", `{"replaces":123}`, `[]`} {

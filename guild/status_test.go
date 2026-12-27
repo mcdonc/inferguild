@@ -64,7 +64,7 @@ func startStatusStack(t *testing.T) *statusStack {
 		t.Fatalf("seed node identity: %v", err)
 	}
 
-	cl := newCatalogLoop(t, stModel)
+	cl := newCatalogLoop(t)
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger: %v", err)
@@ -196,7 +196,9 @@ func startStatusStack(t *testing.T) *statusStack {
 			_ = sockSrv.Close()
 			for _, ch := range []<-chan error{dialDone, engDone} {
 				select {
-				case <-ch:
+				case err := <-ch:
+					// The wait asserts the stop, not the exit error.
+					_ = err
 				case <-time.After(2 * time.Second):
 					t.Errorf("component did not stop")
 				}
@@ -213,7 +215,7 @@ func startStatusStack(t *testing.T) *statusStack {
 		sock: sockSrv.Path(), srv: srv,
 		tokKey: spenderTok, earnerKey: earnerKey, stop: stop}
 
-	statusPoll(t, "node active in the registry", 5*time.Second, func() bool {
+	statusPoll(t, "node active in the registry", func() bool {
 		n, ok := h.Get(stNodeID)
 		return ok && n.Connected && n.State == protocol.NodeStateActive
 	})
@@ -224,11 +226,10 @@ func startStatusStack(t *testing.T) *statusStack {
 func statusPoll(
 	t *testing.T,
 	what string,
-	deadline time.Duration,
 	cond func() bool,
 ) {
 	t.Helper()
-	end := time.Now().Add(deadline)
+	end := time.Now().Add(5 * time.Second)
 	for time.Now().Before(end) {
 		if cond() {
 			return
@@ -306,7 +307,6 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 	statusPoll(
 		t,
 		"the first spend entry in the journal",
-		5*time.Second,
 		func() bool {
 			bal, err := s.led.Balance(stSpender)
 			return err == nil && bal < 0
@@ -316,7 +316,6 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 	statusPoll(
 		t,
 		"the second spend entry in the journal",
-		5*time.Second,
 		func() bool {
 			e := earnedBy(t, s.led, stEarner)
 			return e >= 2
@@ -365,7 +364,6 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 		statusPoll(
 			t,
 			"control-socket state to agree with the registry",
-			5*time.Second,
 			func() bool {
 				resp, err := ctl.Call(s.sock, "status")
 				if err != nil || !resp.OK {

@@ -196,7 +196,7 @@ func TestJobStartRunsAndEmits(t *testing.T) {
 		})
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	wait()
 }
@@ -232,7 +232,7 @@ func TestJobCancelAbortsJob(t *testing.T) {
 
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	select {
@@ -261,7 +261,7 @@ func TestJobStartRejectedWhenUnwired(t *testing.T) {
 	})
 
 	d := dial.New(dialjobConfig(f.url()))
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	wait()
 }
@@ -292,7 +292,6 @@ func TestDrainFinishesInFlightAndRejectsNew(t *testing.T) {
 		// one from the drain watcher, or the next cadence tick,
 		// which also says draining by then. Ads queued before the
 		// drain may still say active, so poll for the flip.
-		draining := false
 		deadline := time.After(2 * time.Second)
 	drainLoop:
 		for {
@@ -303,17 +302,12 @@ func TestDrainFinishesInFlightAndRejectsNew(t *testing.T) {
 				}
 				if fr.env.Type == protocol.TypeCapacity &&
 					fr.msg.(*protocol.Capacity).State == protocol.NodeStateDraining {
-					draining = true
 					break drainLoop
 				}
 			case <-deadline:
 				t.Fatalf("no draining advertisement within 2s")
 			}
 		}
-		if !draining {
-			t.Fatalf("unreachable")
-		}
-
 		f.send(conn, jobStartFrame("j_4"))
 		rej := pump.recvType(
 			t,
@@ -454,7 +448,7 @@ func TestJobCrossingPokesAdvertisement(t *testing.T) {
 		emit(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 
 	select {
@@ -502,7 +496,7 @@ func TestJobAdmissionLogged(t *testing.T) {
 		emit(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	wait()
 	if !strings.Contains(logBuf.String(), `msg="job admitted"`) {
@@ -545,7 +539,7 @@ func TestJobRejectionLogged(t *testing.T) {
 		return slotsReport(1)
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	blocked.waitStarted(t, 1)
 	select {

@@ -95,13 +95,7 @@ func startScriptedFake(
 	}
 }
 
-func waitDrainingAd(
-	t *testing.T,
-	p *framePump,
-	f *fakeGuildhall,
-	conn *websocket.Conn,
-	next func(),
-) {
+func waitDrainingAd(t *testing.T, p *framePump, next func()) {
 	t.Helper()
 	deadline := time.After(2 * time.Second)
 	for {
@@ -163,7 +157,7 @@ func TestChallengeDispatchRunsAndEmits(t *testing.T) {
 		emit(resultFor(d))
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	wait()
 }
@@ -180,7 +174,7 @@ func TestChallengeSkippedWhenUnwired(t *testing.T) {
 	})
 
 	d := dial.New(dialjobConfig(f.url()))
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	wait()
 }
@@ -206,7 +200,7 @@ func TestChallengeSkippedWhenPaused(t *testing.T) {
 	}
 	cfg.Paused = func() bool { return true }
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	wait()
 }
@@ -220,7 +214,7 @@ func TestChallengeSkippedWhenDraining(t *testing.T) {
 		f.send(conn, welcomeFrame())
 		pump := startPump(conn)
 		close(connected)
-		waitDrainingAd(t, pump, f, conn, func() {
+		waitDrainingAd(t, pump, func() {
 			f.send(conn, challengeDispatchFrame("ch_3"))
 			pump.recvNothingJob(t, 400*time.Millisecond)
 		})
@@ -235,7 +229,7 @@ func TestChallengeSkippedWhenDraining(t *testing.T) {
 		t.Error("a draining daemon ran a challenge set")
 	}
 	dd := dial.New(cfg)
-	stop := runDialer(t, dd)
+	stop, _ := runDialer(t, dd)
 	defer stop()
 	select {
 	case <-connected:
@@ -294,7 +288,7 @@ func TestChallengeDispatchOverDefaultReadLimit(t *testing.T) {
 		emit(resultFor(d))
 	}
 	d := dial.New(cfg)
-	stop := runDialer(t, d)
+	stop, _ := runDialer(t, d)
 	defer stop()
 	wait()
 }

@@ -55,13 +55,13 @@ func TestChallengeResultWithoutCallback(t *testing.T) {
 	expectWelcome(t, c)
 
 	c.send(t, testChallengeResult("ch_1", "m-q4"))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		_, ok := nodeState(t, h, testNodeID)
 		return ok
 	})
 
 	c.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Capacity != nil
 	})
@@ -138,7 +138,7 @@ func TestDuplicateModelSlotRefused(t *testing.T) {
 		},
 	}
 	c.send(t, ok)
-	waitFor(t, 2*time.Second, func() bool {
+	waitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Capacity != nil && len(n.Capacity.Models) == 2
 	})

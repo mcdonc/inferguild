@@ -20,7 +20,7 @@ import (
 )
 
 func capHall(
-	t *testing.T, maxMembers int, founder string, members ...string,
+	t *testing.T, maxMembers int, members ...string,
 ) (*httptest.Server, *ledger.Store, map[string]string) {
 	t.Helper()
 	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
@@ -30,7 +30,7 @@ func capHall(
 	t.Cleanup(func() { _ = led.Close() })
 	memberTokens := credstore.NewMemberTokens(led)
 	apiKeys := credstore.NewAPIKeys(led)
-	names := append([]string{founder}, members...)
+	names := append([]string{"founder"}, members...)
 	keyBy := map[string]string{}
 	for _, m := range names {
 		if err := led.EnsureMember(m); err != nil {
@@ -79,7 +79,7 @@ func capHall(
 		limits: invite.Limits{
 			SponsorPct: 10, CosignerPct: 10, MaxMembers: maxMembers,
 		},
-		founder: founder, mailOff: "--smtp-addr",
+		founder: "founder", mailOff: "--smtp-addr",
 		log: log, floorDefault: -100,
 	}
 	mux := http.NewServeMux()
@@ -90,7 +90,7 @@ func capHall(
 		Signup:       signupOf(isurf),
 	}, "")
 	msurf := memberWiringOf(memberTokens, apiKeys, led,
-		founder, -100, isurf.badgesOf, maxMembers, log)
+		"founder", -100, isurf.badgesOf, maxMembers, log)
 	mountMemberRoutes(mux, msurf)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -98,7 +98,7 @@ func capHall(
 }
 
 func TestMaxMembersDraftRefusedAtCap(t *testing.T) {
-	srv, led, keyBy := capHall(t, 2, "founder", "ada")
+	srv, led, keyBy := capHall(t, 2, "ada")
 	if n, err := led.MemberCount(); err != nil || n != 2 {
 		t.Fatalf("MemberCount = %d, %v; want 2", n, err)
 	}
@@ -117,7 +117,7 @@ func TestMaxMembersDraftRefusedAtCap(t *testing.T) {
 }
 
 func TestMaxMembersDraftPassesBelowCap(t *testing.T) {
-	srv, led, keyBy := capHall(t, 3, "founder", "ada")
+	srv, led, keyBy := capHall(t, 3, "ada")
 	sc, body := inviteDo(t, srv, keyBy["founder"], "POST", "/invitations",
 		`{"invitee":"cy","email":"cy@example.com",`+
 			`"reason":"climbing partner"}`)
@@ -132,7 +132,7 @@ func TestMaxMembersDraftPassesBelowCap(t *testing.T) {
 }
 
 func TestMaxMembersRedeemRefusedAtCap(t *testing.T) {
-	srv, led, _ := capHall(t, 2, "founder", "ada")
+	srv, led, _ := capHall(t, 2, "ada")
 	inv := mintedInvitation(t, led, "cy", "inv_REDEEMCAP2")
 
 	sc, body := memberDo(t, srv, "", "POST",
@@ -163,7 +163,7 @@ func TestMaxMembersRedeemRefusedAtCap(t *testing.T) {
 }
 
 func TestMaxMembersReEnableAtFullRefused(t *testing.T) {
-	srv, led, _ := capHall(t, 2, "founder", "bob", "ada")
+	srv, led, _ := capHall(t, 2, "bob", "ada")
 	if _, _, _, err := led.DisableMember("ada"); err != nil {
 		t.Fatalf("DisableMember(ada): %v", err)
 	}
@@ -194,7 +194,7 @@ func TestMaxMembersReEnableAtFullRefused(t *testing.T) {
 }
 
 func TestMaxMembersCountedRedeemPasses(t *testing.T) {
-	srv, led, _ := capHall(t, 2, "founder", "ada")
+	srv, led, _ := capHall(t, 2, "ada")
 	inv := mintedInvitation(t, led, "ada", "inv_REDEEM2345")
 	sc, body := memberDo(t, srv, "", "POST",
 		"/invite/"+inv.Code+"/redeem", `{"name":"ada"}`)
@@ -207,7 +207,7 @@ func TestMaxMembersCountedRedeemPasses(t *testing.T) {
 }
 
 func TestMaxMembersSignupDoor(t *testing.T) {
-	srv, led, _ := capHall(t, 2, "founder", "ada")
+	srv, led, _ := capHall(t, 2, "ada")
 	inv := mintedInvitation(t, led, "cy", "inv_MAXCAP2345")
 
 	sc, page := htmlDo(t, srv, "", http.MethodPost,
@@ -234,7 +234,7 @@ func TestMaxMembersSignupDoor(t *testing.T) {
 }
 
 func TestMaxMembersCosignProceeds(t *testing.T) {
-	srv, led, keyBy := capHall(t, 2, "founder", "ada")
+	srv, led, keyBy := capHall(t, 2, "ada")
 	draft, err := led.DraftInvitation(
 		"cy", "cy@example.com", "climbing partner", "ada",
 	)
@@ -254,7 +254,7 @@ func TestMaxMembersCosignProceeds(t *testing.T) {
 }
 
 func TestMaxMembersBadge(t *testing.T) {
-	srv, _, keyBy := capHall(t, 2, "founder", "ada")
+	srv, _, keyBy := capHall(t, 2, "ada")
 	sc, body := memberDo(t, srv, keyBy["ada"], "GET", "/account/tab", "")
 	if sc != http.StatusOK {
 		t.Fatalf("tab: %d %s", sc, body)
@@ -293,12 +293,12 @@ func TestGrantRefusalMapping(t *testing.T) {
 
 	if err := s.grantRefusal(
 		ledger.ErrInvitationSpent, "inv_X",
-	); err != foyer.ErrInviteSpent {
+	); !errors.Is(err, foyer.ErrInviteSpent) {
 		t.Errorf("spent grant = %v, want foyer.ErrInviteSpent", err)
 	}
 	if err := s.grantRefusal(
 		ledger.ErrGuildFull, "inv_X",
-	); err != foyer.ErrGuildFull {
+	); !errors.Is(err, foyer.ErrGuildFull) {
 		t.Errorf("full-cap grant = %v, want foyer.ErrGuildFull", err)
 	}
 	// Anything else is the hall's fixed refusal, wrapped with the

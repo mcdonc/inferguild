@@ -53,8 +53,8 @@ func serveScratchOn(
 		r := bufio.NewReader(conn)
 		w := bufio.NewWriter(conn)
 		say := func(line string) {
-			w.WriteString(line + "\r\n")
-			w.Flush()
+			_, _ = w.WriteString(line + "\r\n")
+			_ = w.Flush()
 		}
 		say("220 scratch relay ready")
 		inData := false
@@ -394,7 +394,7 @@ func TestStripHighOrder(t *testing.T) {
 		{"empty stays empty", "", ""},
 		{"em dash drops", "blessing pending — chrism9", "blessing pending  chrism9"},
 		{"all-non-ascii empties", "—", ""},
-		{"accents drop", "café modèle", "caf modle"},
+		{"accents drop", "café Zürich", "caf Zrich"},
 		{"emoji drops", "model 🚀", "model "},
 		{"stray utf8 bytes drop", "bad\xffbyte", "badbyte"},
 	} {

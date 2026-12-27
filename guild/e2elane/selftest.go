@@ -127,7 +127,7 @@ func runSelftest(log *slog.Logger) error {
 	// self-benchmark exists to catch), and dead health must never
 	// reach active. Both prove the supervisor refuses a broken
 	// build, which is the lane's own failure mode on a bad bundle.
-	if err := supervisorRefusesActive(ctx, broken.url, log, true); err != nil {
+	if err := supervisorRefusesActive(ctx, broken.url, true); err != nil {
 		failures = append(failures, err.Error())
 		report.add("supervisor-broken-unhealthy", err)
 	} else {
@@ -138,7 +138,7 @@ func runSelftest(log *slog.Logger) error {
 			"broken",
 		)
 	}
-	if err := supervisorRefusesActive(ctx, dead.url, log, false); err != nil {
+	if err := supervisorRefusesActive(ctx, dead.url, false); err != nil {
 		failures = append(failures, err.Error())
 		report.add("supervisor-dead-never-active", err)
 	} else {
@@ -170,7 +170,6 @@ func runSelftest(log *slog.Logger) error {
 func supervisorRefusesActive(
 	ctx context.Context,
 	stubURL string,
-	log *slog.Logger,
 	wantUnhealthy bool,
 ) error {
 	capture := &logCapture{}
