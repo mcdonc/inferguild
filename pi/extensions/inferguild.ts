@@ -287,19 +287,46 @@ async function failureReason(response: Response): Promise<string> {
   return stripControl(reason).replace(/\s+/g, " ").trim().slice(0, REASON_CAP);
 }
 
+/** The deepest cause message a thrown error reaches, or "".
+ * The transport error hides its reason in a cause chain: undici
+ * reports "fetch failed" and leaves the real reason — connect
+ * ECONNREFUSED, a TLS failure, a socket that died — one or two
+ * levels down. Reading it back out keeps the member's error
+ * diagnostic instead of a bare "fetch failed". */
+function causeDetail(err: unknown): string {
+  let deepest: Error | undefined;
+  let current = err instanceof Error ? (err.cause as unknown) : undefined;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
+    deepest = current;
+    current = current.cause;
+  }
+  return deepest?.message ?? "";
+}
+
+/** The transport failure the member reads: the error's own
+ * message, with the deepest cause appended when it adds a reason
+ * the message does not already carry. */
+function transportFailure(err: unknown): string {
+  const reason = err instanceof Error ? err.message : String(err);
+  const detail = causeDetail(err);
+  return detail && !reason.includes(detail)
+    ? `the hall did not answer: ${reason} (${detail})`
+    : `the hall did not answer: ${reason}`;
+}
+
 /** The hall's served set, or null when the refresh was cancelled:
  * one attempt, the caller's signal honored, no retry — the
  * picker re-reads on the next open. A hall that answers with a
  * refusal, a hall that never answers, and a hall whose answer
  * is not a served set all throw: pi's refresh result carries
- * per-provider errors, and every consumer of a refresh shows
- * them (the picker: "Could not refresh inferguild; showing
- * cached models") — the same contract pi's own catalog
- * provider fulfills by throwing on a failed request. Swallowing
- * the failure into a log line would leave the picker claiming
- * "Model catalogs refreshed" over a stale catalog and a dead
- * key. A cancel is the one quiet outcome: an aborted refresh is
- * not a verdict on the hall. */
+ * per-provider errors, and the consumers pi ships show them (the
+ * picker: "Could not refresh inferguild; showing cached models")
+ * — the same contract pi's own catalog provider fulfills by
+ * throwing on a failed request. Swallowing the failure into a
+ * log line would leave the picker claiming "Model catalogs
+ * refreshed" over a stale catalog and a dead key. A cancel is
+ * the one quiet outcome: an aborted refresh is not a verdict on
+ * the hall. */
 async function fetchServedSet(
   baseUrl: string,
   apiKey: string,
@@ -313,8 +340,7 @@ async function fetchServedSet(
     });
   } catch (err) {
     if (signal.aborted) return null; // a cancel is not a failure
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`the hall did not answer: ${reason}`);
+    throw new Error(transportFailure(err));
   }
   if (!response.ok) {
     const why = await failureReason(response);
@@ -430,8 +456,7 @@ async function mintAppKey(
         `the hall did not answer within ${LOGIN_MINT_TIMEOUT_MS / 1000}s`,
       );
     }
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`the hall did not answer: ${reason}`);
+    throw new Error(transportFailure(err));
   }
   if (response.status === 401) {
     const why = await failureReason(response);
@@ -815,7 +840,11 @@ export default function (pi: ExtensionAPI) {
    * and with the baseUrl each was persisted with when none is:
    * the one address that catalog was actually served from. An
    * undefined baseUrl would hand pi a model the picker lists as
-   * available while chat cannot even assemble its request. */
+   * available while chat cannot even assemble its request. A
+   * stored key was minted at that hall; an ambient key is a
+   * better guess there than the crash an undefined baseUrl
+   * produced, and a wrong guess is a revocable key, not a
+   * leaked secret. */
   const restoreModels = (context: RefreshModelsContext): StoredModel[] => {
     const stored = context.stored;
     if (!stored) return [];
@@ -823,6 +852,15 @@ export default function (pi: ExtensionAPI) {
     for (const model of stored.models) {
       if (model.provider !== PROVIDER_ID) continue;
       if (!("reasoning" in model)) continue; // not a chat model
+      // The store is downstream of the wire, and a snapshot an
+      // older extension persisted can carry what the wire sent
+      // raw — an id with a terminal escape, a label with one.
+      // The picker renders both as raw text, so the restore
+      // re-applies the fetch path's rules to what it
+      // republishes: a row whose id carries a control character
+      // is garbage and drops, the label strips clean.
+      if (typeof model.id !== "string" || model.id === "") continue;
+      if (stripControl(model.id) !== model.id) continue;
       restored.push({
         id: model.id,
         name: model.name,
@@ -840,7 +878,8 @@ export default function (pi: ExtensionAPI) {
         // field the engine reads.
         compat: { maxTokensField: "max_tokens" },
         rank: model.rank,
-        label: model.label,
+        label:
+          typeof model.label === "string" ? stripControl(model.label) : model.label,
         api: "openai-completions",
         provider: PROVIDER_ID,
         baseUrl: baseUrl ?? model.baseUrl,

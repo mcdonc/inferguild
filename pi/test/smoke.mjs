@@ -23,10 +23,12 @@
 // prompt) and an optional hall source, a refused member token
 // failing at the prompt, the GUILD_TOKEN ambient fallback, offline
 // snapshot restore, a dead hall keeping the snapshot, a refused
-// catalog read and a garbage catalog answer surfacing in the refresh
-// result (the picker's "Could not refresh inferguild" line) while
-// the snapshot stands, an empty served set staying transient and
-// error-free, a cancelled refresh staying error-free, the
+// catalog read and a garbage or non-JSON catalog answer surfacing
+// in the refresh result (the picker's "Could not refresh
+// inferguild" line) while the snapshot stands, an empty served set
+// staying transient and error-free, a cancelled refresh staying
+// error-free, a store an older extension poisoned restoring
+// clean, the
 // settings.json hall, a broken apiKeyFile, tokenFile refusal, an
 // aborted login never resolving with a credential, an unreachable
 // hall reported as not answering, a re-login minting a fresh key,
@@ -97,6 +99,9 @@ let hallUp = true;
 /** When nonzero, /v1/models waits this long before answering, so a
  * refresh can be cancelled mid-fetch. */
 let modelsDelayMs = 0;
+/** When set, /v1/models answers this raw body verbatim — a 200
+ * that is not JSON, like a captive portal's HTML. */
+let rawModelsBody = null;
 const seenAuth = [];
 const chatRequests = [];
 // The member API's credential space (#385): the member tokens
@@ -121,6 +126,11 @@ const hall = createServer(async (req, res) => {
       await new Promise((r) => setTimeout(r, modelsDelayMs));
     }
     if (appKeys.has(bearerOf(req)) && !revokedKeys.has(bearerOf(req))) {
+      if (rawModelsBody !== null) {
+        res.writeHead(200, { "content-type": "text/html" });
+        res.end(rawModelsBody);
+        return;
+      }
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ data: servedSet }));
     } else {
@@ -911,6 +921,19 @@ resetEnv();
   );
   const stored = await modelsStore.read("inferguild");
   assert.equal(stored.models.length, 2, "the persisted snapshot is untouched by garbage");
+  // The same read for a 200 whose body is not JSON at all — a
+  // captive portal's HTML, say.
+  rawModelsBody = "<html>sign in to the airport wifi</html>";
+  const htmlResult = await models.refresh({ force: true, allowNetwork: true });
+  const htmlError = htmlResult.errors.get("inferguild");
+  assert.ok(htmlError, "a non-JSON body is a failure");
+  assert.match(htmlError.message, /the hall's answer is not a served set/);
+  assert.equal(
+    models.getModels("inferguild").length,
+    2,
+    "the live list still stands behind the non-JSON body",
+  );
+  rawModelsBody = null;
   servedSet = [
     {
       id: "mock-8b-q4",
@@ -995,24 +1018,34 @@ resetEnv();
     },
     { id: "tiny-3b", "x-guild-context": 16384 },
   ];
+  // This test's refresh persisted the one-model list; put the
+  // standard snapshot back so a test appended after this one
+  // starts from the shape every earlier test left behind.
+  await models.refresh({ force: true, allowNetwork: true });
+  assert.equal(models.getModels("inferguild").length, 2, "the standard snapshot is restored");
   console.log("ok 31 — a wire id carrying terminal escapes drops, clean ids ride verbatim");
 }
 
 // ---------- 32: a cancelled refresh is not a failure ----------
 {
-  modelsDelayMs = 200;
+  modelsDelayMs = 300;
   resetEnv();
   const [provider] = await loadExtension();
   const models = createModels({ credentials, modelsStore });
   models.setProvider(provider);
+  const authBefore = seenAuth.length;
   const controller = new AbortController();
   const refreshing = models.refresh({
     force: true,
     allowNetwork: true,
     signal: controller.signal,
   });
-  setTimeout(() => controller.abort(), 20); // Esc while the picker refreshes
+  setTimeout(() => controller.abort(), 50); // Esc while the picker refreshes
   const result = await refreshing;
+  assert.ok(
+    seenAuth.length > authBefore,
+    "the fetch was really in flight when the cancel landed",
+  );
   assert.equal(result.aborted, true, "the refresh was cancelled");
   assert.equal(result.errors.size, 0, "a cancel is not a verdict on the hall");
   const stored = await modelsStore.read("inferguild");
@@ -1023,6 +1056,49 @@ resetEnv();
   );
   modelsDelayMs = 0;
   console.log("ok 32 — a cancelled refresh returns quietly");
+}
+
+// ---------- 33: a store an older extension poisoned restores clean ----------
+{
+  // The gate re-applies on restore: a snapshot persisted before
+  // the id gate can carry what the wire sent raw — an id with an
+  // escape, a label with one — and the picker renders both as
+  // raw text. The poisoned row drops; the clean sibling and a
+  // stripped label restore.
+  const poisoned = new InMemoryModelsStore();
+  const dirty = {
+    id: "ev\u001b[31mil",
+    name: "ev\u001b[31mil",
+    input: ["text"],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    reasoning: false,
+    contextWindow: 16384,
+    maxTokens: 8192,
+    compat: { maxTokensField: "max_tokens" },
+    label: "hot \u001b[31mright now",
+    api: "openai-completions",
+    provider: "inferguild",
+    baseUrl: HALL_URL + "/v1",
+  };
+  const clean = { ...dirty, id: "clean-3b", name: "clean-3b", label: "plain label" };
+  await poisoned.write("inferguild", { models: [dirty, clean], checkedAt: Date.now() });
+  resetEnv();
+  const [provider] = await loadExtension();
+  const models = createModels({
+    credentials: new InMemoryCredentialStore(),
+    modelsStore: poisoned,
+  });
+  models.setProvider(provider);
+  await models.refresh({ allowNetwork: false }); // keyless: restore only, no fetch
+  const listed = models.getModels("inferguild");
+  assert.equal(listed.length, 1, "the poisoned row drops, the clean one restores");
+  assert.equal(listed[0].id, "clean-3b");
+  assert.equal(listed[0].label, "plain label", "a clean label restores as-is");
+  assert.ok(
+    !JSON.stringify(listed).includes("\u001b"),
+    "no control character survives the restore",
+  );
+  console.log("ok 33 — a store an older extension poisoned restores clean");
 }
 
 hall.close();
