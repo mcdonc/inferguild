@@ -71,7 +71,10 @@ func TestCapDispatchesVerbatim(t *testing.T) {
 		t.Fatalf("dispatched max_tokens %v, want the client's 200", got)
 	}
 
-	_ = postChat(t, srv, chatBody("m-think", "again", true))
+	resp = postChat(t, srv, chatBody("m-think", "again", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
 	if got := sentTokens(t, awaitJob(t, jobs)); got != nil {
 		t.Fatalf("dispatched max_tokens %v, want nil — omitted stays omitted", got)
 	}
