@@ -3,7 +3,9 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"time"
 )
@@ -30,6 +32,12 @@ func probeWritable(dir string) error {
 	var rmErr error
 	for range 5 {
 		if rmErr = os.Remove(probe); rmErr == nil {
+			return nil
+		}
+		// Something else removing the probe first (a scanner
+		// quarantining it) is success for this probe's purpose:
+		// the directory is gone either way.
+		if errors.Is(rmErr, fs.ErrNotExist) {
 			return nil
 		}
 		time.Sleep(50 * time.Millisecond)

@@ -49,12 +49,12 @@ jobs:
               - '!LICENSE'
 
   # The Windows smoke (#418): the only place anything actually
-  # runs a windows binary. The cross-compile gate above proves the
-  # builds exist; this proves they start — the same --version
-  # smoke the Linux binaries get below. Nix does not run on a
-  # windows runner, so the Go toolchain comes from setup-go pinned
-  # to go.mod's directive (the smoke is version-tolerant — the
-  # nix-pinned toolchain stays the build authority).
+  # runs a windows binary. The devenv job's cross-compile step
+  # proves the builds exist; this proves they start — the same
+  # --version smoke the Linux binaries get below. Nix does not run
+  # on a windows runner, so the Go toolchain comes from setup-go
+  # pinned to go.mod's directive (the smoke is version-tolerant —
+  # the nix-pinned toolchain stays the build authority).
   windows-smoke:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}

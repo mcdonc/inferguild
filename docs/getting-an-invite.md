@@ -78,8 +78,7 @@ tar -xzf guild-windows-amd64.tar.gz
 
 Windows 10 from the April 2018 update on ships `curl.exe` and
 `tar.exe` with the system, and the commands above use them. Move
-`guild.exe`
-somewhere on your `PATH`, or run it as `.\guild.exe`.
+`guild.exe` somewhere on your `PATH`, or run it as `.\guild.exe`.
 
 Some halls serve no release set. Ask the founder for the install
 command.
