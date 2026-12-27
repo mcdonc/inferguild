@@ -176,25 +176,25 @@ func isZeroValue(f *flag.Flag, value string) (zero bool) {
 	if typ == nil || typ.Kind() != reflect.Pointer {
 		return false
 	}
-	zv, ok := reflect.New(typ.Elem()).Interface().(flag.Value)
-	if !ok {
-		return false
-	}
-	// A custom Value whose String panics on the zero instance is
-	// flag's own hazard too; report non-zero rather than crash the
-	// help rendering.
+	// The assertion cannot fail: reflect.New(typ.Elem()) has the
+	// same dynamic type as f.Value, which already implements
+	// flag.Value. The recover covers the other hazard: a custom
+	// Value whose String panics on the zero instance is flag's own
+	// hazard too; report non-zero rather than crash the help
+	// rendering.
 	defer func() {
 		if recover() != nil {
 			zero = false
 		}
 	}()
+	zv := reflect.New(typ.Elem()).Interface().(flag.Value)
 	return zv.String() == value
 }
 
 // wrap hard-wraps one paragraph of already-single-spaced text to
-// width, indenting every line but the first by indent spaces. Words
-// longer than the line stand alone — a break inside a token is the
-// unreadable shape this package exists to prevent. Widths count
+// width, indenting every line by indent spaces. Words longer than
+// the line stand alone — a break inside a token is the unreadable
+// shape this package exists to prevent. Widths count
 // bytes, not runes: usage text's multibyte characters (→, —, §)
 // under-fill the line rather than overflow it, the safe direction.
 func wrap(text string, indent, width int) []string {

@@ -32,6 +32,23 @@ func WriteMode(path string, b []byte, mode os.FileMode) error {
 	if err != nil {
 		return fmt.Errorf("atomicfile: temp file beside %s: %w", path, err)
 	}
+	return commit(tmp, b, mode, path)
+}
+
+// tempFile is the slice of *os.File commit drives. The real file
+// satisfies it; tests inject a fake that fails at one stage each —
+// stages no real filesystem call can be made to fail on demand.
+type tempFile interface {
+	Name() string
+	Chmod(os.FileMode) error
+	Write([]byte) (int, error)
+	Sync() error
+	Close() error
+}
+
+// commit runs the chmod-write-sync-close-rename sequence and the
+// directory fsync that follows the rename.
+func commit(tmp tempFile, b []byte, mode os.FileMode, path string) error {
 	tmpName := tmp.Name()
 	// The rename replaces the temp file whatever happens from here;
 	// the only cleanup path is this deferred remove, a no-op after a

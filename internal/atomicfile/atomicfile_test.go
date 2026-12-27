@@ -2,6 +2,7 @@ package atomicfile
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -194,6 +195,175 @@ func TestWriteModeStampsMode(t *testing.T) {
 		}
 		if st.Mode().Perm() != tc.want {
 			t.Fatalf("%s mode = %o, want %o", tc.path, st.Mode().Perm(), tc.want)
+		}
+	}
+}
+
+// errInjected is the error the fake temp file fails with. The real
+// failure paths (chmod, write, fsync, close on an open file) do not
+// fail on demand from userspace, so the tests inject the failure
+// through the tempFile seam instead.
+var errInjected = errors.New("injected failure")
+
+// fakeTemp is a tempFile that fails at the stage named by failAt;
+// every other call succeeds. Write emulates the real file's write
+// (the bytes land at the temp name), and calls records the order of
+// the stages the run reached.
+type fakeTemp struct {
+	name   string
+	failAt string
+	calls  []string
+	closes int
+}
+
+func (f *fakeTemp) Name() string { return f.name }
+
+func (f *fakeTemp) Chmod(os.FileMode) error {
+	f.calls = append(f.calls, "chmod")
+	if f.failAt == "chmod" {
+		return errInjected
+	}
+	return nil
+}
+
+func (f *fakeTemp) Write(b []byte) (int, error) {
+	f.calls = append(f.calls, "write")
+	if f.failAt == "write" {
+		return 0, errInjected
+	}
+	if err := os.WriteFile(f.name, b, 0o600); err != nil {
+		return 0, err
+	}
+	return len(b), nil
+}
+
+func (f *fakeTemp) Sync() error {
+	f.calls = append(f.calls, "sync")
+	if f.failAt == "sync" {
+		return errInjected
+	}
+	return nil
+}
+
+func (f *fakeTemp) Close() error {
+	f.calls = append(f.calls, "close")
+	f.closes++
+	if f.failAt == "close" {
+		return errInjected
+	}
+	return nil
+}
+
+// TestCommitFailurePathsRemoveTheTempFile pins the failure paths
+// between the temp file's creation and the rename: each stage that
+// fails reports its own wrapped error, closes the file exactly once
+// when it can, stops the sequence at the failing stage, and leaves
+// no temp file and no target behind — the deferred remove is the
+// only cleanup path.
+func TestCommitFailurePathsRemoveTheTempFile(t *testing.T) {
+	for _, tc := range []struct {
+		stage   string
+		wantErr string
+		want    []string // the stages the run reached
+	}{
+		{"chmod", "atomicfile: chmod",
+			[]string{"chmod", "close"}},
+		{"write", "atomicfile: write",
+			[]string{"chmod", "write", "close"}},
+		{"sync", "atomicfile: fsync",
+			[]string{"chmod", "write", "sync", "close"}},
+		{"close", "atomicfile: close",
+			[]string{"chmod", "write", "sync", "close"}},
+	} {
+		t.Run(tc.stage, func(t *testing.T) {
+			dir := t.TempDir()
+			tmpPath := filepath.Join(dir, "tmp-seeded")
+			target := filepath.Join(dir, "target")
+			if err := os.WriteFile(tmpPath, []byte("seed"), 0o600); err != nil {
+				t.Fatalf("seed: %v", err)
+			}
+			f := &fakeTemp{name: tmpPath, failAt: tc.stage}
+			err := commit(f, []byte("payload"), 0o600, target)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error %v, want it to name %q", err, tc.wantErr)
+			}
+			if !errors.Is(err, errInjected) {
+				t.Fatalf("error %v does not wrap the injected failure", err)
+			}
+			if strings.Join(f.calls, " ") != strings.Join(tc.want, " ") {
+				t.Fatalf("stages reached = %v, want %v", f.calls, tc.want)
+			}
+			if f.closes != 1 {
+				t.Fatalf("Close called %d times, want exactly 1", f.closes)
+			}
+			if _, err := os.Stat(tmpPath); !os.IsNotExist(err) {
+				t.Fatalf("the temp file survived the failure path: %v", err)
+			}
+			if _, err := os.Stat(target); !os.IsNotExist(err) {
+				t.Fatalf("the target appeared before any rename: %v", err)
+			}
+		})
+	}
+}
+
+// TestCommitSuccessRenamesTheTempIntoPlace is the happy path through
+// the seam: the four stages run in order, the rename commits the
+// payload, and the deferred remove is a no-op once the file is gone.
+func TestCommitSuccessRenamesTheTempIntoPlace(t *testing.T) {
+	dir := t.TempDir()
+	tmpPath := filepath.Join(dir, "tmp-seeded")
+	target := filepath.Join(dir, "target")
+	f := &fakeTemp{name: tmpPath}
+
+	if err := commit(f, []byte("payload"), 0o600, target); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+	want := "chmod write sync close"
+	if got := strings.Join(f.calls, " "); got != want {
+		t.Fatalf("stages reached = %q, want %q", got, want)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatalf("read target: %v", err)
+	}
+	if string(got) != "payload" {
+		t.Fatalf("target holds %q, want %q", got, "payload")
+	}
+	if _, err := os.Stat(tmpPath); !os.IsNotExist(err) {
+		t.Fatalf("the temp file survived the rename: %v", err)
+	}
+}
+
+// TestWriteTempFileFailure pins the first failure path: when the
+// temp file cannot be created, Write reports it and the directory
+// stays empty — nothing was created, nothing was touched.
+func TestWriteTempFileFailure(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "no-such-dir", "target")
+
+	err := Write(missing, []byte("x"))
+	if err == nil || !strings.Contains(err.Error(),
+		"atomicfile: temp file beside") {
+		t.Fatalf("error %v, want the temp file's refusal", err)
+	}
+	if ents := dirEntries(t, dir); len(ents) != 0 {
+		t.Fatalf("dir holds %v; want empty — nothing was created", ents)
+	}
+}
+
+func TestDirOf(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"file", "."},
+		{"a/file", "a"},
+		{"/file", "/"},
+		{"/a/b/file", "/a/b"},
+		{"", "."},
+	} {
+		if got := dirOf(tc.path); got != tc.want {
+			t.Errorf("dirOf(%q) = %q, want %q", tc.path, got, tc.want)
 		}
 	}
 }
