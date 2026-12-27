@@ -247,8 +247,9 @@ func TestMayAdmit(t *testing.T) {
 		t.Errorf("refusal %q lacks the cap's number", err)
 	}
 
+	var pastFull *GuildFull
 	if err := MayAdmit(g, 9); err == nil ||
-		!strings.Contains(err.Error(), "3 members") {
+		!errors.As(err, &pastFull) || pastFull.Cap != 3 {
 		t.Errorf("past-cap guild = %v; want the same refusal", err)
 	}
 
