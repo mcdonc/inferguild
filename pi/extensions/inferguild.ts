@@ -70,7 +70,12 @@
  *
  * What each wire entry maps to (#188):
  *
- *   - id verbatim — the routing contract, boring on purpose;
+ *   - id verbatim — the routing contract, boring on purpose. A
+ *     row whose id carries a control character is wire garbage,
+ *     not a model: dropped, because pi's picker renders the id
+ *     (and the name, the id again) as raw text and no routable id
+ *     carries one — the same paint guard the label gets, as a
+ *     gate instead of a clean;
  *   - label verbatim — the live state the hall leaks ("N nodes
  *     hot · queue N", "· thinks" for a reasoning model) — with
  *     the declared context window appended ("· 256K"): the
@@ -109,11 +114,22 @@
  *
  * Offline: every successful non-empty fetch persists the catalog
  * through pi's models store (context.publish), and a refresh that
- * cannot reach the hall — or runs with the network off — restores
- * that snapshot, so pi starts with the last-known catalog instead
- * of an empty provider. An empty served set (no hot nodes) is a
- * transient state, not a catalog to remember: it empties the live
- * picker but leaves the snapshot standing.
+ * runs with the network off restores that snapshot, so pi starts
+ * with the last-known catalog instead of an empty provider. A
+ * refresh that reaches for the hall and fails — refused, dead, or
+ * answering garbage — restores the same snapshot and then throws:
+ * pi's refresh result carries per-provider errors, and the picker
+ * states the failure ("Could not refresh inferguild; showing
+ * cached models") instead of a success line over a stale catalog.
+ * A cancel is not a failure; an aborted refresh returns quietly.
+ * An empty served set (no hot nodes) is a transient state, not a
+ * catalog to remember and not a failure: it empties the live
+ * picker but leaves the snapshot standing. The restore points
+ * each model at the configured hall when one exists; with none
+ * configured, each keeps the baseUrl it was persisted with — the
+ * address it was actually served from — so a hall-less session
+ * with a stored key still chats instead of dying inside the
+ * stream setup on a model with no baseUrl at all.
  */
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
@@ -271,39 +287,89 @@ async function failureReason(response: Response): Promise<string> {
   return stripControl(reason).replace(/\s+/g, " ").trim().slice(0, REASON_CAP);
 }
 
-/** The hall's served set, or null when the fetch failed: one
- * attempt, the caller's signal honored, no retry — the picker
- * re-reads on the next open, and a dead hall is a dead hall for
- * this refresh. */
+/** The deepest cause message a thrown error reaches, or "".
+ * The transport error hides its reason in a cause chain: undici
+ * reports "fetch failed" and leaves the real reason — connect
+ * ECONNREFUSED, a TLS failure, a socket that died — one or two
+ * levels down. Reading it back out keeps the member's error
+ * diagnostic instead of a bare "fetch failed". */
+function causeDetail(err: unknown): string {
+  let deepest: Error | undefined;
+  let current = err instanceof Error ? (err.cause as unknown) : undefined;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
+    deepest = current;
+    current = current.cause;
+  }
+  return deepest?.message ?? "";
+}
+
+/** The transport failure the member reads: the error's own
+ * message, with the deepest cause appended when it adds a reason
+ * the message does not already carry. Control characters are
+ * stripped so even a message built from error text cannot paint
+ * a terminal. */
+function transportFailure(err: unknown): string {
+  const reason = err instanceof Error ? err.message : String(err);
+  const detail = causeDetail(err);
+  const text =
+    detail && !reason.includes(detail)
+      ? `the hall did not answer: ${reason} (${detail})`
+      : `the hall did not answer: ${reason}`;
+  return stripControl(text);
+}
+
+/** The hall's served set, or null when the refresh was cancelled:
+ * one attempt, the caller's signal honored, no retry — the
+ * picker re-reads on the next open. A hall that answers with a
+ * refusal, a hall that never answers, and a hall whose answer
+ * is not a served set all throw: pi's refresh result carries
+ * per-provider errors, and the consumers pi ships show them (the
+ * picker: "Could not refresh inferguild; showing cached models")
+ * — the same contract pi's own catalog provider fulfills by
+ * throwing on a failed request. Swallowing the failure into a
+ * log line would leave the picker claiming "Model catalogs
+ * refreshed" over a stale catalog and a dead key. A cancel is
+ * the one quiet outcome: an aborted refresh is not a verdict on
+ * the hall. */
 async function fetchServedSet(
   baseUrl: string,
   apiKey: string,
   signal: AbortSignal,
 ): Promise<GuildModelWire[] | null> {
+  let response: Response;
   try {
-    const response = await fetch(`${baseUrl}/models`, {
+    response = await fetch(`${baseUrl}/models`, {
       headers: { Authorization: `Bearer ${apiKey}` },
       signal,
     });
-    if (!response.ok) {
-      const why = await failureReason(response);
-      console.error(
-        `inferguild: GET ${baseUrl}/models failed: ` +
-          `${response.status} ${stripControl(response.statusText)}` +
-          (why ? ` — ${why}` : ""),
-      );
-      return null;
-    }
-    const payload = (await response.json()) as { data?: GuildModelWire[] };
-    // A non-array data field is a malformed answer, not a
-    // served set: read it as empty rather than let the map
-    // step throw on it.
-    return Array.isArray(payload.data) ? payload.data : [];
   } catch (err) {
     if (signal.aborted) return null; // a cancel is not a failure
-    console.error("inferguild: GET /v1/models failed:", err);
-    return null;
+    throw new Error(transportFailure(err));
   }
+  if (!response.ok) {
+    const why = await failureReason(response);
+    throw new Error(
+      `the hall refused the catalog read: ${response.status} ` +
+        `${stripControl(response.statusText)}` +
+        (why ? ` — ${why}` : ""),
+    );
+  }
+  let payload: { data?: unknown };
+  try {
+    payload = (await response.json()) as { data?: unknown };
+  } catch {
+    if (signal.aborted) return null; // a cancel is not a failure
+    throw new Error("the hall's answer is not a served set");
+  }
+  // A non-array data field is a malformed answer, not an empty
+  // served set. An empty set is data: [] — no hot nodes, a
+  // transient state — while garbage is a failure, and a failure
+  // keeps the live list standing and throws, the same read pi's
+  // own catalog parser gives a malformed body.
+  if (!Array.isArray(payload.data)) {
+    throw new Error("the hall's answer is not a served set");
+  }
+  return payload.data as GuildModelWire[];
 }
 
 /** How long the mint waits for the hall before it gives up: the
@@ -394,8 +460,7 @@ async function mintAppKey(
         `the hall did not answer within ${LOGIN_MINT_TIMEOUT_MS / 1000}s`,
       );
     }
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`the hall did not answer: ${reason}`);
+    throw new Error(transportFailure(err));
   }
   if (response.status === 401) {
     const why = await failureReason(response);
@@ -774,8 +839,16 @@ export default function (pi: ExtensionAPI) {
 
   /** The last-known catalog, restored. The stored models are
    * full model objects; this provider's chat ones come back with
-   * the current baseUrl — a hall that moved between snapshots
-   * restores against where it is now, not where it was. */
+   * the current baseUrl when one is configured — a hall that
+   * moved between snapshots restores against where it is now —
+   * and with the baseUrl each was persisted with when none is:
+   * the one address that catalog was actually served from. An
+   * undefined baseUrl would hand pi a model the picker lists as
+   * available while chat cannot even assemble its request. A
+   * stored key was minted at that hall; an ambient key is a
+   * better guess there than the crash an undefined baseUrl
+   * produced, and a wrong guess is a revocable key, not a
+   * leaked secret. */
   const restoreModels = (context: RefreshModelsContext): StoredModel[] => {
     const stored = context.stored;
     if (!stored) return [];
@@ -783,9 +856,28 @@ export default function (pi: ExtensionAPI) {
     for (const model of stored.models) {
       if (model.provider !== PROVIDER_ID) continue;
       if (!("reasoning" in model)) continue; // not a chat model
+      // The store is downstream of the wire, and a snapshot an
+      // older extension persisted can carry what the wire sent
+      // raw — an id with a terminal escape, a label or name with
+      // one. The picker renders all three as raw text (the row,
+      // the label, and the Model Name line), so the restore
+      // re-applies the fetch path's rules to what it
+      // republishes: a row whose id carries a control character
+      // is garbage and drops; the label strips, a non-string
+      // label reads as absent (the fetch path's own rule); the
+      // name strips, and a non-string name falls back to the
+      // clean id — pi's picker calls name.trim() on the selected
+      // row, so a non-string name there is a crash, not a
+      // display nit.
+      if (typeof model.id !== "string" || model.id === "") continue;
+      if (stripControl(model.id) !== model.id) continue;
+      const name =
+        typeof model.name === "string" && model.name !== ""
+          ? stripControl(model.name)
+          : model.id;
       restored.push({
         id: model.id,
-        name: model.name,
+        name,
         input: model.input,
         // A snapshot persisted before #223 carries the old
         // face-value groat cost. Zero it on restore, so an
@@ -800,10 +892,10 @@ export default function (pi: ExtensionAPI) {
         // field the engine reads.
         compat: { maxTokensField: "max_tokens" },
         rank: model.rank,
-        label: model.label,
+        label: typeof model.label === "string" ? stripControl(model.label) : undefined,
         api: "openai-completions",
         provider: PROVIDER_ID,
-        baseUrl,
+        baseUrl: baseUrl ?? model.baseUrl,
       });
     }
     return restored;
@@ -920,18 +1012,30 @@ export default function (pi: ExtensionAPI) {
       // snapshot restored above still stands; login fills the hall
       // in.
       if (!baseUrl) return;
+      // A refusal, a dead hall, or a garbage answer throws inside
+      // the fetch, and pi's refresh result carries it from here:
+      // the restore published above still stands as the live
+      // list, the persisted snapshot is left untouched for the
+      // next offline start, and the member sees the failure
+      // instead of a success line over a stale catalog.
       const served = await fetchServedSet(baseUrl, key, context.signal);
-      if (served === null) {
-        // The hall did not answer: the last-known catalog stands,
-        // and the persisted snapshot is left untouched for the
-        // next offline start.
-        return;
-      }
+      if (served === null) return; // a cancel is not a failure
       // A malformed entry is dropped, not fatal: one bad row
-      // must not sink the whole served set.
+      // must not sink the whole served set. The id gate reads the
+      // same rule the label's strip guard states — pi's picker
+      // renders the id as raw text, and a control character in it
+      // is an ANSI escape's first byte — but for the id the row
+      // drops instead of being cleaned: the id is the routing
+      // contract, sent back verbatim, so a stripped id would ask
+      // the hall for a model it never listed, and no routable id
+      // carries a control character anyway.
       const usable = served.filter(
         (e) =>
-          e !== null && typeof e === "object" && typeof e.id === "string" && e.id !== "",
+          e !== null &&
+          typeof e === "object" &&
+          typeof e.id === "string" &&
+          e.id !== "" &&
+          stripControl(e.id) === e.id,
       );
       const fresh = toStoredModels(usable.map(toModelConfig), baseUrl);
       if (fresh.length > 0) {
