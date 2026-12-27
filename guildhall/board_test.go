@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -370,8 +371,18 @@ func TestBearerStillAnswersJSON(t *testing.T) {
 	if !strings.Contains(ct, "application/json") {
 		t.Fatalf("Bearer content type = %q, want application/json", ct)
 	}
-	if !strings.Contains(string(b), `"member":"alice"`) {
-		t.Errorf("Bearer board = %q, want the JSON rows", string(b))
+	var got struct {
+		Ranked []struct {
+			Member   string `json:"member"`
+			Released int64  `json:"released"`
+		} `json:"ranked"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatalf("decode Bearer board: %v — %q", err, string(b))
+	}
+	if len(got.Ranked) != 5 || got.Ranked[0].Member != "alice" ||
+		got.Ranked[0].Released != 40 {
+		t.Fatalf("Bearer board = %+v, want five rows, alice 40 first", got.Ranked)
 	}
 }
 
