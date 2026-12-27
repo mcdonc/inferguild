@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/credstore"
+	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
 func TestNodeListIsTheMembersOwn(t *testing.T) {
@@ -111,7 +114,7 @@ func TestNodeRevokeIsTheMembersOwn(t *testing.T) {
 	if !strings.Contains(body, "no such node on your account") {
 		t.Fatalf("the 404 lost the house sentence: %s", body)
 	}
-	if _, _, ok := nodes.Lookup("n_bob1"); !ok {
+	if _, _, ok, _ := nodes.Lookup("n_bob1"); !ok {
 		t.Fatal("another member's node died anyway")
 	}
 
@@ -129,11 +132,95 @@ func TestNodeRevokeIsTheMembersOwn(t *testing.T) {
 	if !strings.Contains(body, `"status": "revoked"`) {
 		t.Fatalf("the revoke's answer lost its shape: %s", body)
 	}
-	if _, _, ok := nodes.Lookup("n_ada1"); ok {
+	if _, _, ok, _ := nodes.Lookup("n_ada1"); ok {
 		t.Fatal("the revoked node still answers")
 	}
-	if _, _, ok := nodes.Lookup("n_bob1"); !ok {
+	if _, _, ok, _ := nodes.Lookup("n_bob1"); !ok {
 		t.Fatal("the revoke took another member's node with it")
+	}
+}
+
+// TestNodeRevokeLookupFaultAnswersFailure pins the read leg of the
+// node revoke's split (#412): the ownership check's lookup faulting
+// answers 500 with the fixed sentence — not the 404 that claims
+// the account holds no such node while the node may still be
+// bound. The write leg already held the posture; this is the same
+// one, one call earlier in the same handler.
+func TestNodeRevokeLookupFaultAnswersFailure(t *testing.T) {
+	srv, led, memberTokens, _, _ := memberHall(t)
+	adaToken := mustMemberToken(t, memberTokens, "ada")
+	nodes := credstore.NewNodeTokens(led)
+	if err := nodes.MintBound("n_ada1", "ntok_ada1", "ada", ""); err != nil {
+		t.Fatalf("MintBound: %v", err)
+	}
+
+	// Break the ledger's node table after the mint: the ownership
+	// check's lookup must see the fault, not misread it as an
+	// unknown node.
+	if _, err := led.DB().ExecContext(
+		context.Background(), "DROP TABLE node_tokens",
+	); err != nil {
+		t.Fatalf("drop node_tokens: %v", err)
+	}
+	sc, body := memberDo(t, srv, adaToken, "POST",
+		"/nodes/n_ada1/revoke", "")
+	if sc != http.StatusInternalServerError ||
+		!strings.Contains(body, "the revoke failed") {
+		t.Fatalf("faulted lookup: %d %s, want 500 with the fixed sentence",
+			sc, body)
+	}
+	if strings.Contains(body, "no such node on your account") {
+		t.Fatalf("the lookup fault was misread as the 404: %s", body)
+	}
+}
+
+// TestNodeRevokeFaultAndLookupFaultShareOneSentence pins the two
+// fault rows' agreement: the read leg (a dropped node_tokens table)
+// and the write leg (PRAGMA query_only: the ownership check's
+// lookup reads fine, the owner-scoped delete faults) answer the
+// same fixed sentence — the member cannot tell which leg
+// faulted, and needs not.
+func TestNodeRevokeFaultAndLookupFaultShareOneSentence(t *testing.T) {
+	makeSrv := func() (*httptest.Server, *ledger.Store, string) {
+		srv, led, memberTokens, _, _ := memberHall(t)
+		adaToken := mustMemberToken(t, memberTokens, "ada")
+		nodes := credstore.NewNodeTokens(led)
+		if err := nodes.MintBound("n_ada1", "ntok_ada1", "ada", ""); err != nil {
+			t.Fatalf("MintBound: %v", err)
+		}
+		return srv, led, adaToken
+	}
+
+	srvRead, ledRead, tokRead := makeSrv()
+	if _, err := ledRead.DB().ExecContext(
+		context.Background(), "DROP TABLE node_tokens",
+	); err != nil {
+		t.Fatalf("drop node_tokens: %v", err)
+	}
+	scRead, readBody := memberDo(t, srvRead, tokRead, "POST",
+		"/nodes/n_ada1/revoke", "")
+	if scRead != http.StatusInternalServerError {
+		t.Fatalf("faulted lookup: %d %s, want 500", scRead, readBody)
+	}
+
+	srvWrite, ledWrite, tokWrite := makeSrv()
+	if _, err := ledWrite.DB().ExecContext(
+		context.Background(), "PRAGMA query_only = ON",
+	); err != nil {
+		t.Fatalf("set query_only: %v", err)
+	}
+	scWrite, writeBody := memberDo(t, srvWrite, tokWrite, "POST",
+		"/nodes/n_ada1/revoke", "")
+	if scWrite != http.StatusInternalServerError {
+		t.Fatalf("faulted delete: %d %s, want 500", scWrite, writeBody)
+	}
+
+	if writeBody != readBody {
+		t.Fatalf("the legs' sentences drifted: %q vs %q",
+			writeBody, readBody)
+	}
+	if !strings.Contains(readBody, "the revoke failed") {
+		t.Fatalf("the legs lost the fixed sentence: %s", readBody)
 	}
 }
 
@@ -163,10 +250,10 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 		t.Fatalf("the re-mint returned the replaced id: %s", n1)
 	}
 
-	if _, _, ok := nodes.Lookup(n1); ok {
+	if _, _, ok, _ := nodes.Lookup(n1); ok {
 		t.Fatal("the replaced row is still live")
 	}
-	if _, member, ok := nodes.Lookup(n2); !ok || member != "ada" {
+	if _, member, ok, _ := nodes.Lookup(n2); !ok || member != "ada" {
 		t.Fatalf("the replacement did not bind: %q %q %v",
 			n2, member, ok)
 	}
@@ -175,7 +262,7 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 		t.Fatalf("MintBound n_bob1: %v", err)
 	}
 	mint(`{"replaces":"n_bob1"}`)
-	if _, _, ok := nodes.Lookup("n_bob1"); !ok {
+	if _, _, ok, _ := nodes.Lookup("n_bob1"); !ok {
 		t.Fatal("a cross-member replaces deleted the stranger's row")
 	}
 
@@ -189,7 +276,7 @@ func TestNodeMintReplacesTheOldRow(t *testing.T) {
 	if err := nodes.MintBound("n_re", "ntok_re", "ada", n2); err != nil {
 		t.Fatalf("the replaces-mint at the cap: %v", err)
 	}
-	if _, _, ok := nodes.Lookup(n2); ok {
+	if _, _, ok, _ := nodes.Lookup(n2); ok {
 		t.Fatal("the replaces-mint left the old row live")
 	}
 	list, err := nodes.ListForMember("ada")
@@ -233,7 +320,7 @@ func TestNodeMintReplacesOnChunkedBody(t *testing.T) {
 		t.Fatalf("chunked re-mint: %d %s, want 201", resp.StatusCode,
 			buf)
 	}
-	if _, _, ok := nodes.Lookup(first.NodeID); ok {
+	if _, _, ok, _ := nodes.Lookup(first.NodeID); ok {
 		t.Fatal("the chunked re-mint left the replaced row live")
 	}
 }

@@ -22,7 +22,7 @@ const (
 )
 
 func TestFuzzSeedKeyResolves(t *testing.T) {
-	member, label, ok := fuzzStore().Lookup(fuzzKey)
+	member, label, ok, _ := fuzzStore().Lookup(fuzzKey)
 	if !ok || member != "demo" || label != "laptop" {
 		t.Fatalf("Lookup(fuzzKey) = (%q, %q, %v), want (demo, laptop, true)",
 			member, label, ok)
@@ -57,7 +57,7 @@ func FuzzPresented(f *testing.F) {
 			t.Fatalf("Fingerprint(%q) = %q, want 64 characters", s, fp)
 		}
 
-		member, label, ok := fuzzStore().Lookup(s)
+		member, label, ok, _ := fuzzStore().Lookup(s)
 		if ok && (member != "demo" || label != "laptop") {
 			t.Fatalf("Lookup(%q) = (%q, %q), want the seed's member and "+
 				"label", s, member, label)

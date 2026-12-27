@@ -521,7 +521,16 @@ func (s *session) cleanup() {
 }
 
 func (s *session) authOK(hello *protocol.Hello) bool {
-	want, _, ok := s.hub.cfg.Store.Lookup(hello.NodeID)
+	want, _, ok, err := s.hub.cfg.Store.Lookup(hello.NodeID)
+	if err != nil {
+		// A store fault refuses like an unknown — the handshake
+		// claims nothing — but the fault is the operator's signal
+		// (#412). No token in the log: bearer secrets are never
+		// echoed.
+		s.hub.log.Error("node auth lookup failed; refusing the hello",
+			"node_id", hello.NodeID, "err", err)
+		return false
+	}
 	if !ok {
 		return false
 	}

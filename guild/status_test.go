@@ -102,7 +102,7 @@ func startStatusStack(t *testing.T) *statusStack {
 		if !ok {
 			return "", "", false
 		}
-		member, label, ok := toks.Lookup(tok)
+		member, label, ok, _ := toks.Lookup(tok)
 		if !ok {
 			return "", "", false
 		}

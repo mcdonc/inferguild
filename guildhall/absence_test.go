@@ -532,3 +532,57 @@ func TestAbsenceDeadRelayLosesNothing(t *testing.T) {
 }
 
 var errRelayDown = errors.New("relay down")
+
+// TestAbsenceForgetSkipsAFaultedBinding pins the destructive leg's
+// half of the fault split (#412): a binding lookup that faults is
+// not "nobody's node". The sweeper skips the forget — the episodes
+// and seen rows stand until the store answers again — and the
+// fault is the operator's signal.
+func TestAbsenceForgetSkipsAFaultedBinding(t *testing.T) {
+	f := newAbsenceFixture(t)
+	f.sw.sweep()
+	f.place("n_a", false)
+	f.advance(8 * 24 * time.Hour)
+	f.sw.sweep()
+	got := sentTo(f.rec, "chrism@example.com")
+	if len(got) != 1 {
+		t.Fatalf("the quiet spell did not mail: %d", len(got))
+	}
+	if _, ok, err := f.led.AbsenceEpisode(
+		"n_a", ledger.AbsenceNode,
+	); err != nil || !ok {
+		t.Fatalf("the episode did not open: %v %v", ok, err)
+	}
+
+	// Break the binding read after the rows stand: the fault must
+	// read as "cannot decide", not "nobody's node".
+	var logs lockedBuffer
+	f.sw.log = bufferLogger(&logs)
+	f.sw.memberOf = func(nodeID string) (string, bool, error) {
+		return "", false, errors.New("store: disk on fire")
+	}
+	f.sw.sweep()
+
+	if _, ok, err := f.led.AbsenceEpisode(
+		"n_a", ledger.AbsenceNode,
+	); err != nil || !ok {
+		t.Fatalf("the fault deleted the episode: %v %v", ok, err)
+	}
+	rows, err := f.led.AbsenceSeen()
+	if err != nil {
+		t.Fatalf("AbsenceSeen: %v", err)
+	}
+	sawNode := false
+	for _, r := range rows {
+		if r.Node == "n_a" {
+			sawNode = true
+		}
+	}
+	if !sawNode {
+		t.Fatal("the fault deleted the node's seen row")
+	}
+	if !strings.Contains(logs.String(), "binding lookup failed") {
+		t.Errorf("the fault is not the operator's signal:\n%s",
+			logs.String())
+	}
+}

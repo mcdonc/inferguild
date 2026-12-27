@@ -37,7 +37,15 @@ func identifyOf(
 		if !apikey.IsToken(tok) {
 			return "", "", false
 		}
-		member, label, ok := apiKeys.Lookup(tok)
+		member, label, ok, err := apiKeys.Lookup(tok)
+		if err != nil {
+			// A store fault refuses like an unknown — the
+			// credential claims nothing — but the fault is the
+			// operator's signal, not the caller's (#412).
+			log.Error("api key lookup failed; refusing the credential",
+				"err", err)
+			return "", "", false
+		}
 		if !ok {
 			return "", "", false
 		}

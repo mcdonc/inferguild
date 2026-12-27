@@ -119,7 +119,12 @@ func intakeOne(
 	nodeID string,
 	p *protocol.ModelPropose,
 ) {
-	_, member, ok := nodes.Lookup(nodeID)
+	_, member, ok, err := nodes.Lookup(nodeID)
+	if err != nil {
+		log.Error("model proposal refused; the node lookup failed",
+			"node_id", nodeID, "model", p.Model, "err", err)
+		return
+	}
 	if !ok || member == "" {
 		log.Error(
 			"model proposal refused; node has no member binding",

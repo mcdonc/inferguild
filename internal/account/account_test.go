@@ -1,12 +1,16 @@
 package account_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/mcdonc/inferguild/internal/account"
@@ -338,4 +342,93 @@ func TestAccountWithoutLedgerIsUnavailable(t *testing.T) {
 	) {
 		t.Errorf("the 503 does not name the missing store: %s", body)
 	}
+}
+
+// faultingStore is an identity.Store whose every Lookup faults: the
+// shape a broken store keeps when the read leg cannot answer. The
+// status route's auth gate stays closed under it — the fixed 401,
+// no oracle — instead of failing open (#412).
+type faultingStore struct{ err error }
+
+func (s *faultingStore) Lookup(string) (string, string, bool, error) {
+	return "", "", false, s.err
+}
+
+func (s *faultingStore) Mint(string, string) error { return nil }
+
+func (s *faultingStore) Bind(string, string) error { return nil }
+
+func (s *faultingStore) Revoke(string) error { return nil }
+
+func (s *faultingStore) RevokeMember(string) (int, error) { return 0, nil }
+
+func (s *faultingStore) List() ([]identity.Binding, error) { return nil, nil }
+
+// TestStatusRefusesAFaultedLookup pins the auth seam's half of the
+// fault split: the gate claims nothing about a credential, so a
+// fault answers the same 401 an unknown node does — with the
+// fault logged as the operator's signal (#412).
+func TestStatusRefusesAFaultedLookup(t *testing.T) {
+	var logs syncBuffer
+	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	if err != nil {
+		t.Fatalf("ledger open: %v", err)
+	}
+	t.Cleanup(func() { _ = led.Close() })
+	if err := led.EnsureMember("ada"); err != nil {
+		t.Fatalf("ensure ada: %v", err)
+	}
+
+	h := hub.New(hub.Config{})
+	t.Cleanup(h.Close)
+	acct := &account.Surface{
+		Nodes:        &faultingStore{err: errors.New("store: disk on fire")},
+		Ledger:       led,
+		Hub:          h,
+		FloorDefault: -100,
+		Log:          slog.New(slog.NewTextHandler(&logs, nil)),
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /account/status", acct.StatusHandler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/account/status", nil)
+	req.Header.Set("X-Guild-Node", "n_a")
+	req.Header.Set("Authorization", "GuildNode ntok_a")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("faulted lookup: %d %s, want the shared 401",
+			resp.StatusCode, b)
+	}
+	if !strings.Contains(string(b), "unknown node or bad token") {
+		t.Fatalf("the refusal lost its fixed sentence: %s", b)
+	}
+	if out := logs.String(); !strings.Contains(out, "node auth lookup failed") {
+		t.Errorf("the fault is not the operator's signal:\n%s", out)
+	}
+}
+
+// syncBuffer is a mutex-guarded bytes.Buffer: the handler logs
+// from the server's goroutine while the test reads.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

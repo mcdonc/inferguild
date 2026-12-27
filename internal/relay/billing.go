@@ -437,8 +437,18 @@ func (r *Relay) selfDealtOnly(member, model string) bool {
 		if !servesModel(n, model) {
 			continue
 		}
-		if _, m, ok := r.cfg.Identity.Lookup(n.ID); ok &&
-			m != "" && m != member {
+		_, m, ok, err := r.cfg.Identity.Lookup(n.ID)
+		if err != nil {
+			// A fault cannot prove the serving node is the member's
+			// own, and the exemption is exactly that proof: the floor
+			// gate applies until the store answers again. The fault
+			// goes to the log — the operator's signal (#412).
+			r.log.Warn("self-deal check skipped a node — the binding "+
+				"lookup failed; the floor gate applies",
+				"node", n.ID, "member", member, "err", err)
+			return false
+		}
+		if ok && m != "" && m != member {
 			return false
 		}
 	}
@@ -507,7 +517,15 @@ func (r *Relay) postSpend(j *job, prompt, output int64) {
 
 func (r *Relay) creditMember(j *job) string {
 	if r.cfg.Identity != nil {
-		if _, m, ok := r.cfg.Identity.Lookup(j.nodeID); ok && m != "" {
+		if _, m, ok, err := r.cfg.Identity.Lookup(j.nodeID); err != nil {
+			// The job is done and the metering row must land; the
+			// fault is logged, not absorbed silently — the entry's
+			// wash leg charges the requester nothing until the store
+			// answers again (#412).
+			r.log.Warn("spend credit: the node binding lookup failed; "+
+				"the wash leg credits the requester",
+				"node", j.nodeID, "member", j.member, "err", err)
+		} else if ok && m != "" {
 			return m
 		}
 	}

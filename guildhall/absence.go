@@ -90,7 +90,7 @@ func (c *absenceCfg) validate() error {
 type absenceSweeper struct {
 	nodes     func() []hub.Node
 	cataloged func() []string
-	memberOf  func(nodeID string) (string, bool)
+	memberOf  func(nodeID string) (member string, ok bool, err error)
 	led       *ledger.Store
 	sender    mail.Sender
 	founder   string
@@ -146,10 +146,10 @@ func catalogIDsOf(cat *catalog.Service) func() []string {
 
 func memberBindingOf(
 	store identity.Store,
-) func(nodeID string) (string, bool) {
-	return func(nodeID string) (string, bool) {
-		_, member, ok := store.Lookup(nodeID)
-		return member, ok
+) func(nodeID string) (string, bool, error) {
+	return func(nodeID string) (string, bool, error) {
+		_, member, ok, err := store.Lookup(nodeID)
+		return member, ok, err
 	}
 }
 
@@ -193,9 +193,17 @@ type absenceTick struct {
 	rows  map[string]map[string]time.Time // node → model → last seen
 }
 
-func (s *absenceSweeper) untracked(nodeID string) bool {
-	member, ok := s.memberOf(nodeID)
-	return !ok || member == ""
+// untracked answers whether a node still names a member. A store
+// fault is not that answer: the sweeper cannot decide, and the
+// destructive legs must skip the node — a fault misread as
+// "nobody's node" would delete episodes and seen rows for a
+// node that may still be bound (#412).
+func (s *absenceSweeper) untracked(nodeID string) (bool, error) {
+	member, ok, err := s.memberOf(nodeID)
+	if err != nil {
+		return false, err
+	}
+	return !ok || member == "", nil
 }
 
 func (s *absenceSweeper) sweep() {
@@ -252,6 +260,22 @@ func (s *absenceSweeper) forgetUntracked(t *absenceTick) {
 		s.log.Warn("absence episode list failed", "err", err)
 		return
 	}
+	s.forgetEpisodes(eps, t)
+	rows, err := s.led.AbsenceSeen()
+	if err != nil {
+		s.log.Warn("absence seen list failed", "err", err)
+		return
+	}
+	s.forgetSeenRows(rows, t)
+}
+
+// forgetEpisodes drops the episodes whose subject left: a model
+// the catalog no longer lists, or a node the store no longer
+// tracks. A node whose binding lookup faults is skipped — a fault
+// is not "nobody's node" (#412).
+func (s *absenceSweeper) forgetEpisodes(
+	eps []ledger.AbsenceEpisode, t *absenceTick,
+) {
 	for _, ep := range eps {
 		switch ep.Kind {
 		case ledger.AbsenceModel:
@@ -259,29 +283,49 @@ func (s *absenceSweeper) forgetUntracked(t *absenceTick) {
 				s.drop("episode", ep.Subject, ledger.AbsenceModel)
 			}
 		case ledger.AbsenceNode:
-			if s.untracked(ep.Subject) {
+			un, uerr := s.untracked(ep.Subject)
+			if uerr != nil {
+				s.log.Warn(
+					"absence forget skipped — the binding lookup failed",
+					"node", ep.Subject, "err", uerr,
+				)
+				continue
+			}
+			if un {
 				s.drop("episode", ep.Subject, ledger.AbsenceNode)
 			}
 		}
 	}
-	rows, err := s.led.AbsenceSeen()
-	if err != nil {
-		s.log.Warn("absence seen list failed", "err", err)
-		return
-	}
+}
+
+// forgetSeenRows drops the seen rows whose subject left. A revoked
+// node's session row reads by nothing — the owner pass skips the
+// node and the founder clock skips the empty model — so it goes
+// when the node does. The model rows stay: they are the founder's
+// clock. A node whose binding lookup faults is skipped, not
+// forgotten (#412).
+func (s *absenceSweeper) forgetSeenRows(
+	rows []ledger.AbsenceSeen, t *absenceTick,
+) {
 	for _, r := range rows {
-		// A revoked node's session row reads by nothing — the owner
-		// pass skips the node and the founder clock skips the empty
-		// model — so it goes when the node does. The model rows stay:
-		// they are the founder's clock.
-		if r.Model == "" && s.untracked(r.Node) {
-			if err := s.led.DropAbsenceSeen(r.Node, ""); err != nil {
-				s.log.Warn("absence forget failed", "what", "seen node",
-					"a", r.Node, "b", "", "err", err)
+		if r.Model == "" {
+			un, uerr := s.untracked(r.Node)
+			if uerr != nil {
+				s.log.Warn(
+					"absence forget skipped — the binding lookup failed",
+					"node", r.Node, "err", uerr,
+				)
+				continue
+			}
+			if un {
+				if err := s.led.DropAbsenceSeen(r.Node, ""); err != nil {
+					s.log.Warn("absence forget failed", "what", "seen node",
+						"a", r.Node, "b", "", "err", err)
+				}
 			}
 			continue
 		}
-		if r.Model != "" && !t.cat[r.Model] {
+		if !t.cat[r.Model] {
 			s.drop("seen model", r.Node, r.Model)
 		}
 	}
@@ -304,7 +348,15 @@ func (s *absenceSweeper) drop(what, a, b string) {
 
 func (s *absenceSweeper) observe(t *absenceTick) {
 	for id, n := range t.nodes {
-		if s.untracked(id) || !n.Connected {
+		un, err := s.untracked(id)
+		if err != nil {
+			// A fault is not "nobody's node": skip the observation,
+			// and the next tick retries with the store's answer.
+			s.log.Warn("absence observe skipped — the binding lookup failed",
+				"node", id, "err", err)
+			continue
+		}
+		if un || !n.Connected {
 			continue
 		}
 		s.setSeen(id, "", t.now)
@@ -357,17 +409,30 @@ type modelLast struct {
 }
 
 func (s *absenceSweeper) sweepOwner(t *absenceTick) {
-	perNode := s.ownerQuiet(t)
-	nodeEps, pending := s.ownerEpisodes(t, perNode)
+	perNode, undecided := s.ownerQuiet(t)
+	nodeEps, pending := s.ownerEpisodes(t, perNode, undecided)
 	s.mailOwners(t, nodeEps, pending)
 }
 
+// ownerQuiet walks the seen rows into the quiet map, and names the
+// nodes it cannot decide: a node whose binding lookup faulted is
+// neither mailed (no member to address) nor resolved (the spell
+// cannot be judged) — its episode stands until the store answers
+// again (#412).
 func (s *absenceSweeper) ownerQuiet(
 	t *absenceTick,
-) map[string]*quiet {
+) (map[string]*quiet, map[string]bool) {
 	perNode := map[string]*quiet{}
+	undecided := map[string]bool{}
 	for node, models := range t.rows {
-		if s.untracked(node) {
+		un, err := s.untracked(node)
+		if err != nil {
+			s.log.Warn("absence owner pass skipped a node — the binding "+
+				"lookup failed", "node", node, "err", err)
+			undecided[node] = true
+			continue
+		}
+		if un {
 			continue
 		}
 		n, live := t.nodes[node]
@@ -388,11 +453,13 @@ func (s *absenceSweeper) ownerQuiet(
 		}
 		s.addQuiet(perNode, node, absenceOfflineLine(node, last), last)
 	}
-	return perNode
+	return perNode, undecided
 }
 
 func (s *absenceSweeper) ownerEpisodes(
-	t *absenceTick, perNode map[string]*quiet,
+	t *absenceTick,
+	perNode map[string]*quiet,
+	undecided map[string]bool,
 ) (map[string]ledger.AbsenceEpisode, map[string][]string) {
 	eps, err := s.led.AbsenceEpisodes()
 	if err != nil {
@@ -407,7 +474,15 @@ func (s *absenceSweeper) ownerEpisodes(
 	}
 	pending := make(map[string][]string) // member → nodes to mail
 	for node, q := range perNode {
-		member, _ := s.memberOf(node)
+		member, _, merr := s.memberOf(node)
+		if merr != nil {
+			// The quiet verdict stood on this tick's earlier read; a
+			// fault between the two leaves the mail keyed to no member,
+			// and the send defers. Loud, so the operator sees the
+			// flaky store (#412).
+			s.log.Warn("absence owner mail keyed to no member — the "+
+				"binding lookup failed", "node", node, "err", merr)
+		}
 		ep, open := nodeEps[node]
 		if open && ep.Mailed() {
 			continue
@@ -435,6 +510,11 @@ func (s *absenceSweeper) ownerEpisodes(
 		pending[member] = append(pending[member], node)
 	}
 	for _, ep := range nodeEps {
+		if undecided[ep.Subject] {
+			// The store would not answer for this node: the episode
+			// stands, and the next tick judges it (#412).
+			continue
+		}
 		if _, still := perNode[ep.Subject]; !still {
 			s.drop("episode", ep.Subject, ledger.AbsenceNode)
 		}
@@ -635,7 +715,7 @@ func (s *absenceSweeper) founderRing(
 			return
 		}
 	}
-	member, _ := s.memberOf(ep.Detail)
+	member, _, _ := s.memberOf(ep.Detail)
 	subject, body := founderAbsenceMail(
 		s.guild, m, ep.OpenedAt, ep.Detail, member,
 	)

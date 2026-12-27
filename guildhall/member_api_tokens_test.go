@@ -28,25 +28,33 @@ import (
 // scriptedKeys is an apikey.Store whose revoke does what the test
 // scripts and whose lookup answers a fixed table: the shape a store
 // keeps when its write leg has faulted — the key stays live — or
-// when the delete has already landed elsewhere.
+// when the delete has already landed elsewhere. The lookupErr
+// scripts the read leg's fault: the ownership check's side of the
+// same discipline (#412).
 type scriptedKeys struct {
 	mu        sync.Mutex
 	live      map[string]string // token → member
 	revokeErr error
+	lookupErr error
 }
 
 func (s *scriptedKeys) Issue(member, label string) (string, error) {
 	return "", nil
 }
 
-func (s *scriptedKeys) Lookup(presented string) (string, string, bool) {
+func (s *scriptedKeys) Lookup(
+	presented string,
+) (string, string, bool, error) {
+	if s.lookupErr != nil {
+		return "", "", false, s.lookupErr
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m, ok := s.live[presented]
 	if !ok {
-		return "", "", false
+		return "", "", false, nil
 	}
-	return m, "laptop", true
+	return m, "laptop", true, nil
 }
 
 func (s *scriptedKeys) Revoke(presented string) error {
@@ -116,7 +124,7 @@ func TestTokenRevokeFaultAnswersFailure(t *testing.T) {
 	if strings.Contains(body, "disk on fire") {
 		t.Errorf("the store's own error text reached the client: %s", body)
 	}
-	if _, _, ok := keys.Lookup("ak_ada"); !ok {
+	if _, _, ok, _ := keys.Lookup("ak_ada"); !ok {
 		t.Fatal("the faulted revoke killed the key anyway")
 	}
 }
@@ -141,6 +149,76 @@ func TestTokenRevokeRacedStaysASuccess(t *testing.T) {
 	if sc != http.StatusOK || !strings.Contains(body, `"status": "revoked"`) {
 		t.Fatalf("raced revoke: %d %s, want the idempotent success",
 			sc, body)
+	}
+}
+
+// TestTokenRevokeLookupFaultAnswersFailure pins the read leg of
+// the revoke's split (#412): the ownership check's lookup faulting
+// answers 500 with the fixed sentence — not the 404 that claims
+// the account holds no such key while the key may still be live.
+// The write leg's discipline is pinned above; this is the same
+// posture one call earlier in the same handler.
+func TestTokenRevokeLookupFaultAnswersFailure(t *testing.T) {
+	keys := &scriptedKeys{
+		live:      map[string]string{"ak_ada": "ada"},
+		lookupErr: errors.New("store: disk on fire"),
+	}
+	srv, memberTokens := tokenHall(t, keys)
+	bearer, err := memberTokens.Issue("ada")
+	if err != nil {
+		t.Fatalf("Issue(ada): %v", err)
+	}
+
+	sc, body := memberDo(t, srv, bearer, "POST", "/tokens/revoke",
+		`{"token":"ak_ada"}`)
+	if sc != http.StatusInternalServerError ||
+		!strings.Contains(body, "the revoke failed") {
+		t.Fatalf("faulted lookup: %d %s, want 500 with the fixed sentence",
+			sc, body)
+	}
+	if strings.Contains(body, "disk on fire") {
+		t.Errorf("the store's own error text reached the client: %s", body)
+	}
+	if _, _, ok, _ := keys.Lookup(""); ok {
+		t.Fatal("the fixture lost its mind")
+	}
+	if keys.revokeErr != nil {
+		t.Fatal("the lookup-fault test must not script a write fault")
+	}
+	// The key must still be live: a lookup fault kills nothing.
+	if _, ok := keys.live["ak_ada"]; !ok {
+		t.Fatal("the faulted lookup killed the key anyway")
+	}
+}
+
+// TestTokenRevokeFaultAndLookupFaultShareOneSentence pins the two
+// fault rows' agreement: the read leg and the write leg of one
+// route answer the same fixed sentence — the member cannot tell
+// which leg faulted, and needs not.
+func TestTokenRevokeFaultAndLookupFaultShareOneSentence(t *testing.T) {
+	live := map[string]string{"ak_ada": "ada"}
+	srvWrite, writeTokens := tokenHall(t, &scriptedKeys{
+		live: live, revokeErr: errors.New("store: write leg fault"),
+	})
+	srvRead, readTokens := tokenHall(t, &scriptedKeys{
+		live: live, lookupErr: errors.New("store: read leg fault"),
+	})
+	writeBearer, err := writeTokens.Issue("ada")
+	if err != nil {
+		t.Fatalf("Issue(ada): %v", err)
+	}
+	readBearer, err := readTokens.Issue("ada")
+	if err != nil {
+		t.Fatalf("Issue(ada): %v", err)
+	}
+
+	_, writeBody := memberDo(t, srvWrite, writeBearer, "POST",
+		"/tokens/revoke", `{"token":"ak_ada"}`)
+	_, readBody := memberDo(t, srvRead, readBearer, "POST",
+		"/tokens/revoke", `{"token":"ak_ada"}`)
+	if writeBody != readBody {
+		t.Fatalf("the legs' sentences drifted: %q vs %q",
+			writeBody, readBody)
 	}
 }
 
@@ -206,5 +284,39 @@ func TestCredstoreRevokeNamesTheSentinel(t *testing.T) {
 	err = keys.Revoke("ak_never-issued")
 	if !errors.Is(err, apikey.ErrNoneToRevoke) {
 		t.Fatalf("unknown revoke = %v, want apikey.ErrNoneToRevoke", err)
+	}
+}
+
+// TestIdentifyRefusesAFaultedLookup pins the /v1 auth gate's half
+// of the fault split (#412): the gate claims nothing about a
+// credential, so a faulting lookup answers the same fixed refusal
+// an unknown key does — with the fault logged as the operator's
+// signal, and the offered token in neither the answer nor the log.
+func TestIdentifyRefusesAFaultedLookup(t *testing.T) {
+	var logs lockedBuffer
+	identify := identifyOf(
+		membertoken.NewMap(nil),
+		&scriptedKeys{lookupErr: errors.New("store: disk on fire")},
+		nil,
+		bufferLogger(&logs),
+	)
+
+	req, err := http.NewRequest("POST", "/v1/chat/completions", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer sk_secretfixture")
+	member, label, ok := identify(req)
+	if ok || member != "" || label != "" {
+		t.Fatalf("faulted identify = %q %q %v, want the fixed refusal",
+			member, label, ok)
+	}
+
+	out := logs.String()
+	if !strings.Contains(out, "api key lookup failed") {
+		t.Errorf("the fault is not the operator's signal:\n%s", out)
+	}
+	if strings.Contains(out, "sk_secretfixture") {
+		t.Errorf("the offered key leaked into the log:\n%s", out)
 	}
 }

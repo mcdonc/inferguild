@@ -891,3 +891,55 @@ func TestHelloEngineBuildRecorded(t *testing.T) {
 		return ok && n.EngineBuild == 0
 	})
 }
+
+// faultingStore is an identity.Store whose every Lookup faults: the
+// shape a broken store keeps when the read leg cannot answer. It
+// pins the handshake's fail-closed rule — a fault refuses like an
+// unknown node, with the fault logged as the operator's signal
+// (#412) and no token echoed.
+type faultingStore struct{ err error }
+
+func (s *faultingStore) Lookup(string) (string, string, bool, error) {
+	return "", "", false, s.err
+}
+
+func (s *faultingStore) Mint(string, string) error { return nil }
+
+func (s *faultingStore) Bind(string, string) error { return nil }
+
+func (s *faultingStore) Revoke(string) error { return nil }
+
+func (s *faultingStore) RevokeMember(string) (int, error) { return 0, nil }
+
+func (s *faultingStore) List() ([]identity.Binding, error) { return nil, nil }
+
+// TestHelloRefusesAFaultedLookup: the auth gate stays closed under
+// a store fault — auth_failed, the fixed sentence, the fault in
+// the log, and the offered token in neither.
+func TestHelloRefusesAFaultedLookup(t *testing.T) {
+	var logBuf syncBuffer
+	_, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.Store = &faultingStore{err: errors.New("store: disk on fire")}
+		cfg.Log = slog.New(slog.NewTextHandler(&logBuf, nil))
+	})
+
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	msg := c.recvFrame(t, 2*time.Second)
+	e, ok := msg.(*protocol.Error)
+	if !ok || e.Code != protocol.CodeAuthFailed {
+		t.Fatalf("want auth_failed, got %+v", msg)
+	}
+	if !strings.Contains(e.Message, "unknown node or bad token") {
+		t.Fatalf("the refusal lost its fixed sentence: %q", e.Message)
+	}
+	c.recvErr(t, 2*time.Second)
+
+	log := logBuf.String()
+	if !strings.Contains(log, "node auth lookup failed") {
+		t.Errorf("the fault is not the operator's signal:\n%s", log)
+	}
+	if strings.Contains(log, testToken) {
+		t.Errorf("the token leaked into the log:\n%s", log)
+	}
+}

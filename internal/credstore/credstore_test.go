@@ -1,6 +1,7 @@
 package credstore_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -74,15 +75,42 @@ func TestAPIKeysRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Issue: %v", err)
 	}
-	if member, label, ok := s.Lookup(tok); !ok ||
+	if member, label, ok, _ := s.Lookup(tok); !ok ||
 		member != "cy" || label != "pi" {
 		t.Fatalf("Lookup = %q %q %v; want cy pi true", member, label, ok)
 	}
 	if n, err := s.RevokeLabeled("cy", "pi"); err != nil || n != 1 {
 		t.Fatalf("RevokeLabeled = %d %v; want 1 nil", n, err)
 	}
-	if _, _, ok := s.Lookup(tok); ok {
+	if _, _, ok, _ := s.Lookup(tok); ok {
 		t.Fatal("revoked key still answers")
+	}
+}
+
+// TestLookupSeparatesUnknownFromFault pins the read-leg split over
+// the ledger-backed stores (#412): an unknown key or node answers
+// ok=false with no error — the ownership check's 404 — and a store
+// that will not answer has the error to itself, so the ownership
+// check can answer the fault its 500 instead of a 404 for a
+// credential that may still be live.
+func TestLookupSeparatesUnknownFromFault(t *testing.T) {
+	led := openLedger(t)
+	keys := credstore.NewAPIKeys(led)
+	if _, _, ok, err := keys.Lookup("sk_unknown"); ok || err != nil {
+		t.Fatalf("unknown api key = %v %v; want false nil", ok, err)
+	}
+	nodes := credstore.NewNodeTokens(led)
+	if _, _, ok, err := nodes.Lookup("n_unknown"); ok || err != nil {
+		t.Fatalf("unknown node = %v %v; want false nil", ok, err)
+	}
+
+	if _, err := led.DB().ExecContext(
+		context.Background(), "DROP TABLE api_keys",
+	); err != nil {
+		t.Fatalf("drop api_keys: %v", err)
+	}
+	if _, _, ok, err := keys.Lookup("sk_any"); ok || err == nil {
+		t.Fatalf("faulted lookup = %v %v; want false non-nil", ok, err)
 	}
 }
 
@@ -94,7 +122,7 @@ func TestNodeTokensLifecycle(t *testing.T) {
 	if err := s.Mint("n_1", "ntok_a"); err != nil {
 		t.Fatalf("Mint: %v", err)
 	}
-	tok, member, ok := s.Lookup("n_1")
+	tok, member, ok, _ := s.Lookup("n_1")
 	if !ok || member != "" {
 		t.Fatalf("Lookup = %q %q %v; want the fingerprint, '' true", tok, member, ok)
 	}
@@ -119,7 +147,7 @@ func TestNodeTokensLifecycle(t *testing.T) {
 	if err := s.Mint("n_1", "ntok_b"); err != nil {
 		t.Fatalf("re-Mint: %v", err)
 	}
-	tok, member, ok = s.Lookup("n_1")
+	tok, member, ok, _ = s.Lookup("n_1")
 	if !ok || member != "cy" || tok != identity.Fingerprint("ntok_b") {
 		t.Fatalf("re-mint lost the binding: %q %q %v", tok, member, ok)
 	}
@@ -175,7 +203,7 @@ func TestImportSeedsAndIsIdempotent(t *testing.T) {
 	).Scan(&one); err != nil || one != 1 {
 		t.Fatalf("member_tokens rows = %d %v; want 1", one, err)
 	}
-	tok, m, ok := credstore.NewNodeTokens(led).Lookup("n_2")
+	tok, m, ok, _ := credstore.NewNodeTokens(led).Lookup("n_2")
 	if !ok || m != "cy" || tok != identity.Fingerprint("ntok_b") {
 		t.Fatalf("node n_2 = %q %q %v; want the fingerprint of ntok_b", tok, m, ok)
 	}
@@ -216,7 +244,7 @@ func TestImportFlatNodes(t *testing.T) {
 	if n, err := credstore.ImportNodeTokensFile(led, flat); err != nil || n != 1 {
 		t.Fatalf("import flat nodes = %d %v", n, err)
 	}
-	tok, member, ok := credstore.NewNodeTokens(led).Lookup("n_3")
+	tok, member, ok, _ := credstore.NewNodeTokens(led).Lookup("n_3")
 	if !ok || member != "" || tok != identity.Fingerprint("ntok_c") {
 		t.Fatalf("n_3 = %q %q %v; want the fingerprint of ntok_c, no member, true",
 			tok, member, ok)
@@ -275,7 +303,7 @@ func TestMigrateNodeTokenFingerprints(t *testing.T) {
 		t.Fatalf("second migrate = %v %v; want [] nil", ids, err)
 	}
 
-	tok, _, ok := credstore.NewNodeTokens(led).Lookup("n_old")
+	tok, _, ok, _ := credstore.NewNodeTokens(led).Lookup("n_old")
 	if !ok || !identity.Matches("ntok_old", tok) {
 		t.Fatalf("n_old after migration = %q %v; want it to authenticate", tok, ok)
 	}
@@ -360,7 +388,7 @@ func TestLookupFailsClosedOnMemberlessRow(t *testing.T) {
 	if _, ok := credstore.NewMemberTokens(led).Lookup("mt_orphan"); ok {
 		t.Fatal("a memberless row answered the member-token Lookup")
 	}
-	if _, _, ok := credstore.NewAPIKeys(led).Lookup("sk_orphan"); ok {
+	if _, _, ok, _ := credstore.NewAPIKeys(led).Lookup("sk_orphan"); ok {
 		t.Fatal("a memberless row answered the api-key Lookup")
 	}
 }
@@ -394,10 +422,10 @@ func TestStoreRefusals(t *testing.T) {
 	if _, err := nodes.RevokeMember("cy"); err != nil {
 		t.Fatalf("real sweep: %v", err)
 	}
-	if _, _, ok := nodes.Lookup("n_cy"); ok {
+	if _, _, ok, _ := nodes.Lookup("n_cy"); ok {
 		t.Fatal("the bound node survived its member's sweep")
 	}
-	if _, _, ok := nodes.Lookup("n_flat"); !ok {
+	if _, _, ok, _ := nodes.Lookup("n_flat"); !ok {
 		t.Fatal("the flat node vanished — a memberless node is no member's to sweep")
 	}
 }
@@ -522,14 +550,14 @@ func TestNodeTokensMemberScoped(t *testing.T) {
 	if gone, err := nodes.RevokeOwned("n_a1", "ada"); err != nil || !gone {
 		t.Fatalf("RevokeOwned(own) = %v %v; want true nil", gone, err)
 	}
-	if _, _, ok := nodes.Lookup("n_a1"); ok {
+	if _, _, ok, _ := nodes.Lookup("n_a1"); ok {
 		t.Error("the revoked node still answers")
 	}
 	if gone, err := nodes.RevokeOwned("n_b1", "ada"); err != nil || gone {
 		t.Fatalf("RevokeOwned(stranger's) = %v %v; want false nil",
 			gone, err)
 	}
-	if _, _, ok := nodes.Lookup("n_b1"); !ok {
+	if _, _, ok, _ := nodes.Lookup("n_b1"); !ok {
 		t.Error("the stranger's node died anyway")
 	}
 	if gone, err := nodes.RevokeOwned("n_ghost", "ada"); err != nil || gone {
@@ -551,17 +579,17 @@ func TestNodeMintBoundReplaces(t *testing.T) {
 	if err := nodes.MintBound("n_a2", "ntok_a2", "ada", "n_b1"); err != nil {
 		t.Fatalf("MintBound replaces-stranger: %v", err)
 	}
-	if _, _, ok := nodes.Lookup("n_b1"); !ok {
+	if _, _, ok, _ := nodes.Lookup("n_b1"); !ok {
 		t.Fatal("a cross-member replaces deleted the stranger's row")
 	}
 
 	if err := nodes.MintBound("n_a3", "ntok_a3", "ada", "n_a2"); err != nil {
 		t.Fatalf("MintBound replaces-own: %v", err)
 	}
-	if _, _, ok := nodes.Lookup("n_a2"); ok {
+	if _, _, ok, _ := nodes.Lookup("n_a2"); ok {
 		t.Fatal("the replaced row is still live")
 	}
-	if _, member, ok := nodes.Lookup("n_a3"); !ok || member != "ada" {
+	if _, member, ok, _ := nodes.Lookup("n_a3"); !ok || member != "ada" {
 		t.Fatalf("the replacement did not bind: %q %q %v", "n_a3", member, ok)
 	}
 
@@ -584,7 +612,7 @@ func TestNodeMintBoundReplaces(t *testing.T) {
 	if err := nodes.MintBound("n_re", "ntok_re", "ada", "n_cap0"); err != nil {
 		t.Fatalf("the replaces-mint at the cap: %v", err)
 	}
-	if _, _, ok := nodes.Lookup("n_cap0"); ok {
+	if _, _, ok, _ := nodes.Lookup("n_cap0"); ok {
 		t.Fatal("the replaces-mint left the old row live")
 	}
 	list, err := nodes.ListForMember("ada")
@@ -686,17 +714,17 @@ func TestNodeRotationKillsTheReplacedToken(t *testing.T) {
 	if err := nodes.MintBound("n_a1", "ntok_old", "ada", ""); err != nil {
 		t.Fatalf("MintBound: %v", err)
 	}
-	stored, _, ok := nodes.Lookup("n_a1")
+	stored, _, ok, _ := nodes.Lookup("n_a1")
 	if !ok || !identity.Matches("ntok_old", stored) {
 		t.Fatalf("the live node does not answer its token: %q %v", stored, ok)
 	}
 	if err := nodes.MintBound("n_a2", "ntok_new", "ada", "n_a1"); err != nil {
 		t.Fatalf("rotate: %v", err)
 	}
-	if _, _, ok := nodes.Lookup("n_a1"); ok {
+	if _, _, ok, _ := nodes.Lookup("n_a1"); ok {
 		t.Fatal("the replaced identity still answers")
 	}
-	stored, member, ok := nodes.Lookup("n_a2")
+	stored, member, ok, _ := nodes.Lookup("n_a2")
 	if !ok || member != "ada" || !identity.Matches("ntok_new", stored) {
 		t.Fatalf("the replacement does not answer: %q %q %v",
 			stored, member, ok)

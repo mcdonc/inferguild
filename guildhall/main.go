@@ -400,7 +400,7 @@ func runServer(cfg serverCfg) int {
 	// member token reads the tab through the member API below — and
 	// the status route stands on the node tokens (#20), answering a
 	// ledgerless guildhall with its own 503.
-	mountAccountSurface(mux, store, led, h, cfg.floor)
+	mountAccountSurface(mux, store, led, h, cfg.floor, log)
 	if isurf != nil {
 		mountInvitationRoutes(mux, isurf)
 	}
@@ -520,12 +520,14 @@ func mountAccountSurface(
 	led *ledger.Store,
 	h *hub.Hub,
 	floorDefault int64,
+	log *slog.Logger,
 ) {
 	acct := &account.Surface{
 		Nodes:        nodes,
 		Ledger:       led,
 		Hub:          h,
 		FloorDefault: floorDefault,
+		Log:          log,
 	}
 	mux.Handle("GET /account/status", acct.StatusHandler())
 }

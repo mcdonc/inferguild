@@ -89,7 +89,19 @@ func (s *memberSurface) tokenRevokeHandler(
 		http.Error(w, "the revoke needs the token", http.StatusBadRequest)
 		return
 	}
-	owner, _, ok := s.apiKeys.Lookup(tok)
+	owner, _, ok, err := s.apiKeys.Lookup(tok)
+	if err != nil {
+		// A store fault is not "not yours": the key may still be
+		// live, and the 404 would claim the account does not hold
+		// it. The truth goes to the log; the fixed sentence to the
+		// client — the revoke's own posture, one call earlier
+		// (#412).
+		s.log.Error("token revoke lookup failed",
+			"member", member, "err", err)
+		http.Error(w, "the revoke failed — try again",
+			http.StatusInternalServerError)
+		return
+	}
 	if !ok || owner != member {
 		http.Error(w, "no such token on your account", http.StatusNotFound)
 		return

@@ -42,7 +42,7 @@ func lookupFrom(
 		if !strings.HasPrefix(tok, apikey.Prefix) {
 			return "", "", false
 		}
-		member, label, ok := toks.Lookup(tok)
+		member, label, ok, _ := toks.Lookup(tok)
 		if !ok {
 			return "", "", false
 		}
