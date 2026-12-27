@@ -416,6 +416,8 @@ func (s *session) startJob(job *protocol.JobStart) {
 	}
 	if reason != "" {
 		s.jobsMu.Unlock()
+		s.d.log.Warn("job rejected",
+			"job", job.Job, "model", job.Model, "reason", reason)
 		s.sendStamped(&protocol.JobReject{Job: job.Job, Reason: reason})
 		return
 	}
@@ -429,6 +431,14 @@ func (s *session) startJob(job *protocol.JobStart) {
 	// heartbeat to reach the guildhall.
 	busy := len(s.jobs) == 1
 	s.jobsMu.Unlock()
+	// The claimed pool is the session's own knowledge; the runner's
+	// "job started" line cannot carry it. Unwired Slots leaves the
+	// endpoint empty and the line without the attribute.
+	admit := []any{"job", job.Job, "model", job.Model}
+	if claim.endpoint != "" {
+		admit = append(admit, "endpoint", claim.endpoint)
+	}
+	s.d.log.Info("job admitted", admit...)
 	if busy {
 		s.d.Notify()
 	}

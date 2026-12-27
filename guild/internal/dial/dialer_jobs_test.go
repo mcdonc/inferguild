@@ -3,6 +3,8 @@ package dial_test
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -470,5 +472,95 @@ func TestJobCrossingPokesAdvertisement(t *testing.T) {
 		t.Fatal(
 			"the script never finished — a poke or the done frame is missing",
 		)
+	}
+}
+
+// TestJobAdmissionLogged pins #416's session half: an admitted job
+// logs one Info line at admission, before the runner ever hears of
+// the job — the node's own log shows what it took on.
+func TestJobAdmissionLogged(t *testing.T) {
+	logBuf := &syncBuffer{}
+	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+		if f.readHello(conn) == nil {
+			return
+		}
+		f.send(conn, welcomeFrame())
+		pump := startPump(conn)
+		f.send(conn, jobStartFrame("j_9"))
+		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
+	})
+	cfg := dialjobConfig(f.url())
+	// The daemon's logger shape — nil HandlerOptions, default level
+	// Info — so the test pins the line's visibility at the default
+	// level, not just its presence.
+	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
+	cfg.Jobs = func(
+		_ context.Context,
+		job *protocol.JobStart,
+		emit func(protocol.Message),
+	) {
+		emit(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
+	}
+	d := dial.New(cfg)
+	stop := runDialer(t, d)
+	defer stop()
+	wait()
+	if !strings.Contains(logBuf.String(), `msg="job admitted"`) {
+		t.Errorf("admitted job not logged:\n%s", logBuf.String())
+	}
+}
+
+// TestJobRejectionLogged pins #416's other half: a rejected job
+// logs a Warn line carrying the reason — the node's own log shows
+// what the hall sees only as a rerouted frame.
+func TestJobRejectionLogged(t *testing.T) {
+	logBuf := &syncBuffer{}
+	blocked := newBlockingJobs()
+	scriptDone := make(chan struct{})
+	f := startFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+		defer close(scriptDone)
+		if f.readHello(conn) == nil {
+			return
+		}
+		f.send(conn, welcomeFrame())
+		pump := startPump(conn)
+		f.send(conn, jobStartFrame("j_r1"))
+		f.send(conn, jobStartFrame("j_r2"))
+		rej := pump.recvType(
+			t,
+			protocol.TypeJobReject,
+			2*time.Second,
+		).(*protocol.JobReject)
+		if rej.Job != "j_r2" || rej.Reason != protocol.CodeOverloaded {
+			t.Fatalf("reject %+v, want j_r2 overloaded", rej)
+		}
+		close(blocked.release)
+		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
+	})
+	cfg := dialjobConfig(f.url())
+	cfg.Heartbeat = 10 * time.Second
+	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
+	cfg.Jobs = blocked.Run
+	cfg.Slots = func() (map[string]int, map[string]string) {
+		return slotsReport(1)
+	}
+	d := dial.New(cfg)
+	stop := runDialer(t, d)
+	defer stop()
+	blocked.waitStarted(t, 1)
+	select {
+	case <-scriptDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the script never finished — a done frame is missing")
+	}
+	out := logBuf.String()
+	if !strings.Contains(out, `msg="job rejected"`) ||
+		!strings.Contains(out, "reason="+protocol.CodeOverloaded) {
+		t.Errorf("rejected job not logged with its reason:\n%s", out)
+	}
+	// The admitted sibling's line carries the pool the admission
+	// claimed — session knowledge the reject line never reaches.
+	if !strings.Contains(out, "endpoint=e1") {
+		t.Errorf("admitted job not logged with its endpoint:\n%s", out)
 	}
 }
