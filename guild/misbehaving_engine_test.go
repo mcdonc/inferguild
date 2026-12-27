@@ -2,13 +2,14 @@ package main
 
 // The misbehaving-engine angles of issue #369, pinned over the full
 // wire: client → relay → hub → dialer → job runner → engine. The
-// mock engine lies or wedges in the four shapes a member's engine
-// can take — hangs mid-stream, inflates its usage report, serves a
-// model id the config does not name, emits garbage — and the meter's
-// answer is read back from the ledger's metering rows: the gateway
-// bills what it delivered, the node's numbers stay audit data, and
-// a job that never delivered bills nothing. Pause rides the same
-// wire: a wedged engine must not hold the node in pause.
+// mock engine misbehaves in the shapes a member's engine can take —
+// starts slow, hangs mid-stream, inflates its usage report, serves
+// a model id the config does not name, emits garbage — and the
+// meter's answer is read back from the ledger's metering rows and
+// the journal's spend entry: the gateway bills what it delivered,
+// the node's numbers stay audit data, and a job that never
+// delivered bills nothing. Pause rides the same wire: a wedged
+// engine must not hold the node in pause.
 //
 // The engine handler distinguishes the supervisor's self-benchmark
 // (stream:false) from the job requests the runner sends (always
@@ -48,6 +49,7 @@ type misbehavStack struct {
 	led  *ledger.Store
 	auth *pause.Authority
 	ctlP string
+	log  *syncBuffer
 }
 
 // startMisbehavStack wires the full daemon-side stack against
@@ -168,7 +170,7 @@ func startMisbehavStack(
 		})
 	}
 	return &misbehavStack{
-		h: h, srv: srv, led: led, auth: auth, ctlP: ctlSrv.Path(),
+		h: h, srv: srv, led: led, auth: auth, ctlP: ctlSrv.Path(), log: logBuf,
 	}
 }
 
@@ -209,6 +211,29 @@ func waitForRow(t *testing.T, led *ledger.Store) (string, *ledger.Metered) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	return "", nil
+}
+
+// waitForSpend polls the journal for the job's spend entry. The
+// metering row is the audit foundation, but the bill is the journal:
+// postSpend writes the spend entry after the row, and on an append
+// failure it logs and continues, so a row can stand while the bill
+// is wrong. The row alone would let these tests pass on a broken
+// bill; the journal entry is the verdict.
+func waitForSpend(t *testing.T, led *ledger.Store, job string) (int64, bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		var kind string
+		var groats int64
+		err := led.DB().QueryRow(
+			`SELECT kind, groats FROM journal WHERE job = ?`, job,
+		).Scan(&kind, &groats)
+		if err == nil {
+			return groats, kind == "spend"
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return 0, false
 }
 
 // healthyMock lazily builds a healthy mock engine for the
@@ -293,6 +318,12 @@ func TestMisbehavingHangMidStream(t *testing.T) {
 		t.Errorf("a hung stream has no node report, got %v", *row.NodeOutput)
 	}
 
+	// The bill is the journal, not the row: the delivered deltas
+	// must have a spend entry behind them.
+	if groats, ok := waitForSpend(t, s.led, id); !ok || groats <= 0 {
+		t.Errorf("job %s has no spend entry (groats %d, ok %v)", id, groats, ok)
+	}
+
 	// The node survived: a second job works.
 	code2, body2 := chatPost(t, s.srv.URL+"/v1/chat/completions", mbBody)
 	if code2 != http.StatusOK || !strings.Contains(body2, "[DONE]") {
@@ -333,7 +364,7 @@ func TestMisbehavingLyingUsage(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("status %d", code)
 	}
-	_, row := waitForRow(t, s.led)
+	id, row := waitForRow(t, s.led)
 	if row == nil {
 		t.Fatal("no metering row")
 	}
@@ -345,6 +376,16 @@ func TestMisbehavingLyingUsage(t *testing.T) {
 	}
 	if row.NodePrompt == nil || *row.NodePrompt != 99999 {
 		t.Errorf("the node's prompt report is not kept for audit: %v", row.NodePrompt)
+	}
+	// The bill is the journal, not the row: the spend entry must
+	// price the gateway's count, not the node's lie. The lie would
+	// cost ~1878 groats at the harness's catalog price (1 in, 2 out
+	// per 1k); the gateway's count costs single digits.
+	groats, ok := waitForSpend(t, s.led, id)
+	if !ok || groats <= 0 || groats > 10 {
+		t.Errorf(
+			"the spend entry does not price the gateway's count: "+
+				"groats %d, ok %v", groats, ok)
 	}
 }
 
@@ -361,6 +402,14 @@ func TestMisbehavingWrongModelName(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := startMisbehavStack(t, e.Handler(), false)
+
+	// The cause must be pinned, not just the outcome: a node that
+	// never went active would pass a bare "never active" check even
+	// with the benchmark skipped entirely. Poll for the alarm's own
+	// words — the self-benchmark's 404 on the config's model.
+	poll(t, "the self-benchmark's 404 alarm logged", 3*time.Second, func() bool {
+		return strings.Contains(s.log.String(), "self-benchmark failed")
+	})
 
 	deadline := time.Now().Add(3 * time.Second)
 	gotState := ""
@@ -431,6 +480,40 @@ func TestMisbehavingGarbageChunks(t *testing.T) {
 	}
 	if row.Output <= 0 || row.Output > 10 {
 		t.Errorf("row %s billed %d output tokens for one small delta", id, row.Output)
+	}
+}
+
+// TestMisbehavingSlowStart pins the cold engine's end to end: the
+// self-benchmark's first generation is slow — a cold start, well
+// inside the benchmark's timeout — and the node still goes active
+// and serves the first client job. Slowness at startup is not a
+// broken engine; the benchmark's timeout is the line, and the wire
+// past it is what this pins.
+func TestMisbehavingSlowStart(t *testing.T) {
+	var mu sync.Mutex
+	served := 0
+	mock := healthyMock()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isStreamReq(r) {
+			mock.Handler().ServeHTTP(w, r)
+			return
+		}
+		// The self-benchmark is the stream:false generation. The
+		// first one is slow: a cold start inside the timeout.
+		mu.Lock()
+		served++
+		first := served == 1
+		mu.Unlock()
+		if first {
+			time.Sleep(300 * time.Millisecond)
+		}
+		mock.Handler().ServeHTTP(w, r)
+	})
+	s := startMisbehavStack(t, handler, true)
+
+	code, body := chatPost(t, s.srv.URL+"/v1/chat/completions", mbBody)
+	if code != http.StatusOK || !strings.Contains(body, "[DONE]") {
+		t.Errorf("first job after a slow start: %d %q", code, body)
 	}
 }
 
