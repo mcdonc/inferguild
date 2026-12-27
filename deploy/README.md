@@ -234,10 +234,6 @@ signed entry, and starts serving on its own.
 Where to look: guild status shows the model arrive with the next
 catalog update, and the front door's Book of Rates carries the
 entry.
-
-This mail is a notice, not a workflow. The ledger holds the
-verdict; a missed mail costs a confused afternoon, never a lost
-blessing.
 ```
 
 When the founder denies, the reason travels with the verdict:
