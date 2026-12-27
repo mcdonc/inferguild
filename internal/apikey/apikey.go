@@ -152,8 +152,17 @@ func (s *Map) Lookup(presented string) (member, label string, ok bool) {
 	return e.Member, e.Label, true
 }
 
-// Revoke deletes a token by its plaintext. An unknown token is an
-// error — the operator's typo should not succeed silently
+// ErrNoneToRevoke is Revoke's answer when the plaintext names no
+// entry: the token is unknown or already revoked, not a store
+// failure. Callers that answer a concurrent revoke with the same
+// success distinguish it with errors.Is; a store fault keeps its
+// own error. Every implementation of Store returns it — the map,
+// the file, and the ledger-backed store in internal/credstore.
+var ErrNoneToRevoke = errors.New(
+	"apikey: no such token to revoke")
+
+// Revoke deletes a token by its plaintext. An unknown token is
+// ErrNoneToRevoke — the operator's typo should not succeed silently
 // (membertoken.Store's rule, kept here). Nothing else moves: the
 // member token, the account, and the member's other API keys stand.
 func (s *Map) Revoke(presented string) error {
@@ -164,7 +173,7 @@ func (s *Map) Revoke(presented string) error {
 	defer s.mu.Unlock()
 	h := hash(presented)
 	if _, ok := s.m[h]; !ok {
-		return fmt.Errorf("apikey: no such token to revoke")
+		return ErrNoneToRevoke
 	}
 	delete(s.m, h)
 	return nil
@@ -342,7 +351,7 @@ func (s *File) Revoke(presented string) error {
 		}
 		h := hash(presented)
 		if _, ok := m[h]; !ok {
-			return fmt.Errorf("apikey: no such token to revoke")
+			return ErrNoneToRevoke
 		}
 		delete(m, h)
 		return save(s.path, m)

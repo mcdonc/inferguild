@@ -2,6 +2,7 @@ package foyer_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -230,5 +231,42 @@ func TestInviteJSONRefusals(t *testing.T) {
 	sc, body = jsonGet("/invite/inv_STRANGER93")
 	if sc != http.StatusNotFound || body == "" {
 		t.Errorf("unknown: %d %q", sc, body)
+	}
+}
+
+// TestInviteBrokenLedgerRefusal pins the read door's fault posture:
+// a lookup that would not read answers 500 with the fixed sentence,
+// never the 404 that calls a live code unknown — the pages' answers
+// keep faith with the mint doors' own shape for a broken store, and
+// the seam's wrapped cause (errors.Is, not equality) is what the
+// handler reads.
+func TestInviteBrokenLedgerRefusal(t *testing.T) {
+	lookup := func(code string) (foyer.InviteView, error) {
+		if code == "inv_TESTCREW23" {
+			return foyer.InviteView{}, fmt.Errorf(
+				"ledger: read store: %w", foyer.ErrInviteUnreadable)
+		}
+		return foyer.InviteView{}, foyer.ErrInviteUnreadable
+	}
+	srv := startInvitePage(t, lookup)
+	for _, path := range []string{
+		"/invite/inv_TESTCREW23", // the wrapped cause
+		"/invite/inv_BARESENT2X", // the bare sentinel
+	} {
+		status, body := get(t, srv.URL+path)
+		if status != http.StatusInternalServerError ||
+			!strings.Contains(body, "could not read this invitation") {
+			t.Fatalf("%s under a broken store: %d %q, want the 500 fixed "+
+				"sentence", path, status, body)
+		}
+		if strings.Contains(body, "unknown") ||
+			strings.Contains(body, "never minted") {
+			t.Errorf("%s answered a broken store as an unknown code: %q",
+				path, body)
+		}
+		if strings.Contains(body, "read store") {
+			t.Errorf("%s leaked the seam's cause to the client: %q",
+				path, body)
+		}
 	}
 }

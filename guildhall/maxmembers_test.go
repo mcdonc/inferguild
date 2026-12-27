@@ -86,7 +86,7 @@ func capHall(
 	mountInvitationRoutes(mux, isurf)
 	mountFoyerSurface(mux, &foyer.Surface{
 		Name: "Longhall", Origin: "http://hall.example",
-		InviteLookup: inviteLookupOf(led),
+		InviteLookup: inviteLookupOf(led, log),
 		Signup:       signupOf(isurf),
 	}, "")
 	msurf := memberWiringOf(memberTokens, apiKeys, led,

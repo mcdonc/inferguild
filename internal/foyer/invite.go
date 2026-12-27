@@ -20,8 +20,9 @@ import (
 )
 
 // The lookup seam's answers, mapped to statuses the same way the
-// link page maps the hub's: expired is 410, everything else that is
-// not a live attestation is 404.
+// link page maps the hub's: expired is 410, the hall's own
+// breakage is 500 with the fixed sentence, and everything else
+// that is not a live attestation is 404.
 var (
 	// ErrInviteUnknown: no live minted attestation carries this
 	// code — unknown, never minted (a draft has no code), or
@@ -29,6 +30,18 @@ var (
 	ErrInviteUnknown = errors.New("unknown invite code")
 	// ErrInviteExpired: the code was real and its week ran out.
 	ErrInviteExpired = errors.New("invite code expired")
+	// ErrInviteUnreadable: the hall's side broke while reading the
+	// attestation — a store that would not answer. The client gets
+	// this fixed sentence and nothing else: "unknown" would be a
+	// lie about a code the ledger may well hold, and the real
+	// error carries paths this page's audience must not read. The
+	// hall logs the truth. The mint doors hold the same line for
+	// their own reads (the signup seam's ErrInviteBroken): the
+	// posture is one, the sentence names the door it meets.
+	ErrInviteUnreadable = errors.New(
+		"the hall could not read this invitation — try again; if it " +
+			"keeps failing, tell the guild's founder",
+	)
 )
 
 // InviteView is the attestation the confirm page renders: the two
@@ -94,6 +107,9 @@ func (s *Surface) InvitePageHandler() http.Handler {
 			_ = enc.Encode(v)
 		case errors.Is(err, ErrInviteExpired):
 			s.serveInviteRefusal(w, req, http.StatusGone, inviteExpiredText)
+		case errors.Is(err, ErrInviteUnreadable):
+			s.serveInviteRefusal(w, req, http.StatusInternalServerError,
+				ErrInviteUnreadable.Error())
 		default:
 			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 		}

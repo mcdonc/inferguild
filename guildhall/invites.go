@@ -194,6 +194,7 @@ func inviteWiringOf(
 
 func inviteLookupOf(
 	led *ledger.Store,
+	log *slog.Logger,
 ) func(string) (foyer.InviteView, error) {
 	if led == nil {
 		return nil
@@ -201,7 +202,18 @@ func inviteLookupOf(
 	return func(code string) (foyer.InviteView, error) {
 		inv, err := led.InvitationByCode(code)
 		if err != nil {
-			return foyer.InviteView{}, err
+			// A store fault is not an unknown code: the ledger may
+			// hold a live attestation it could not read, and the
+			// pages must not call it spent. The truth goes to the
+			// log; the pages get the unreadable refusal — the same
+			// fail-loud line the mint doors hold for a broken store.
+			log.Error(
+				"invite lookup failed on the hall's side — the pages got "+
+					"the fixed refusal",
+				"code", code, "err", err,
+			)
+			return foyer.InviteView{},
+				fmt.Errorf("invite lookup: %w", foyer.ErrInviteUnreadable)
 		}
 		if inv == nil || inv.Status != ledger.StatusMinted ||
 			inv.GrantedAt != "" {

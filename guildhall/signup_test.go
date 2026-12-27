@@ -62,7 +62,7 @@ func signupHall(t *testing.T) (
 	mountInvitationRoutes(mux, isurf)
 	mountFoyerSurface(mux, &foyer.Surface{
 		Name: "Longhall", Origin: "http://hall.example",
-		InviteLookup: inviteLookupOf(led),
+		InviteLookup: inviteLookupOf(led, log),
 		Signup:       signupOf(isurf),
 	}, "")
 	mountMemberRoutes(mux, msurf)
@@ -392,5 +392,65 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 
 		t.Fatalf("the ledger holds %d member tokens; want the founder's "+
 			"plus one survivor", entries)
+	}
+}
+
+// TestPublicReadDoorsAnswerABrokenLedger pins the read doors'
+// fault posture through the hall's real seam: a ledger that stopped
+// answering must not read as "unknown code" — the invitee holding
+// a live link would take that answer to their sponsor, who can
+// find nothing wrong. The pages answer 500 with the fixed
+// sentence, and the log carries the store's own fault, the mint
+// doors' line for the same break.
+func TestPublicReadDoorsAnswerABrokenLedger(t *testing.T) {
+	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	if err != nil {
+		t.Fatalf("ledger.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = led.Close() })
+	inv := mintedInvitation(t, led, "cy", "inv_BRKN234567")
+	var sink lockedBuffer
+	log := bufferLogger(&sink)
+	isurf := &inviteSurface{
+		memberTokens: credstore.NewMemberTokens(led), led: led,
+		base: "http://hall.example", guild: "Longhall",
+		limits: invite.Limits{}, founder: "founder",
+		mailOff: "--smtp-addr", log: log, floorDefault: -100,
+	}
+	mux := http.NewServeMux()
+	mountFoyerSurface(mux, &foyer.Surface{
+		Name: "Longhall", Origin: "http://hall.example",
+		InviteLookup: inviteLookupOf(led, log),
+		Signup:       signupOf(isurf),
+	}, "")
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	// The doors answer before the break: the code is live.
+	sc, body := plainDo(t, srv, http.MethodGet, "/invite/"+inv.Code, "")
+	if sc != http.StatusOK {
+		t.Fatalf("confirm page before the break: %d %s", sc, body)
+	}
+
+	// The break: the ledger is closed under the running hall.
+	if err := led.Close(); err != nil {
+		t.Fatalf("close the ledger: %v", err)
+	}
+	for _, path := range []string{
+		"/invite/" + inv.Code,
+		"/signup/" + inv.Code,
+	} {
+		sc, body := plainDo(t, srv, http.MethodGet, path, "")
+		if sc != http.StatusInternalServerError ||
+			!strings.Contains(body, "could not read this invitation") {
+			t.Fatalf("%s under the closed ledger: %d %s, want the 500 "+
+				"fixed sentence", path, sc, body)
+		}
+		if strings.Contains(body, "never minted") {
+			t.Errorf("%s called the live code unknown: %s", path, body)
+		}
+	}
+	if !strings.Contains(sink.String(), "invite lookup failed") {
+		t.Fatalf("no fault line for the closed ledger:\n%s", sink.String())
 	}
 }

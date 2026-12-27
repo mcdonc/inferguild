@@ -346,7 +346,7 @@ func runServer(cfg serverCfg) int {
 	// the mint's mail. The signup page (#120) mounts with the
 	// mint: the form beside the rules, the key shown once.
 	isurf := inviteWiringOf(cfg, memberTokens, led, base, log)
-	inviteLookup := inviteLookupOf(led)
+	inviteLookup := inviteLookupOf(led, log)
 
 	// New attaches the relay to the hub: node frames route to jobs,
 	// node deaths fail the jobs they carried — and every terminal

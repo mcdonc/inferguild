@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -529,14 +530,31 @@ func TestPendingQueue(t *testing.T) {
 		t, generous(), "founder", nil, "founder", "ada", "brin", "cy",
 	)
 
-	// The keyless call is the fixed 401 — no oracle, same sentence.
-	status, body := inviteDo(t, srv, "", http.MethodGet,
-		"/invitations/pending", "")
-	if status != http.StatusUnauthorized ||
-		!strings.Contains(body, "invalid or missing member token") {
-		t.Fatalf("keyless pending: %d %s", status, body)
+	// The keyless call is the fixed 401 — no oracle, same sentence —
+	// and the guard header the member routes' table pins lands here
+	// too: the invitations guard is its own copy, and the header is
+	// the one fact that must not drift from the member surface's.
+	req, err := http.NewRequest(http.MethodGet,
+		srv.URL+"/invitations/pending", nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	status, body = inviteDo(t, srv, "not_a_token", http.MethodGet,
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized ||
+		!strings.Contains(string(b), "invalid or missing member token") {
+		t.Fatalf("keyless pending: %d %s", resp.StatusCode, b)
+	}
+	if got := resp.Header.Get("WWW-Authenticate"); got !=
+		`Bearer realm="guildhall"` {
+		t.Fatalf("the invitations guard header = %q, want the shared realm",
+			got)
+	}
+	status, body := inviteDo(t, srv, "not_a_token", http.MethodGet,
 		"/invitations/pending", "")
 	if status != http.StatusUnauthorized {
 		t.Fatalf("bad-token pending: %d %s", status, body)

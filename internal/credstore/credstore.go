@@ -186,7 +186,10 @@ func (s *APIKeys) Lookup(presented string) (member, label string, ok bool) {
 	return row.Member, row.Label, true
 }
 
-// Revoke removes a presented key; an unknown key is an error.
+// Revoke removes a presented key; an unknown key answers
+// apikey.ErrNoneToRevoke (the typed sentinel every implementation
+// of the store's surface answers, so a raced revoke and a store
+// fault stay distinguishable at the route).
 func (s *APIKeys) Revoke(presented string) error {
 	if presented == "" {
 		return fmt.Errorf("credstore: revoke needs a key, not empty")
@@ -197,7 +200,7 @@ func (s *APIKeys) Revoke(presented string) error {
 		return fmt.Errorf("credstore: revoke api key: %w", err)
 	}
 	if n == 0 {
-		return fmt.Errorf("credstore: no such key to revoke")
+		return apikey.ErrNoneToRevoke
 	}
 	return nil
 }
