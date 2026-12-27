@@ -176,11 +176,12 @@ func isZeroValue(f *flag.Flag, value string) (zero bool) {
 	if typ == nil || typ.Kind() != reflect.Pointer {
 		return false
 	}
-	// The assertion cannot fail: the pointer type's method set is a
-	// superset of the concrete type's, so the new instance always
-	// implements flag.Value. The recover is the net either way — a
-	// failing assertion or a panicking String both report non-zero
-	// rather than crash the help rendering.
+	// The assertion cannot fail: reflect.New(typ.Elem()) has the
+	// same dynamic type as f.Value, which already implements
+	// flag.Value. The recover covers the other hazard: a custom
+	// Value whose String panics on the zero instance is flag's own
+	// hazard too; report non-zero rather than crash the help
+	// rendering.
 	defer func() {
 		if recover() != nil {
 			zero = false

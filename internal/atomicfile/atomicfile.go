@@ -47,9 +47,7 @@ type tempFile interface {
 }
 
 // commit runs the chmod-write-sync-close-rename sequence and the
-// directory fsync that follows the rename. The deferred remove is
-// the only cleanup path: after a successful rename it is a no-op,
-// because the rename moved the file away.
+// directory fsync that follows the rename.
 func commit(tmp tempFile, b []byte, mode os.FileMode, path string) error {
 	tmpName := tmp.Name()
 	// The rename replaces the temp file whatever happens from here;
