@@ -160,7 +160,9 @@ jobs:
               "./guildhall FuzzConfigFile" \
               "./internal/membertoken FuzzPresented" \
               "./internal/apikey FuzzPresented" \
-              "./internal/invite FuzzCodeAndEmail"
+              "./internal/invite FuzzCodeAndEmail" \
+              "./internal/catalog FuzzLoadPrivateKey" \
+              "./internal/web FuzzPageTemplate"
             do
               set -- $t
               # The gate must not erode silently: go test exits 0
@@ -363,6 +365,35 @@ jobs:
 
       - name: Run the absence lane (doorbell rings, anti-nag holds)
         run: devenv shell -- absence-lane
+
+  # The chaos lane (issue #371): the same stack the lanes pin,
+  # killed at random points under live traffic. Each round
+  # SIGKILLs the guildhall, the daemon, the engine, or the mail
+  # sink, restarts it, and gates on the stack serving again; the
+  # run ends with dev/ledgercheck proving the store the kills left
+  # behind opens and holds every invariant. A fixed seed keeps CI
+  # deterministic; pass SEED/ROUNDS to run a different shakedown.
+  chaos-lane:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
+        with:
+          name: devenv
+
+      - name: Install devenv
+        shell: bash
+        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
+
+      - name: Run the chaos lane (random kills, ledger consistency)
+        run: devenv shell -- chaos-lane
+        env:
+          SEED: "1234"
 
   # The release channel's end-to-end lane (issue #54): binaries
   # built, a release set staged and signed the way CI signs it, the

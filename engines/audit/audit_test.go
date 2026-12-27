@@ -162,6 +162,14 @@ func TestCheckOnARealBundle(t *testing.T) {
 	if err != nil || len(needed) == 0 {
 		t.Skipf("the test binary carries no DT_NEEDED to audit (%v)", err)
 	}
+	// The layout pins the audit's layoutPins demands: the loader
+	// and libc. DT_NEEDED never carries the loader — it is the
+	// PT_INTERP interpreter, not a NEEDED entry — so the fixture
+	// stages it the way a real bundle ships it, beside the needed
+	// stubs. Without this a dynamically linked test binary (every
+	// -race run) stages a bundle with no loader and the satisfied
+	// case fails the audit it is meant to pass.
+	pins := []string{"ld-linux-x86-64.so.2", "libc.so.6"}
 
 	t.Run("unmet needs fail", func(t *testing.T) {
 		dir := stage(t)
@@ -179,7 +187,7 @@ func TestCheckOnARealBundle(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		for _, n := range needed { // loader, libc, the rest of the layout
+		for _, n := range append(needed, pins...) {
 			if err := os.WriteFile(
 				filepath.Join(dir, "lib", n),
 				[]byte("stub"),
@@ -213,7 +221,7 @@ func TestCheckOnARealBundle(t *testing.T) {
 		); err != nil {
 			t.Fatal(err)
 		}
-		for _, n := range needed {
+		for _, n := range append(needed, pins...) {
 			if err := os.WriteFile(
 				filepath.Join(dir, "lib", n),
 				[]byte("stub"),
@@ -249,7 +257,7 @@ func TestCheckOnARealBundle(t *testing.T) {
 			); err != nil {
 				t.Fatal(err)
 			}
-			for _, n := range append(needed, "ld-linux-x86-64.so.2") {
+			for _, n := range append(needed, pins...) {
 				if err := os.WriteFile(
 					filepath.Join(dir, "lib", n),
 					[]byte("stub"),
