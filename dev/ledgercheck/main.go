@@ -9,6 +9,11 @@
 // the entry, so an entry without a row means the entry was posted
 // from nowhere). Run: ledgercheck --ledger path. Exit 0 is
 // consistent; exit 1 prints every finding.
+//
+// The reads are separate queries, not one snapshot: a live writer
+// can interleave them and land an entry between the journal fold
+// and the projection reads. Run it against a quiesced store — the
+// chaos lane stops every process before the verdict.
 package main
 
 import (
@@ -41,6 +46,7 @@ func main() {
 		fmt.Printf("ledgercheck: FAIL — %v\n", err)
 		os.Exit(1)
 	}
+	fmt.Printf("ledgercheck: consistent\n")
 }
 
 // findings collects every invariant break before printing, the same
@@ -89,7 +95,7 @@ func check(path string) error {
 	members := checkProjection(s, running, f)
 
 	fmt.Printf("ledgercheck: %d entries, %d members, box %d, "+
-		"burned %d — consistent\n", len(entries), len(members),
+		"burned %d\n", len(entries), len(members),
 		running[ledger.BoxMember], burned)
 	return f.err()
 }
@@ -122,7 +128,11 @@ func foldJournal(
 				"never goes negative", e.ID, running[box], e.Kind)
 		}
 		if e.Kind == "spend" && e.Job != "" {
-			if _, err := s.Metered(e.Job); err != nil {
+			// Metered answers (nil, nil) for a job that was never
+			// recorded — an absent row is a fact, not an error — so
+			// the check reads both.
+			m, err := s.Metered(e.Job)
+			if err != nil || m == nil {
 				f.add("entry %d: spend job %s has no metering row",
 					e.ID, e.Job)
 			}

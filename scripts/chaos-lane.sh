@@ -77,7 +77,9 @@ start_engine() {
   me=$!
 }
 start_sink() {
-  : > "$tmp/mail.log"
+  # The out file is truncated once at setup, not here: a restart
+  # appends, so the final mail grep proves the leg across the whole
+  # run, not only the stretch since the last sink kill.
   "$tmp/smtpsink" --addr "$sinkaddr" --out "$tmp/mail.log" \
     &>"$tmp/sink.log" &
   sink=$!
@@ -103,6 +105,7 @@ start_daemon() {
 }
 
 start_engine
+: > "$tmp/mail.log"
 start_sink
 start_hall
 for _ in $(seq 1 100); do grep -q "listening on" "$tmp/guildhall.log" && break; sleep 0.1; done
@@ -202,8 +205,9 @@ for round in $(seq 1 "$ROUNDS"); do
     3) name=sink ;;
   esac
   delay=$(( (RANDOM % 25) + 5 ))
-  echo "chaos-lane: round $round/$ROUNDS — killing $name in ${delay}00ms"
-  sleep "0.$(printf '%02d' "$delay")"
+  frac="0.$(printf '%02d' "$delay")"
+  echo "chaos-lane: round $round/$ROUNDS — killing $name in ${frac}s"
+  sleep "$frac"
   case $name in
     guildhall) kill -9 "$gh" 2>/dev/null || true; wait "$gh" 2>/dev/null || true; sleep 0.2; start_hall ;;
     daemon)    kill -9 "$bd" 2>/dev/null || true; wait "$bd" 2>/dev/null || true; sleep 0.2; start_daemon ;;
@@ -213,9 +217,13 @@ for round in $(seq 1 "$ROUNDS"); do
   # Convergence: the guildhall answers first (its listener), the
   # daemon's reconnect backoff brings the node back, and the health
   # probe re-activates the engine — all of it behind one gate: a
-  # served chat. 90s covers the worst backoff and probe windows.
+  # served chat. The gate is bounded by wall time, not iteration
+  # count: one attempt can itself block on a wedged stack, so 120s
+  # of clock covers the worst backoff and probe windows whatever
+  # the per-attempt latency.
   up=""
-  for _ in $(seq 1 300); do
+  deadline=$((SECONDS + 120))
+  while [ $SECONDS -lt $deadline ]; do
     [ "$(chat_200)" = "200" ] && up=1 && break
     sleep 0.3
   done
@@ -223,9 +231,15 @@ for round in $(seq 1 "$ROUNDS"); do
   echo "chaos-lane: round $round/$ROUNDS — $name killed, stack recovered"
 done
 
-# Stop the writers, settle, and referee the store.
+# Quiesce before the verdict: the writers stop, and the guildhall
+# with them — an orphaned curl's terminal path can still commit a
+# journal entry under a live hall, and the referee's reads are
+# separate queries, not one snapshot, so a writer interleaving them
+# would read as a broken invariant on a healthy store.
 kill "$traffic" "$inviter" 2>/dev/null || true
 wait "$traffic" "$inviter" 2>/dev/null || true
+kill "$bd" "$gh" "$me" "$sink" 2>/dev/null || true
+wait "$bd" "$gh" "$me" "$sink" 2>/dev/null || true
 sleep 1
 chat_ok=$(grep -c ok "$tmp/chat-results" || true)
 chat_err=$(grep -c err "$tmp/chat-results" || true)

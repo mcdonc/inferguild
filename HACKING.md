@@ -82,7 +82,7 @@ CI runs the same suite in the same lock-pinned shell.
 Every parser that faces untrusted input has a fuzz target. The
 targets cover the protocol frames and the chat-request unmarshalers,
 the catalog document and the guild key (both halves), the relay's
-request body, the config loaders, the token and key parsers, and
+request body, the config loaders, the token and key parsers, plus
 the page templates the guildhall renders. The seed corpora
 run with the suite. CI runs each target through a short mutation
 pass.
@@ -141,7 +141,7 @@ story it pins:
 - `release-lane`: the release channel. A staged set served from
   `--release-dir`, fetched and verified the way a bare machine does.
 - `chaos-lane`: random kills under live traffic. SIGKILL hits the
-  guildhall, the daemon, the engine, or the mail sink mid-write;
+  guildhall, the daemon, the engine, or the mail sink mid-traffic;
   the stack must recover on its own, and `dev/ledgercheck` must
   hold every ledger invariant at the end. `SEED` and `ROUNDS`
   control the run.
