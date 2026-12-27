@@ -333,6 +333,35 @@ type fakeDrainer struct {
 
 func (f *fakeDrainer) Drain() { f.drained <- struct{}{} }
 
+func TestLoadEngineConfigFileFact(t *testing.T) {
+	dir := t.TempDir()
+	write := func(file string) string {
+		p := filepath.Join(dir, "engine.json")
+		body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081",` +
+			`"models":[{"id":"m","container":"gguf",` +
+			`"path":"/srv/models/m","file":"` + file +
+			`","quant":"q4_0","context":8192}]}`
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cfg, err := loadEngineConfig(write("model.gguf"), "")
+	if err != nil {
+		t.Fatalf("a bare file name refused: %v", err)
+	}
+	if cfg.Models[0].File != "model.gguf" {
+		t.Fatalf("file fact lost: %+v", cfg.Models[0])
+	}
+	for _, bad := range []string{
+		"sub/model.gguf", "../model.gguf", "..", ".", `a\\b.gguf`,
+	} {
+		if _, err := loadEngineConfig(write(bad), ""); err == nil {
+			t.Errorf("file %q booted, want a refusal", bad)
+		}
+	}
+}
+
 func TestWaitShutdown(t *testing.T) {
 	t.Run("signal drains", func(t *testing.T) {
 
