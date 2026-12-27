@@ -82,7 +82,7 @@ grep -q "the leaderboard — groats released, rolling 90 days" <<<"$board" \
   || fail "the leaderboard did not print the board: $board"
 board_json=$(GUILD_TOKEN="$cy_mtok" "$tmp/guild" leaderboard --json \
   --hall "http://$addr") || fail "guild leaderboard --json failed"
-grep -q '"window_days":90' <<<"$board_json" \
+grep -q '"window_days": 90' <<<"$board_json" \
   || fail "the --json board lacks the window: $board_json"
 
 # The API key: minted member-side, printed once.
