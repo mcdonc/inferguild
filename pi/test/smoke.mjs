@@ -16,21 +16,26 @@
 // What is covered: keyless registration with the /login door,
 // registration with no hall at all, login minting the app key from
 // the member token and storing it (the label `pi` on the mint, the
-// member token never stored), login asking for the hall when none
-// is configured and persisting it to settings.json so the next
-// session does not ask again, the guild member config as an
-// optional token source (inline token, tokenfile, broken tokenfile
-// falling to the prompt) and an optional hall source, a refused
-// member token failing at the prompt, the GUILD_TOKEN ambient
-// fallback, offline snapshot restore, a dead hall keeping the
-// snapshot, an empty served set staying transient, the
+// member token never stored), login asking for the hall when none is
+// configured and persisting it to settings.json so the next session
+// does not ask again, the guild member config as an optional token
+// source (inline token, tokenfile, broken tokenfile falling to the
+// prompt) and an optional hall source, a refused member token
+// failing at the prompt, the GUILD_TOKEN ambient fallback, offline
+// snapshot restore, a dead hall keeping the snapshot, a refused
+// catalog read and a garbage catalog answer surfacing in the refresh
+// result (the picker's "Could not refresh inferguild" line) while
+// the snapshot stands, an empty served set staying transient and
+// error-free, a cancelled refresh staying error-free, the
 // settings.json hall, a broken apiKeyFile, tokenFile refusal, an
 // aborted login never resolving with a credential, an unreachable
 // hall reported as not answering, a re-login minting a fresh key,
-// the member token never becoming the ambient key, and one
-// end-to-end chat request proving the stored key reaches the wire
-// as the Authorization header and max_tokens rides the request the
-// engine reads.
+// the member token never becoming the ambient key, a hall-less
+// session restoring the snapshot's own baseUrl and chatting against
+// it, terminal escapes in a wire id never reaching the model, and
+// one end-to-end chat request proving the stored key reaches the
+// wire as the Authorization header and max_tokens rides the request
+// the engine reads.
 //
 // What is not covered here: pi's own dialog rendering, the
 // logout/revoke lifecycle on the hall side, and anything the guild
@@ -89,6 +94,9 @@ let servedSet = [
   { id: "tiny-3b", "x-guild-context": 16384 },
 ];
 let hallUp = true;
+/** When nonzero, /v1/models waits this long before answering, so a
+ * refresh can be cancelled mid-fetch. */
+let modelsDelayMs = 0;
 const seenAuth = [];
 const chatRequests = [];
 // The member API's credential space (#385): the member tokens
@@ -97,16 +105,22 @@ const chatRequests = [];
 // and the mints seen so far.
 const memberTokens = new Set(["mt_member1", "mt_member2"]);
 const appKeys = new Set(["good-key"]);
+/** Keys the hall has revoked: the mint still happened, the stub
+ * just refuses them now. */
+const revokedKeys = new Set();
 const mints = [];
 const bearerOf = (req) => (req.headers.authorization ?? "").replace(/^Bearer /, "");
-const hall = createServer((req, res) => {
+const hall = createServer(async (req, res) => {
   if (!hallUp) {
     res.destroy();
     return;
   }
   seenAuth.push(req.headers.authorization);
   if (req.url === "/v1/models") {
-    if (appKeys.has(bearerOf(req))) {
+    if (modelsDelayMs > 0) {
+      await new Promise((r) => setTimeout(r, modelsDelayMs));
+    }
+    if (appKeys.has(bearerOf(req)) && !revokedKeys.has(bearerOf(req))) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ data: servedSet }));
     } else {
@@ -411,28 +425,40 @@ resetEnv();
   console.log("ok 7 — an offline start restores the last-known catalog");
 }
 
-// ---------- 8: a dead hall keeps the snapshot standing ----------
+// ---------- 8: a dead hall keeps the snapshot standing, and says so ----------
 {
   hallUp = false;
   resetEnv();
   const [provider] = await loadExtension();
   const models = createModels({ credentials, modelsStore });
   models.setProvider(provider);
-  await models.refresh({ force: true, allowNetwork: true });
+  const result = await models.refresh({ force: true, allowNetwork: true });
   assert.equal(models.getModels("inferguild").length, 2, "the last-known catalog stands");
+  const refreshError = result.errors.get("inferguild");
+  assert.ok(refreshError, "a dead hall is a failure the refresh result carries");
+  assert.match(
+    refreshError.message,
+    /the hall did not answer/,
+    "pi shows 'Could not refresh inferguild' instead of a success line",
+  );
   hallUp = true;
-  console.log("ok 8 — a fetch failure keeps the persisted snapshot");
+  console.log("ok 8 — a fetch failure keeps the persisted snapshot and surfaces the error");
 }
 
-// ---------- 9: an empty served set is transient, not remembered ----------
+// ---------- 9: an empty served set is transient, not remembered, not a failure ----------
 {
   servedSet = [];
   resetEnv();
   const [provider] = await loadExtension();
   const models = createModels({ credentials, modelsStore });
   models.setProvider(provider);
-  await models.refresh({ force: true, allowNetwork: true });
+  const result = await models.refresh({ force: true, allowNetwork: true });
   assert.equal(models.getModels("inferguild").length, 0, "the live picker empties");
+  assert.equal(
+    result.errors.size,
+    0,
+    "no hot nodes is a transient state, not a failure the member must clear",
+  );
   const stored = await modelsStore.read("inferguild");
   assert.equal(stored.models.length, 2, "the snapshot is not overwritten by the empty set");
   servedSet = [
@@ -446,7 +472,7 @@ resetEnv();
     },
     { id: "tiny-3b", "x-guild-context": 16384 },
   ];
-  console.log("ok 9 — an empty served set empties the picker, keeps the snapshot");
+  console.log("ok 9 — an empty served set empties the picker, keeps the snapshot, stays quiet");
 }
 
 // ---------- 10: settings.json hall, no key ----------
@@ -827,6 +853,176 @@ resetEnv();
     "the key is returned despite the failed write",
   );
   console.log("ok 27 — a failed settings write does not orphan the minted key");
+}
+
+// ---------- 28: a revoked key refuses the catalog read — and the refresh says so ----------
+{
+  // Fresh stores: the revoked key must not touch the shared ones.
+  const freshCreds = new InMemoryCredentialStore();
+  const freshStore = new InMemoryModelsStore();
+  resetEnv();
+  const [provider] = await loadExtension();
+  const models = createModels({ credentials: freshCreds, modelsStore: freshStore });
+  models.setProvider(provider);
+  const { interaction } = scriptedLogin("mt_member1");
+  const credential = await models.login("inferguild", "api_key", interaction);
+  // Persist the snapshot while the key still works.
+  await models.refresh({ force: true, allowNetwork: true });
+  assert.equal(models.getModels("inferguild").length, 2, "the catalog fetched while the key lived");
+  // `guild revoke`: the key is dead at the hall, the store still holds it.
+  revokedKeys.add(credential.key);
+  const result = await models.refresh({ force: true, allowNetwork: true });
+  const refreshError = result.errors.get("inferguild");
+  assert.ok(refreshError, "a refused catalog read is a failure, not a silent stale list");
+  assert.match(
+    refreshError.message,
+    /the hall refused the catalog read: 401 .* — unknown api key/,
+    "the hall's own word rides the error",
+  );
+  assert.equal(
+    models.getModels("inferguild").length,
+    2,
+    "the last-known catalog stands behind the refusal",
+  );
+  const stored = await freshStore.read("inferguild");
+  assert.equal(stored.models.length, 2, "the persisted snapshot is not overwritten by a refusal");
+  revokedKeys.clear();
+  console.log("ok 28 — a revoked key: the refresh result carries the refusal, the snapshot stands");
+}
+
+// ---------- 29: a garbage catalog answer is a failure, not an empty picker ----------
+{
+  // 200 with data: null — an answer that is not a served set. The
+  // old rule read it as an empty set: the picker emptied and the
+  // refresh still reported success.
+  servedSet = null;
+  resetEnv();
+  const [provider] = await loadExtension();
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const result = await models.refresh({ force: true, allowNetwork: true });
+  const refreshError = result.errors.get("inferguild");
+  assert.ok(refreshError, "a garbage answer is a failure");
+  assert.match(refreshError.message, /the hall's answer is not a served set/);
+  assert.equal(
+    models.getModels("inferguild").length,
+    2,
+    "the live list keeps standing — garbage is not \"no hot nodes\"",
+  );
+  const stored = await modelsStore.read("inferguild");
+  assert.equal(stored.models.length, 2, "the persisted snapshot is untouched by garbage");
+  servedSet = [
+    {
+      id: "mock-8b-q4",
+      label: "mock · 1 nodes hot · queue 0",
+      rank: 12,
+      "x-guild-reasoning": true,
+      "x-guild-context": 262144,
+      "x-guild-max-output-tokens": 8192,
+    },
+    { id: "tiny-3b", "x-guild-context": 16384 },
+  ];
+  console.log("ok 29 — a garbage answer: a failure that keeps the live list, not an empty picker");
+}
+
+// ---------- 30: the hall gone from every config — the snapshot's own baseUrl carries chat ----------
+{
+  // The shared stores still hold the snapshot and the stored key;
+  // no hall anywhere: settings, guild config, GUILD_HALL all gone.
+  // The restore must not hand pi models with no baseUrl: the picker
+  // lists them as available (auth resolves), and chat would die
+  // inside the stream setup instead of reaching any hall.
+  resetEnv({ guildHall: null });
+  const [provider] = await loadExtension();
+  assert.equal(provider.baseUrl, undefined, "no hall at registration");
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  await models.refresh({ allowNetwork: false });
+  const restored = models.getModels("inferguild");
+  assert.equal(restored.length, 2, "the snapshot restores without a hall");
+  assert.ok(
+    restored.every((m) => m.baseUrl === HALL_URL + "/v1"),
+    "each model keeps the baseUrl it was persisted with",
+  );
+  const available = await models.getAvailable("inferguild");
+  assert.equal(available.length, 2, "the picker lists them: the stored key still resolves");
+  const chatBefore = chatRequests.length;
+  const model = models.getModel("inferguild", "mock-8b-q4");
+  const answer = await models.completeSimple(model, {
+    messages: [{ role: "user", content: "hello" }],
+  });
+  assert.ok(
+    answer.content.some((b) => b.type === "text" && b.text === "hello guild"),
+    "chat reaches the hall the catalog came from",
+  );
+  assert.equal(chatRequests.length, chatBefore + 1, "the request went to the wire");
+  console.log("ok 30 — no hall: the snapshot's baseUrl carries chat, no dead-baseUrl crash");
+}
+
+// ---------- 31: a wire id carrying terminal escapes drops, clean ids ride verbatim ----------
+{
+  // pi's picker renders the id and the name as raw text, so an id
+  // with a control character is an ANSI paint waiting to happen.
+  // The row drops — the id is the routing contract, sent back
+  // verbatim, so a cleaned id would ask the hall for a model it
+  // never listed — and the clean sibling stays untouched.
+  servedSet = [
+    { id: "ev\u001b[31mil", "x-guild-context": 16384 },
+    { id: "clean-3b", "x-guild-context": 16384 },
+  ];
+  resetEnv();
+  const [provider] = await loadExtension();
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const result = await models.refresh({ force: true, allowNetwork: true });
+  assert.equal(result.errors.size, 0, "dropped rows are not failures");
+  const listed = models.getModels("inferguild");
+  assert.equal(listed.length, 1, "the id with an escape drops, the clean one stays");
+  assert.equal(listed[0].id, "clean-3b", "the clean id rides verbatim");
+  assert.equal(listed[0].name, "clean-3b", "the name — the id again — is clean");
+  assert.ok(
+    !JSON.stringify(listed).includes("\u001b"),
+    "no control character survives into the model the picker renders",
+  );
+  servedSet = [
+    {
+      id: "mock-8b-q4",
+      label: "mock · 1 nodes hot · queue 0",
+      rank: 12,
+      "x-guild-reasoning": true,
+      "x-guild-context": 262144,
+      "x-guild-max-output-tokens": 8192,
+    },
+    { id: "tiny-3b", "x-guild-context": 16384 },
+  ];
+  console.log("ok 31 — a wire id carrying terminal escapes drops, clean ids ride verbatim");
+}
+
+// ---------- 32: a cancelled refresh is not a failure ----------
+{
+  modelsDelayMs = 200;
+  resetEnv();
+  const [provider] = await loadExtension();
+  const models = createModels({ credentials, modelsStore });
+  models.setProvider(provider);
+  const controller = new AbortController();
+  const refreshing = models.refresh({
+    force: true,
+    allowNetwork: true,
+    signal: controller.signal,
+  });
+  setTimeout(() => controller.abort(), 20); // Esc while the picker refreshes
+  const result = await refreshing;
+  assert.equal(result.aborted, true, "the refresh was cancelled");
+  assert.equal(result.errors.size, 0, "a cancel is not a verdict on the hall");
+  const stored = await modelsStore.read("inferguild");
+  assert.equal(
+    models.getModels("inferguild").length,
+    stored.models.length,
+    "the restore stands behind the cancel",
+  );
+  modelsDelayMs = 0;
+  console.log("ok 32 — a cancelled refresh returns quietly");
 }
 
 hall.close();

@@ -99,7 +99,9 @@ to pi's credential store.
 The provider hangs a `refreshModels` hook on the catalog. Every
 time the model picker opens, pi re-reads `GET /v1/models` and
 republishes the catalog, with the same credential chat uses. Each
-entry maps: id verbatim, the hall's label verbatim with the declared
+entry maps: the id verbatim (a row whose id carries a terminal
+escape drops — the picker renders the id as raw text, and no
+routable id carries one), the hall's label verbatim with the declared
 context window appended (`· 256K`; a hall that publishes no window
 gets no suffix), rank clamped for pi's search scale, zero cost,
 `reasoning` on for models with a reasoning budget hint, and the
@@ -110,11 +112,21 @@ defaults a base URL it does not recognize to the
 field the engine reads.
 
 Every successful fetch persists the catalog through pi's models
-store. If the hall is unreachable, or pi starts with the network
-off, the extension restores that snapshot instead, so pi always
-starts with the last-known catalog rather than an empty provider.
-An empty served set — no hot nodes — empties the live picker but
-leaves the snapshot standing.
+store. If pi starts with the network off, the extension restores
+that snapshot instead, so pi always starts with the last-known
+catalog rather than an empty provider. A refresh that fails — the
+hall unreachable, the key refused, or the answer not a served set —
+restores the same snapshot and then reports the failure: the model
+picker states `Could not refresh inferguild` and shows the cached
+catalog instead of claiming a refresh that never happened. An
+empty served set — no hot nodes — empties the live picker but
+leaves the snapshot standing, and is not a failure.
+
+A session that has a stored key but no hall configured (the
+config that carried the hall is gone) still restores the snapshot,
+and each restored model keeps the base URL it was persisted with —
+the address that catalog was actually served from — so chat keeps
+working instead of failing on a model with no base URL at all.
 
 The provider disappears from `models.json` entirely: if an
 `inferguild` entry is still there, delete it.
