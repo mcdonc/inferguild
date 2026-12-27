@@ -3,7 +3,7 @@ package main
 // The misbehaving-engine angles of issue #369, pinned over the full
 // wire: client → relay → hub → dialer → job runner → engine. The
 // mock engine misbehaves in the shapes a member's engine can take —
-// starts slow, hangs mid-stream, inflates its usage report, serves
+// serves slow, hangs mid-stream, inflates its usage report, serves
 // a model id the config does not name, emits garbage — and the
 // meter's answer is read back from the ledger's metering rows and
 // the journal's spend entry: the gateway bills what it delivered,
@@ -483,28 +483,24 @@ func TestMisbehavingGarbageChunks(t *testing.T) {
 	}
 }
 
-// TestMisbehavingSlowStart pins the cold engine's end to end: the
-// self-benchmark's first generation is slow — a cold start, well
-// inside the benchmark's timeout — and the node still goes active
-// and serves the first client job. Slowness at startup is not a
-// broken engine; the benchmark's timeout is the line, and the wire
-// past it is what this pins.
-func TestMisbehavingSlowStart(t *testing.T) {
-	var mu sync.Mutex
-	served := 0
+// TestMisbehavingSlowEngine pins the full-wire counterpart of the
+// engine package's timeout split: an engine whose generations are
+// slow — a cold engine — still goes active and serves, because the
+// self-benchmark's timeout is the line and 300ms sits well inside
+// it. Every benchmark generation is slow here, so there is no fast
+// retry to rescue a too-tight timeout: drop BenchTimeout below the
+// generation and the node never reaches active. The first client
+// job, fast, is what the wire past the line serves.
+func TestMisbehavingSlowEngine(t *testing.T) {
 	mock := healthyMock()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isStreamReq(r) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
 			mock.Handler().ServeHTTP(w, r)
 			return
 		}
-		// The self-benchmark is the stream:false generation. The
-		// first one is slow: a cold start inside the timeout.
-		mu.Lock()
-		served++
-		first := served == 1
-		mu.Unlock()
-		if first {
+		if !isStreamReq(r) {
+			// A benchmark generation: slow, a cold engine,
+			// inside the benchmark's timeout.
 			time.Sleep(300 * time.Millisecond)
 		}
 		mock.Handler().ServeHTTP(w, r)
@@ -513,7 +509,7 @@ func TestMisbehavingSlowStart(t *testing.T) {
 
 	code, body := chatPost(t, s.srv.URL+"/v1/chat/completions", mbBody)
 	if code != http.StatusOK || !strings.Contains(body, "[DONE]") {
-		t.Errorf("first job after a slow start: %d %q", code, body)
+		t.Errorf("first job behind a slow engine: %d %q", code, body)
 	}
 }
 
