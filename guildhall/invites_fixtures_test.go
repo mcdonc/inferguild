@@ -214,7 +214,7 @@ func inviteMux(
 		t.Fatalf("identity.OpenFile: %v", err)
 	}
 	mountAccountSurface(
-		mux, nodes, led, hub.New(hub.Config{}), -100,
+		mux, nodes, led, hub.New(hub.Config{}), -100, log,
 	)
 	msurf := memberWiringOf(memberTokens, nil, led,
 		founder, -100, isurf.badgesOf, 0, log)

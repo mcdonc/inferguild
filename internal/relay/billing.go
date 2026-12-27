@@ -519,11 +519,11 @@ func (r *Relay) creditMember(j *job) string {
 	if r.cfg.Identity != nil {
 		if _, m, ok, err := r.cfg.Identity.Lookup(j.nodeID); err != nil {
 			// The job is done and the metering row must land; the
-			// fault is logged, not absorbed silently — the spend is
-			// attributed to the requester until the store answers
-			// again (#412).
+			// fault is logged, not absorbed silently — the entry's
+			// wash leg charges the requester nothing until the store
+			// answers again (#412).
 			r.log.Warn("spend credit: the node binding lookup failed; "+
-				"attributing the entry to the requester",
+				"the wash leg credits the requester",
 				"node", j.nodeID, "member", j.member, "err", err)
 		} else if ok && m != "" {
 			return m

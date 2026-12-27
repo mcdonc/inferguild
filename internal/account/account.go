@@ -31,6 +31,7 @@ package account
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -46,6 +47,9 @@ type Surface struct {
 	Ledger       *ledger.Store
 	Hub          *hub.Hub
 	FloorDefault int64 // the assembly's number, for members without a floors row
+	// Log carries the operator's signal for a faulting store
+	// (#412); nil discards (the tests), the hall installs one.
+	Log *slog.Logger
 }
 
 // Invites is one member's invitation eligibility, computed by the
@@ -185,7 +189,7 @@ func (s *Surface) StatusHandler() http.Handler {
 			)
 			return
 		}
-		_, member, ok := nodeAuth(w, req, s.Nodes)
+		_, member, ok := s.nodeAuth(w, req)
 		if !ok {
 			return
 		}
@@ -219,11 +223,11 @@ func (s *Surface) StatusHandler() http.Handler {
 // nodeAuth answers the node's id, its member binding (empty when
 // unbound), and whether the request authenticates. A store fault
 // is refused like an unknown node — the fixed 401, no oracle —
-// because the auth claims nothing about a credential (#412).
-func nodeAuth(
+// because the auth claims nothing about a credential, but the
+// fault is logged as the operator's signal (#412).
+func (s *Surface) nodeAuth(
 	w http.ResponseWriter,
 	req *http.Request,
-	store identity.Store,
 ) (string, string, bool) {
 	nodeID := req.Header.Get("X-Guild-Node")
 	scheme, rest, _ := strings.Cut(req.Header.Get("Authorization"), " ")
@@ -233,7 +237,13 @@ func nodeAuth(
 		http.Error(w, "unknown node or bad token", http.StatusUnauthorized)
 		return "", "", false
 	}
-	want, member, ok, err := store.Lookup(nodeID)
+	want, member, ok, err := s.Nodes.Lookup(nodeID)
+	if err != nil {
+		if s.Log != nil {
+			s.Log.Warn("node auth lookup failed; refusing the request",
+				"node", nodeID, "err", err)
+		}
+	}
 	if err != nil || !ok || !identity.Matches(tok, want) {
 		w.Header().Set("WWW-Authenticate", `GuildNode realm="guildhall"`)
 		http.Error(w, "unknown node or bad token", http.StatusUnauthorized)

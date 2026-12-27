@@ -474,7 +474,15 @@ func (s *absenceSweeper) ownerEpisodes(
 	}
 	pending := make(map[string][]string) // member → nodes to mail
 	for node, q := range perNode {
-		member, _, _ := s.memberOf(node)
+		member, _, merr := s.memberOf(node)
+		if merr != nil {
+			// The quiet verdict stood on this tick's earlier read; a
+			// fault between the two leaves the mail keyed to no member,
+			// and the send defers. Loud, so the operator sees the
+			// flaky store (#412).
+			s.log.Warn("absence owner mail keyed to no member — the "+
+				"binding lookup failed", "node", node, "err", merr)
+		}
 		ep, open := nodeEps[node]
 		if open && ep.Mailed() {
 			continue
