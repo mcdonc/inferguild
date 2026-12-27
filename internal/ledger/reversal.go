@@ -12,10 +12,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/ledger/queries"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // reversalJobSuffix marks a reversal's job column. The journal keeps
@@ -107,7 +108,7 @@ func (s *Store) Reverse(ctx context.Context, job string) (int64, error) {
 			// insert. The transaction rolls back — the money never
 			// moved — so the loser reports the same refusal the
 			// sequential path gives, not the raw constraint.
-			if isUniqueJobViolation(err) {
+			if isUniqueViolation(err) {
 				return fmt.Errorf(
 					"ledger: reversal: job %s is already reversed", job,
 				)
@@ -131,7 +132,16 @@ func (s *Store) Reverse(ctx context.Context, job string) (int64, error) {
 	return id, nil
 }
 
-func isUniqueJobViolation(err error) bool {
-	return err != nil &&
-		strings.Contains(err.Error(), "UNIQUE constraint failed: journal.job")
+// isUniqueViolation reports whether err is the driver's unique-
+// constraint refusal. The check is the error's identity, not its
+// sentence: the driver exports *sqlite.Error with the result code,
+// and SQLITE_CONSTRAINT_UNIQUE is the code every unique-index and
+// unique-constraint violation carries. Matching the message text
+// instead would break on a driver wording change. The code does
+// not name the index: journal's only unique index is journal_job,
+// so a 2067 in the reversal path can only be the once-gate.
+func isUniqueViolation(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) &&
+		sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
 }

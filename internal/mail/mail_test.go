@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"net"
 	"strings"
@@ -241,8 +242,12 @@ func TestSendRefusesUntrustedCertOffLoopback(t *testing.T) {
 	if err == nil {
 		t.Fatal("an untrusted certificate off loopback was accepted")
 	}
-	if !strings.Contains(err.Error(), "certificate") &&
-		!strings.Contains(err.Error(), "x509") {
+	// The refusal's identity is the TLS handshake's certificate-
+	// verification failure, not its sentence: the x509 reason
+	// underneath (hostname, trust anchor) depends on the fixture,
+	// and tls.CertificateVerificationError covers all of them.
+	var verifyErr *tls.CertificateVerificationError
+	if !errors.As(err, &verifyErr) {
 		t.Errorf("the failure is not a certificate failure: %v", err)
 	}
 }

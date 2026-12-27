@@ -3,6 +3,7 @@ package ledger
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -10,6 +11,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // The internal pins: the disciplines the database itself enforces
@@ -134,7 +138,7 @@ func TestForeignKeysRefuseGhostMembers(t *testing.T) {
 	if _, err := s.db.Exec(
 		"INSERT INTO journal (ts, debit, credit, groats, kind) VALUES ('t', " +
 			"'ghost', 'alice', 1, 'spend')",
-	); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+	); err == nil || !isForeignKeyViolation(err) {
 		t.Fatalf(
 			"journal insert with ghost member = %v; want a FOREIGN KEY refusal",
 			err,
@@ -143,12 +147,23 @@ func TestForeignKeysRefuseGhostMembers(t *testing.T) {
 	if _, err := s.db.Exec(
 		"INSERT INTO metered_jobs (job, member, node, model, prompt, output, " +
 			"created) VALUES ('job-1', 'ghost', 'n_1', 'm1', 1, 2, 't')",
-	); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+	); err == nil || !isForeignKeyViolation(err) {
 		t.Fatalf(
 			"metered insert with ghost member = %v; want a FOREIGN KEY refusal",
 			err,
 		)
 	}
+}
+
+// isForeignKeyViolation reports whether err is the driver's foreign-
+// key refusal. Like the unique check in reversal.go, the identity is
+// the result code (SQLITE_CONSTRAINT_FOREIGNKEY), not the message:
+// the driver exports *sqlite.Error with the code, and a wording
+// change in the driver's sentence must not break the pin.
+func isForeignKeyViolation(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) &&
+		sqliteErr.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY
 }
 
 // TestPragmasVerifiedAtOpen pins both halves of "verified at open,
@@ -500,7 +515,7 @@ func TestMigrationsComposeToCurrentSchema(t *testing.T) {
 	}
 }
 
-func TestUniqueJobViolationMessage(t *testing.T) {
+func TestUniqueJobViolation(t *testing.T) {
 	ctx := context.Background()
 	s, _ := openInternal(t)
 	if err := s.EnsureMember(ctx, "alice"); err != nil {
@@ -515,9 +530,9 @@ func TestUniqueJobViolationMessage(t *testing.T) {
 	if err == nil {
 		t.Fatal("second insert of the same job accepted; the per-job index is gone")
 	}
-	if !isUniqueJobViolation(err) {
+	if !isUniqueViolation(err) {
 		t.Errorf(
-			"isUniqueJobViolation(%v) = false; want the index's refusal matched", err,
+			"isUniqueViolation(%v) = false; want the index's refusal matched", err,
 		)
 	}
 }

@@ -620,7 +620,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 	if _, err := s.Append(ctx, Entry{
 		Debit: "alice", Credit: "bob", Groats: 1, Kind: "spend",
 		Job: "drill-j1",
-	}); err == nil || !isUniqueJobViolation(err) {
+	}); err == nil || !isUniqueViolation(err) {
 		t.Fatalf("duplicate-job append = %v; want the index's refusal", err)
 	}
 	// The partial unique indexes survive too: a second live code is
@@ -631,8 +631,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 			(invitee, email, reason, sponsor, drafted_at, code)
 			VALUES ('zed', 'zed@example.com', 'the drill', 'alice', ?,
 			'DRILL-CODE')`, drillT0)
-		if err == nil ||
-			!strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		if err == nil || !isUniqueViolation(err) {
 			t.Fatalf("second DRILL-CODE invitation = %v; want the code "+
 				"index's refusal", err)
 		}
@@ -643,8 +642,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 			 proposed_at)
 			VALUES ('alice', 'n_1', 'drill-model', 'drill-container', 'q4',
 			 4096, 'drill-engine', '[]', ?)`, drillT0)
-		if err == nil ||
-			!strings.Contains(err.Error(), "UNIQUE constraint failed") {
+		if err == nil || !isUniqueViolation(err) {
 			t.Fatalf("second open proposal = %v; want the open-draft "+
 				"index's refusal", err)
 		}
