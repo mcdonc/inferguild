@@ -1,6 +1,6 @@
 # golangci-lint — the consolidation home for linting as code lands (#2+).
-# Enabled: duplicate-code detection, the file-length cap (#9), and the
-# 80-column line-length gate (#98).
+# Enabled: duplicate-code detection, the file-length cap (#9), the
+# 80-column line-length gate (#98), and the unused-code check (#373).
 #
 # Scope decision (issue #3): dupl and the gocyclo pre-commit hook run on
 # *runtime code only* — test files are excluded from both. Test
@@ -22,6 +22,7 @@ linters:
     - dupl
     - lll
     - revive
+    - unused
 
   settings:
     dupl:
