@@ -253,13 +253,14 @@ func TestRunEngineError(t *testing.T) {
 
 // TestRunLogsLifecycle pins #416: at the daemon's default log level
 // the runner logs one line before the job and one after it — the
-// start, then the outcome: the finish reason, the error code, or the
-// cancellation (§5's silent job). The clock advances one fixed step
-// per call so the elapsed time is deterministic, and the logger
-// carries nil HandlerOptions — the shape the daemon builds — so the
-// test pins the lines' visibility at the default level.
+// start, then the outcome: the finish reason, the error code and
+// message, or the cancellation (§5's silent job). Each subtest steps
+// the clock by its own duration, so a hardcoded elapsed constant
+// cannot satisfy all three while the logger carries nil
+// HandlerOptions — the shape the daemon builds — pinning the lines'
+// visibility at the default level.
 func TestRunLogsLifecycle(t *testing.T) {
-	logged := func(url string) (*jobs.Runner, *bytes.Buffer) {
+	logged := func(url string, step time.Duration) (*jobs.Runner, *bytes.Buffer) {
 		base := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
 		calls := 0
 		buf := &bytes.Buffer{}
@@ -270,7 +271,7 @@ func TestRunLogsLifecycle(t *testing.T) {
 				if calls == 1 {
 					return base
 				}
-				return base.Add(1500 * time.Millisecond)
+				return base.Add(step)
 			},
 			Log: slog.New(slog.NewTextHandler(buf, nil)),
 		})
@@ -296,7 +297,7 @@ func TestRunLogsLifecycle(t *testing.T) {
 				fmt.Fprint(w, "data: [DONE]\n\n")
 			},
 		)
-		run, buf := logged(srv.URL)
+		run, buf := logged(srv.URL, 1500*time.Millisecond)
 		collect(context.Background(), run, testJobStart())
 		wantLines(t, buf,
 			`msg="job started"`,
@@ -313,13 +314,14 @@ func TestRunLogsLifecycle(t *testing.T) {
 				http.Error(w, "boom", http.StatusBadGateway)
 			},
 		)
-		run, buf := logged(srv.URL)
+		run, buf := logged(srv.URL, 2300*time.Millisecond)
 		collect(context.Background(), run, testJobStart())
 		wantLines(t, buf,
 			`msg="job started"`,
 			`msg="job failed"`,
 			"code="+protocol.CodeEngineError,
-			`elapsed=1.5s`,
+			`err="engine returned 502 Bad Gateway"`,
+			`elapsed=2.3s`,
 		)
 	})
 
@@ -339,12 +341,13 @@ func TestRunLogsLifecycle(t *testing.T) {
 				<-r.Context().Done()
 			},
 		)
-		run, buf := logged(srv.URL)
+		run, buf := logged(srv.URL, 900*time.Millisecond)
 		collect(ctx, run, testJobStart())
 		wantLines(t, buf,
 			`msg="job started"`,
 			`msg="job cancelled"`,
-			`elapsed=1.5s`,
+			`err="context canceled"`,
+			`elapsed=900ms`,
 		)
 		out := buf.String()
 		if strings.Contains(out, `msg="job finished"`) ||

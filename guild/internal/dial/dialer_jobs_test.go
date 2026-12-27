@@ -3,6 +3,7 @@ package dial_test
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -489,7 +490,10 @@ func TestJobAdmissionLogged(t *testing.T) {
 		pump.recvType(t, protocol.TypeStreamDone, 2*time.Second)
 	})
 	cfg := dialjobConfig(f.url())
-	cfg.Log = newLogger(logBuf)
+	// The daemon's logger shape — nil HandlerOptions, default level
+	// Info — so the test pins the line's visibility at the default
+	// level, not just its presence.
+	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
 	cfg.Jobs = func(
 		_ context.Context,
 		job *protocol.JobStart,
@@ -535,7 +539,7 @@ func TestJobRejectionLogged(t *testing.T) {
 	})
 	cfg := dialjobConfig(f.url())
 	cfg.Heartbeat = 10 * time.Second
-	cfg.Log = newLogger(logBuf)
+	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
 	cfg.Jobs = blocked.Run
 	cfg.Slots = func() (map[string]int, map[string]string) {
 		return slotsReport(1)
@@ -553,5 +557,10 @@ func TestJobRejectionLogged(t *testing.T) {
 	if !strings.Contains(out, `msg="job rejected"`) ||
 		!strings.Contains(out, "reason="+protocol.CodeOverloaded) {
 		t.Errorf("rejected job not logged with its reason:\n%s", out)
+	}
+	// The admitted sibling's line carries the pool the admission
+	// claimed — session knowledge the reject line never reaches.
+	if !strings.Contains(out, "endpoint=e1") {
+		t.Errorf("admitted job not logged with its endpoint:\n%s", out)
 	}
 }

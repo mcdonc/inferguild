@@ -85,10 +85,12 @@ func New(cfg Config) *Runner {
 // error).
 //
 // The log carries one line before the job and one after it (#416):
-// "job started" when the run begins, then the outcome — "job
-// finished" with the finish reason, "job failed" with the error
-// code, or "job cancelled" when §5's silence claimed the job. Each
-// line carries the job id, the model, and the elapsed time.
+// "job started" when the run begins, carrying the job id and the
+// model, then the outcome — "job finished" with the finish reason,
+// "job failed" with the error code and message, or "job cancelled"
+// when §5's silence claimed the job. Each outcome line adds the
+// elapsed time. The engine's 429 answers with its own Warn and the
+// job's reject frame, not an outcome line of its own.
 func (r *Runner) Run(
 	ctx context.Context,
 	job *protocol.JobStart,
@@ -99,7 +101,9 @@ func (r *Runner) Run(
 	// The terminal frame — stream.done, stream.error, or the 429
 	// path's reject — carries the outcome. The flag tells the defer
 	// below the job reached one, so a cancelled job (no terminal,
-	// §5) gets its own line instead.
+	// §5) gets its own line instead. emit runs only on Run's own
+	// goroutine — the session calls the runner inline and nothing
+	// retains the wrapper — so the flag needs no lock.
 	var terminal bool
 	say := emit
 	emit = func(m protocol.Message) {
@@ -115,7 +119,7 @@ func (r *Runner) Run(
 			terminal = true
 			r.log.Warn("job failed",
 				"job", job.Job, "model", job.Model,
-				"code", t.Code,
+				"code", t.Code, "err", t.Message,
 				"elapsed",
 				r.cfg.Now().Sub(start).Round(time.Millisecond))
 		case *protocol.JobReject:
@@ -127,8 +131,11 @@ func (r *Runner) Run(
 	}
 	defer func() {
 		if !terminal && ctx.Err() != nil {
+			// job.cancel and the session's death both end the
+			// context; the cause travels as the attribute.
 			r.log.Info("job cancelled",
 				"job", job.Job, "model", job.Model,
+				"err", ctx.Err(),
 				"elapsed",
 				r.cfg.Now().Sub(start).Round(time.Millisecond))
 		}
