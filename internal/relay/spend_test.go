@@ -28,10 +28,11 @@ func groatsFor(tokens, rate int64) int64 {
 // and its entry land in one terminal call, but the call is still
 // running between the two writes.
 func waitEntries(t *testing.T, s *ledger.Store, n int) []ledger.Entry {
+	ctx := context.Background()
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		es, err := s.Entries()
+		es, err := s.Entries(ctx)
 		if err != nil {
 			t.Fatalf("entries: %v", err)
 		}
@@ -85,6 +86,7 @@ func errorEnvelope(
 }
 
 func TestFloorRejectsBeforeDispatch(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
@@ -123,10 +125,10 @@ func TestFloorRejectsBeforeDispatch(t *testing.T) {
 	if m := n.recvMaybe(200 * time.Millisecond); m != nil {
 		t.Fatalf("node saw %T after a 402 — no dispatch below the floor", m)
 	}
-	if es, err := led.Entries(); err != nil || len(es) != 0 {
+	if es, err := led.Entries(ctx); err != nil || len(es) != 0 {
 		t.Fatalf("entries = %v (err %v), want none", es, err)
 	}
-	if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+	if bal, err := led.Balance(ctx, "dev"); err != nil || bal != 0 {
 		t.Fatalf("balance %d (err %v), want 0", bal, err)
 	}
 }
@@ -173,6 +175,7 @@ func TestAbsentMaxTokensPricedAtDefault(t *testing.T) {
 }
 
 func TestFloorRowOverridesConfigDefault(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
@@ -205,7 +208,7 @@ func TestFloorRowOverridesConfigDefault(t *testing.T) {
 		t.Fatal("node never saw the job.start")
 	}
 
-	if err := led.SetFloor("dev", -2); err != nil {
+	if err := led.SetFloor(ctx, "dev", -2); err != nil {
 		t.Fatalf("set floor: %v", err)
 	}
 	resp = postChat(t, srv, chatBody("m-q4", "hi", false))
@@ -218,9 +221,10 @@ func TestFloorRowOverridesConfigDefault(t *testing.T) {
 }
 
 func TestSpendPostsDoubleEntry(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -262,7 +266,7 @@ func TestSpendPostsDoubleEntry(t *testing.T) {
 		}
 		want := groatsFor(row.Prompt+row.Output, 1)
 		wantSpendEntry(t, es[0], "dev", "op", job.Job, "m-q4", want)
-		if bal, err := led.Balance("dev"); err != nil || bal != -want {
+		if bal, err := led.Balance(ctx, "dev"); err != nil || bal != -want {
 			t.Fatalf(
 				"dev balance %d (err %v), want −%d — spending goes negative",
 				bal,
@@ -270,7 +274,7 @@ func TestSpendPostsDoubleEntry(t *testing.T) {
 				want,
 			)
 		}
-		if bal, err := led.Balance("op"); err != nil || bal != want {
+		if bal, err := led.Balance(ctx, "op"); err != nil || bal != want {
 			t.Fatalf(
 				"op balance %d (err %v), want %d — the counterparty earns it back",
 				bal,
@@ -278,7 +282,7 @@ func TestSpendPostsDoubleEntry(t *testing.T) {
 				want,
 			)
 		}
-		bals, err := led.ReplayBalances()
+		bals, err := led.ReplayBalances(ctx)
 		if err != nil {
 			t.Fatalf("replay: %v", err)
 		}
@@ -298,6 +302,7 @@ func TestSpendPostsDoubleEntry(t *testing.T) {
 }
 
 func TestUnboundNodeSelfDeals(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -332,7 +337,7 @@ func TestUnboundNodeSelfDeals(t *testing.T) {
 		es := waitEntries(t, led, 1)
 		want := groatsFor(row.Prompt+row.Output, 1)
 		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "m-q4", want)
-		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+		if bal, err := led.Balance(ctx, "dev"); err != nil || bal != 0 {
 			t.Fatalf(
 				"balance %d (err %v), want 0 — a self-dealt entry moves nothing",
 				bal,
@@ -467,9 +472,10 @@ func TestClientGonePostsSpend(t *testing.T) {
 }
 
 func TestGateIsNotALock(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -555,7 +561,7 @@ func TestGateIsNotALock(t *testing.T) {
 	}
 
 	waitEntries(t, led, 2)
-	if bal, err := led.Balance("dev"); err != nil || bal != -6 {
+	if bal, err := led.Balance(ctx, "dev"); err != nil || bal != -6 {
 		t.Fatalf(
 			"balance %d (err %v), want −6 — below the floor: the post never refuses",
 			bal,
@@ -574,6 +580,7 @@ func TestGateIsNotALock(t *testing.T) {
 }
 
 func TestEstimateOverflowClampsToCeiling(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Ledger = led
@@ -599,7 +606,7 @@ func TestEstimateOverflowClampsToCeiling(t *testing.T) {
 	if m := n.recvMaybe(200 * time.Millisecond); m != nil {
 		t.Fatalf("node saw %T after a 402 — no dispatch below the floor", m)
 	}
-	if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+	if bal, err := led.Balance(ctx, "dev"); err != nil || bal != 0 {
 		t.Fatalf("balance %d (err %v), want 0", bal, err)
 	}
 }
@@ -639,9 +646,10 @@ func TestFloorBoundaryEqualityPasses(t *testing.T) {
 }
 
 func TestSpendPricesAtTheServedRung(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	cat := &fakeRates{entries: map[string]fakeEntry{
@@ -716,9 +724,10 @@ func TestSpendPricesAtTheServedRung(t *testing.T) {
 }
 
 func TestSelfDealtJobBypassesFloorGate(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "dev"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "dev"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -758,7 +767,7 @@ func TestSelfDealtJobBypassesFloorGate(t *testing.T) {
 		es := waitEntries(t, led, 1)
 		want := groatsFor(row.Prompt+row.Output, 1)
 		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "m-q4", want)
-		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+		if bal, err := led.Balance(ctx, "dev"); err != nil || bal != 0 {
 			t.Fatalf(
 				"balance %d (err %v), want 0 — the self-dealt entry moves nothing",
 				bal, err,
@@ -770,9 +779,10 @@ func TestSelfDealtJobBypassesFloorGate(t *testing.T) {
 }
 
 func TestFloorGateStillAppliesWhenAStrangerServes(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -808,12 +818,13 @@ func TestFloorGateStillAppliesWhenAStrangerServes(t *testing.T) {
 }
 
 func TestFloorGateAppliesInMixedGuild(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "dev"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "dev"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
-	if err := idm.Bind("n_b", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_b", "op"); err != nil {
 		t.Fatalf("bind n_b: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -852,6 +863,7 @@ func TestFloorGateAppliesInMixedGuild(t *testing.T) {
 }
 
 func TestUnboundNodeBypassesFloorGate(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 
 	idm := identity.NewMap(testTokens)
@@ -890,7 +902,7 @@ func TestUnboundNodeBypassesFloorGate(t *testing.T) {
 		es := waitEntries(t, led, 1)
 		want := groatsFor(row.Prompt+row.Output, 1)
 		wantSpendEntry(t, es[0], "dev", "dev", job.Job, "m-q4", want)
-		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+		if bal, err := led.Balance(ctx, "dev"); err != nil || bal != 0 {
 			t.Fatalf("balance %d (err %v), want 0", bal, err)
 		}
 	case <-time.After(2 * time.Second):

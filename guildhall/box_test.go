@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,23 +10,24 @@ import (
 )
 
 func TestBoxCLI(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	for _, m := range []string{"alice", "dev"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
 
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: "alice", Groats: 50, Kind: "earn",
 	}); err != nil {
 		t.Fatalf("append earn: %v", err)
 	}
-	if _, err := led.Gift(
+	if _, err := led.Gift(ctx,
 		"alice", ledger.BoxMember, 30, "sweep", -100,
 	); err != nil {
 		t.Fatalf("gift into the box: %v", err)

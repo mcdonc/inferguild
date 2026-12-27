@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -28,20 +29,21 @@ func signupHall(t *testing.T) (
 	memberTokens membertoken.Store,
 	ledgerPath, fkey string,
 ) {
+	ctx := context.Background()
 	t.Helper()
 	ledgerPath = filepath.Join(t.TempDir(), "ledger.db")
 	var err error
-	led, err = ledger.Open(ledgerPath)
+	led, err = ledger.Open(ctx, ledgerPath)
 	if err != nil {
 		t.Fatalf("ledger.Open: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
 	memberTokens = credstore.NewMemberTokens(led)
 	apiKeys := credstore.NewAPIKeys(led)
-	if err := led.EnsureMember("founder"); err != nil {
+	if err := led.EnsureMember(ctx, "founder"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	fkey, err = memberTokens.Issue("founder")
+	fkey, err = memberTokens.Issue(ctx, "founder")
 	if err != nil {
 		t.Fatalf("Issue(founder): %v", err)
 	}
@@ -141,6 +143,7 @@ func selfInvite(
 }
 
 func TestSignupJourney(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
@@ -178,14 +181,14 @@ func TestSignupJourney(t *testing.T) {
 		t.Errorf("the minted key does not open the tab: %s", acct)
 	}
 
-	if _, ok := memberTokens.Lookup(cyToken); !ok {
+	if _, ok := memberTokens.Lookup(ctx, cyToken); !ok {
 		t.Errorf("the minted key does not resolve in the key store")
 	}
 	if !strings.Contains(page, "shown once, and never again") {
 		t.Errorf("the joined page does not say the key shows once")
 	}
 
-	grants, err := led.Grants()
+	grants, err := led.Grants(ctx)
 	if err != nil || len(grants) != 1 {
 		t.Fatalf("Grants = %+v, %v; want cy's row", grants, err)
 	}
@@ -235,7 +238,7 @@ func TestSignupJourney(t *testing.T) {
 		reply.Member != "dee" || !strings.HasPrefix(reply.Token, membertoken.Prefix) {
 		t.Fatalf("machine reply = %s (%v)", body, err)
 	}
-	if _, ok := memberTokens.Lookup(reply.Token); !ok {
+	if _, ok := memberTokens.Lookup(ctx, reply.Token); !ok {
 		t.Errorf("the machine door's key does not resolve in the key store")
 	}
 
@@ -253,14 +256,15 @@ func TestSignupJourney(t *testing.T) {
 }
 
 func TestSignupDeadCodes(t *testing.T) {
+	ctx := context.Background()
 	srv, led, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
-	inv, err := led.InvitationByCode(code)
+	inv, err := led.InvitationByCode(ctx, code)
 	if err != nil || inv == nil {
 		t.Fatalf("InvitationByCode: %v", err)
 	}
-	if err := led.GrantInvitation(inv.ID, "aa64"); err != nil {
+	if err := led.GrantInvitation(ctx, inv.ID, "aa64"); err != nil {
 		t.Fatalf("pre-grant: %v", err)
 	}
 	sc, page := htmlDo(t, srv, "", http.MethodGet, "/signup/"+code, "")
@@ -274,7 +278,7 @@ func TestSignupDeadCodes(t *testing.T) {
 		t.Fatalf("spent POST: %d %s", sc, page)
 	}
 
-	if _, err := led.SelfExecuteInvitation(
+	if _, err := led.SelfExecuteInvitation(ctx,
 		"old", "old@example.com", "gone", "founder",
 		"inv_PASTCASE99", time.Now().Add(-time.Minute),
 	); err != nil {
@@ -291,7 +295,7 @@ func TestSignupDeadCodes(t *testing.T) {
 		t.Fatalf("expired POST: %d %s", sc, page)
 	}
 
-	if members, err := led.Members(); err != nil || len(members) != 2 ||
+	if members, err := led.Members(ctx); err != nil || len(members) != 2 ||
 		members[0] != ledger.BoxMember || members[1] != "founder" {
 		t.Errorf("a refused signup minted a member row: %+v, %v",
 			members, err)
@@ -402,7 +406,8 @@ func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 // sentence, and the log carries the store's own fault, the mint
 // doors' line for the same break.
 func TestPublicReadDoorsAnswerABrokenLedger(t *testing.T) {
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	ctx := context.Background()
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger.Open: %v", err)
 	}

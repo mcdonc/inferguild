@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -9,18 +10,19 @@ import (
 )
 
 func TestGiftCLI(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	for _, m := range []string{"alice", "bob", "dev"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
 
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: "alice", Groats: 50, Kind: "earn",
 	}); err != nil {
 		t.Fatalf("append earn: %v", err)
@@ -49,7 +51,7 @@ func TestGiftCLI(t *testing.T) {
 		}
 	}
 
-	s, err := ledger.Open(path)
+	s, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen ledger: %v", err)
 	}
@@ -59,10 +61,10 @@ func TestGiftCLI(t *testing.T) {
 	); exit != 1 {
 		t.Fatalf("past-floor gift exit = %d, want 1", exit)
 	}
-	if bal, _ := s.Balance("alice"); bal != 20 {
+	if bal, _ := s.Balance(ctx, "alice"); bal != 20 {
 		t.Errorf("alice balance = %d after the refused gift, want 20", bal)
 	}
-	if bal, _ := s.Balance("bob"); bal != 30 {
+	if bal, _ := s.Balance(ctx, "bob"); bal != 30 {
 		t.Errorf("bob balance = %d after the refused gift, want 30", bal)
 	}
 
@@ -72,7 +74,7 @@ func TestGiftCLI(t *testing.T) {
 		t.Fatalf("unknown-member gift exit = %d, want 1", exit)
 	}
 
-	entries, err := s.Entries()
+	entries, err := s.Entries(ctx)
 	if err != nil {
 		t.Fatalf("entries: %v", err)
 	}
@@ -89,7 +91,7 @@ func TestGiftCLI(t *testing.T) {
 		t.Errorf("gift entry = %+v, want 30 groats with the note", *gift)
 	}
 	for _, m := range []string{"alice", "bob"} {
-		rows, err := s.EntriesFor(m, 0)
+		rows, err := s.EntriesFor(ctx, m, 0)
 		if err != nil {
 			t.Fatalf("entries for %s: %v", m, err)
 		}

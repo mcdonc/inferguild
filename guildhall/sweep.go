@@ -118,6 +118,17 @@ func (s *sweepSweeper) stopped() bool {
 	return s.ctx != nil && s.ctx.Err() != nil
 }
 
+// sweepCtx resolves the context the sweep's queries ride: the
+// shutdown handle startSweepLoop installs, so a shutdown cuts a
+// sweep mid-query. A sweeper built without that handle (the tests
+// drive sweepOnce directly) rides a context of its own.
+func (s *sweepSweeper) sweepCtx() context.Context {
+	if s.ctx != nil {
+		return s.ctx
+	}
+	return context.Background()
+}
+
 // sweepRetries and sweepRetryDelay are the failed-sweep retry
 // posture: the next tick is a different bucket, so a failed sweep
 // retries the same bucket on a short delay instead of losing the
@@ -210,7 +221,7 @@ func (s *sweepSweeper) sweepOnce() {
 }
 
 func (s *sweepSweeper) sweepBucket(day string) error {
-	res, err := s.led.Sweep(ledger.SweepOpts{
+	res, err := s.led.Sweep(s.sweepCtx(), ledger.SweepOpts{
 		Day:      day,
 		Interval: s.cfg.every().String(),
 		SliceBP:  s.cfg.sliceBP,
@@ -278,13 +289,14 @@ func runSweep(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if code != 0 {
 		return code
 	}
-	s, err := ledger.Open(ledgerPath)
+	ctx := cmd.Context()
+	s, err := ledger.Open(ctx, ledgerPath)
 	if err != nil {
 		log.Error("guildhall: sweep: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
-	res, err := s.Sweep(ledger.SweepOpts{
+	res, err := s.Sweep(ctx, ledger.SweepOpts{
 		Day:      day,
 		Interval: interval.String(),
 		SliceBP:  sliceBP,
@@ -366,12 +378,12 @@ func sweepLogHandler(led *ledger.Store) http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		logs, err := led.SweepLogs()
+		logs, err := led.SweepLogs(req.Context())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		out, err := led.SweepOptOuts()
+		out, err := led.SweepOptOuts(req.Context())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

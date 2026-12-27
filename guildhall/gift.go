@@ -37,13 +37,14 @@ func runGift(cmd *cobra.Command, log *slog.Logger, args []string) int {
 			"of groats", "amount", amount)
 		return 2
 	}
-	s, err := ledger.Open(ledgerPath)
+	ctx := cmd.Context()
+	s, err := ledger.Open(ctx, ledgerPath)
 	if err != nil {
 		log.Error("guildhall: gift: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
-	id, err := s.Gift(from, to, groats, note, floorDefault)
+	id, err := s.Gift(ctx, from, to, groats, note, floorDefault)
 	if err != nil {
 		log.Error("guildhall: gift", "err", err)
 		return 1
@@ -58,7 +59,7 @@ func runGift(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	// committed and printed, so a failed read here reports itself
 	// without turning the committed gift into a failure.
 	for _, m := range []string{from, to} {
-		bal, err := s.Balance(m)
+		bal, err := s.Balance(ctx, m)
 		if err != nil {
 			log.Warn("guildhall: gift: the balance read failed — the gift "+
 				"is committed", "member", m, "err", err)

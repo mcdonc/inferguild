@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"strings"
 	"testing"
@@ -11,10 +12,19 @@ import (
 
 type bootTestMemberStore struct{}
 
-func (bootTestMemberStore) Issue(string) (string, error) { return "", nil }
-func (bootTestMemberStore) Lookup(string) (string, bool) { return "", false }
-func (bootTestMemberStore) Revoke(string) error          { return nil }
-func (bootTestMemberStore) RevokeMember(string) (int, error) {
+func (bootTestMemberStore) Issue(context.Context, string) (string, error) {
+	return "", nil
+}
+
+func (bootTestMemberStore) Lookup(context.Context, string) (string, bool) {
+	return "", false
+}
+
+func (bootTestMemberStore) Revoke(context.Context, string) error {
+	return nil
+}
+
+func (bootTestMemberStore) RevokeMember(context.Context, string) (int, error) {
 	return 0, nil
 }
 

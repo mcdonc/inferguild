@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -11,18 +12,19 @@ import (
 )
 
 func TestMemberCountPinsTheCount(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 
-	if n, err := s.MemberCount(); err != nil || n != 0 {
+	if n, err := s.MemberCount(ctx); err != nil || n != 0 {
 		t.Fatalf("MemberCount on a fresh store = %d, %v; want 0", n, err)
 	}
 	seedMembers(t, s, "ada", "brin", "cy")
-	if n, err := s.MemberCount(); err != nil || n != 3 {
+	if n, err := s.MemberCount(ctx); err != nil || n != 3 {
 		t.Fatalf("MemberCount = %d, %v; want 3", n, err)
 	}
 
 	seedMembers(t, s, "dev")
-	if n, err := s.MemberCount(); err != nil || n != 3 {
+	if n, err := s.MemberCount(ctx); err != nil || n != 3 {
 		t.Fatalf("MemberCount with dev seeded = %d, %v; want 3",
 			n, err)
 	}
@@ -30,30 +32,31 @@ func TestMemberCountPinsTheCount(t *testing.T) {
 		` (token_hash, member, issued) VALUES ('h1', 'cy', 'now')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.DisableMember("cy"); err != nil {
+	if _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
 		t.Fatalf("DisableMember(cy): %v", err)
 	}
-	if n, err := s.MemberCount(); err != nil || n != 2 {
+	if n, err := s.MemberCount(ctx); err != nil || n != 2 {
 		t.Fatalf("MemberCount after the disable = %d, %v; want 2", n, err)
 	}
 
-	if _, _, _, err := s.DisableMember("ada"); err != nil {
+	if _, _, _, err := s.DisableMember(ctx, "ada"); err != nil {
 		t.Fatalf("DisableMember(ada): %v", err)
 	}
-	if n, err := s.MemberCount(); err != nil || n != 2 {
+	if n, err := s.MemberCount(ctx); err != nil || n != 2 {
 		t.Fatalf("MemberCount after the empty disable = %d, %v; want 2",
 			n, err)
 	}
 }
 
 func TestAdmitGrowthPinsTheGrowthQuestion(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	seedMembers(t, s, "ada", "brin")
 	if _, err := s.DB().Exec(`INSERT INTO member_tokens` +
 		` (token_hash, member, issued) VALUES ('h1', 'ada', 'now')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.DisableMember("ada"); err != nil {
+	if _, _, _, err := s.DisableMember(ctx, "ada"); err != nil {
 		t.Fatalf("DisableMember(ada): %v", err)
 	}
 	for name, want := range map[string]bool{
@@ -62,60 +65,62 @@ func TestAdmitGrowthPinsTheGrowthQuestion(t *testing.T) {
 		"brin":           false,
 		ledger.BoxMember: false,
 	} {
-		grows, err := s.AdmitGrowth(name)
+		grows, err := s.AdmitGrowth(ctx, name)
 		if err != nil || grows != want {
 			t.Errorf("AdmitGrowth(%s) = %t, %v; want %t",
 				name, grows, err, want)
 		}
 	}
-	if _, err := s.AdmitGrowth(""); err == nil {
+	if _, err := s.AdmitGrowth(ctx, ""); err == nil {
 		t.Error("the empty name was accepted")
 	}
 }
 
 func TestGrantRedeemedClearsTheMark(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	seedMembers(t, s, "ada", "brin", "cy")
 	if _, err := s.DB().Exec(`INSERT INTO member_tokens` +
 		` (token_hash, member, issued) VALUES ('h1', 'cy', 'now')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.DisableMember("cy"); err != nil {
+	if _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
 		t.Fatalf("DisableMember(cy): %v", err)
 	}
-	if grows, err := s.AdmitGrowth("cy"); err != nil || !grows {
+	if grows, err := s.AdmitGrowth(ctx, "cy"); err != nil || !grows {
 		t.Fatalf("AdmitGrowth(disabled cy) = %t, %v; want true", grows, err)
 	}
 	id := mintCode(t, s)
-	if err := s.GrantRedeemed(id, "cy", "hash_one", 0); err != nil {
+	if err := s.GrantRedeemed(ctx, id, "cy", "hash_one", 0); err != nil {
 		t.Fatalf("GrantRedeemed: %v", err)
 	}
-	if grows, err := s.AdmitGrowth("cy"); err != nil || grows {
+	if grows, err := s.AdmitGrowth(ctx, "cy"); err != nil || grows {
 		t.Fatalf("AdmitGrowth(re-admitted cy) = %t, %v; want false",
 			grows, err)
 	}
-	if n, err := s.MemberCount(); err != nil || n != 3 {
+	if n, err := s.MemberCount(ctx); err != nil || n != 3 {
 		t.Fatalf("MemberCount after the re-admission = %d, %v; want 3",
 			n, err)
 	}
 
-	if _, _, _, err := s.DisableMember("cy"); err != nil {
+	if _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
 		t.Fatalf("second DisableMember(cy): %v", err)
 	}
-	err := s.GrantRedeemed(id, "cy", "hash_two", 0)
+	err := s.GrantRedeemed(ctx, id, "cy", "hash_two", 0)
 	if !errors.Is(err, ledger.ErrInvitationSpent) {
 		t.Fatalf("spent GrantRedeemed = %v; want ErrInvitationSpent", err)
 	}
-	if grows, err := s.AdmitGrowth("cy"); err != nil || !grows {
+	if grows, err := s.AdmitGrowth(ctx, "cy"); err != nil || !grows {
 		t.Fatalf("AdmitGrowth after the rollback = %t, %v; want true",
 			grows, err)
 	}
-	if n, err := s.MemberCount(); err != nil || n != 2 {
+	if n, err := s.MemberCount(ctx); err != nil || n != 2 {
 		t.Fatalf("MemberCount after the rollback = %d, %v; want 2", n, err)
 	}
 }
 
 func TestMigrationV18Composes(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	seedMembers(t, s, "ada")
 	if got := countRows(t, s,
@@ -128,7 +133,7 @@ func TestMigrationV18Composes(t *testing.T) {
 		` (token_hash, member, issued) VALUES ('h1', 'ada', 'now')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.DisableMember("ada"); err != nil {
+	if _, _, _, err := s.DisableMember(ctx, "ada"); err != nil {
 		t.Fatalf("DisableMember(ada): %v", err)
 	}
 	var marked string
@@ -147,18 +152,19 @@ func TestMigrationV18Composes(t *testing.T) {
 func mintCodeFor(
 	t *testing.T, s *ledger.Store, invitee string, nth int,
 ) int64 {
+	ctx := context.Background()
 	t.Helper()
-	inv, err := s.DraftInvitation(
+	inv, err := s.DraftInvitation(ctx,
 		invitee, invitee+"@example.com", "climbing partner", "ada",
 	)
 	if err != nil {
 		t.Fatalf("DraftInvitation(%s): %v", invitee, err)
 	}
-	if _, err := s.CosignInvitation(inv.ID, "brin"); err != nil {
+	if _, err := s.CosignInvitation(ctx, inv.ID, "brin"); err != nil {
 		t.Fatalf("CosignInvitation(%d): %v", inv.ID, err)
 	}
 	code := fmt.Sprintf("inv_CODE%d", nth)
-	minted, err := s.MintInvitation(
+	minted, err := s.MintInvitation(ctx,
 		inv.ID, code, time.Now().Add(time.Hour),
 	)
 	if err != nil {
@@ -172,19 +178,20 @@ func mintCodeFor(
 // lands, the fourth is refused with ErrGuildFull and rolls back
 // whole — no member row, no token, the code stays live.
 func TestGrantRedeemedRefusesAtTheCap(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	seedMembers(t, s, "ada", "brin")
 	id := mintCodeFor(t, s, "cy", 1)
 
-	if err := s.GrantRedeemed(id, "cy", "hash_cy", 3); err != nil {
+	if err := s.GrantRedeemed(ctx, id, "cy", "hash_cy", 3); err != nil {
 		t.Fatalf("GrantRedeemed at count 2 of a cap of 3: %v", err)
 	}
-	if n, err := s.MemberCount(); err != nil || n != 3 {
+	if n, err := s.MemberCount(ctx); err != nil || n != 3 {
 		t.Fatalf("MemberCount = %d, %v; want 3", n, err)
 	}
 
 	id2 := mintCodeFor(t, s, "dee", 2)
-	err := s.GrantRedeemed(id2, "dee", "hash_dee", 3)
+	err := s.GrantRedeemed(ctx, id2, "dee", "hash_dee", 3)
 	if !errors.Is(err, ledger.ErrGuildFull) {
 		t.Fatalf("GrantRedeemed at the cap = %v, want ErrGuildFull", err)
 	}
@@ -199,13 +206,13 @@ func TestGrantRedeemedRefusesAtTheCap(t *testing.T) {
 	}
 	// The refused code stays live: a slot opens and the same mint
 	// lands through it.
-	if _, _, _, err := s.DisableMember("cy"); err != nil {
+	if _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
 		t.Fatalf("DisableMember(cy): %v", err)
 	}
-	if err := s.GrantRedeemed(id2, "dee", "hash_dee", 3); err != nil {
+	if err := s.GrantRedeemed(ctx, id2, "dee", "hash_dee", 3); err != nil {
 		t.Fatalf("GrantRedeemed after a slot opened: %v", err)
 	}
-	if n, err := s.MemberCount(); err != nil || n != 3 {
+	if n, err := s.MemberCount(ctx); err != nil || n != 3 {
 		t.Fatalf("MemberCount after the re-admission = %d, %v; want 3",
 			n, err)
 	}
@@ -219,6 +226,7 @@ func TestGrantRedeemedRefusesAtTheCap(t *testing.T) {
 // mint committed would have minted — the guild would hold eight
 // members of a cap of three.
 func TestGrantRedeemedCapHoldsUnderConcurrency(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	seedMembers(t, s, "ada", "brin")
 	names := []string{"cy", "dee", "eve", "fay", "gia", "hil"}
@@ -234,7 +242,7 @@ func TestGrantRedeemedCapHoldsUnderConcurrency(t *testing.T) {
 		wg.Add(1)
 		go func(idx int, name string) {
 			defer wg.Done()
-			err := s.GrantRedeemed(ids[idx], name,
+			err := s.GrantRedeemed(ctx, ids[idx], name,
 				fmt.Sprintf("hash_%s", name), 3)
 			mu.Lock()
 			defer mu.Unlock()
@@ -255,7 +263,7 @@ func TestGrantRedeemedCapHoldsUnderConcurrency(t *testing.T) {
 			"two members already stood of a cap of three",
 			ok, full, len(names)-1)
 	}
-	if n, err := s.MemberCount(); err != nil || n != 3 {
+	if n, err := s.MemberCount(ctx); err != nil || n != 3 {
 		t.Fatalf("MemberCount = %d, %v; want 3 — the cap held under "+
 			"the race", n, err)
 	}

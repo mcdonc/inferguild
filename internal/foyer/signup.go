@@ -95,7 +95,7 @@ func (s *Surface) SignupPageHandler() http.Handler {
 			s.serveInviteRefusal(w, req, http.StatusNotFound, inviteUnknownText)
 			return
 		}
-		switch v, err := s.InviteLookup(code); {
+		switch v, err := s.InviteLookup(req.Context(), code); {
 		case err == nil:
 			signupPage.Execute(w, http.StatusOK, signupData{
 				Base:     s.Prefix,
@@ -161,7 +161,7 @@ func (s *Surface) SignupHandler() http.Handler {
 					"guild for the rules on paper")
 			return
 		}
-		grant, err := s.Signup(code, name)
+		grant, err := s.Signup(req.Context(), code, name)
 		if err != nil {
 			switch {
 			case errors.Is(err, ErrInviteExpired):
@@ -223,7 +223,7 @@ func (s *Surface) signupRefuse(
 		Action: s.signupAction(code), Note: note,
 	}
 	if s.InviteLookup != nil {
-		if v, err := s.InviteLookup(code); err == nil {
+		if v, err := s.InviteLookup(req.Context(), code); err == nil {
 			d.Sponsor, d.Cosigner = v.Sponsor, v.Cosigner
 			d.Solo = v.Cosigner == "" || v.Cosigner == v.Sponsor
 			d.Reason, d.Email, d.Expires = v.Reason, v.Email, v.Expires

@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"path/filepath"
@@ -36,9 +37,10 @@ func meteredCount(s *Store) (int64, error) {
 }
 
 func openInternal(t *testing.T) (*Store, string) {
+	ctx := context.Background()
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	s, err := Open(path)
+	s, err := Open(ctx, path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -47,11 +49,12 @@ func openInternal(t *testing.T) (*Store, string) {
 }
 
 func TestJournalTriggersRefuseRewrites(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
-	if err := s.EnsureMember("alice"); err != nil {
+	if err := s.EnsureMember(ctx, "alice"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	id, err := s.Append(
+	id, err := s.Append(ctx,
 		Entry{
 			Debit:  "alice",
 			Credit: "alice",
@@ -80,7 +83,7 @@ func TestJournalTriggersRefuseRewrites(t *testing.T) {
 		}
 	}
 
-	if bal, err := s.Balance("alice"); err != nil || bal != 0 {
+	if bal, err := s.Balance(ctx, "alice"); err != nil || bal != 0 {
 		t.Fatalf("Balance after refused rewrites = %d, %v; want 0", bal, err)
 	}
 	if n, err := entryCount(s); err != nil || n != 1 {
@@ -89,11 +92,12 @@ func TestJournalTriggersRefuseRewrites(t *testing.T) {
 }
 
 func TestMeteredTriggersRefuseRewrites(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
-	if err := s.EnsureMember("dev"); err != nil {
+	if err := s.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	if err := s.InsertMetered(Metered{
+	if err := s.InsertMetered(ctx, Metered{
 		Job:    "job-1",
 		Member: "dev",
 		Node:   "n_1",
@@ -120,9 +124,10 @@ func TestMeteredTriggersRefuseRewrites(t *testing.T) {
 }
 
 func TestForeignKeysRefuseGhostMembers(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
 	for _, m := range []string{"alice", "dev"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
@@ -152,6 +157,7 @@ func TestForeignKeysRefuseGhostMembers(t *testing.T) {
 // opened without the DSN pragmas fails verification instead of
 // passing silently.
 func TestPragmasVerifiedAtOpen(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
 	var mode string
 	var bt, fk, rt int
@@ -181,7 +187,7 @@ func TestPragmasVerifiedAtOpen(t *testing.T) {
 		t.Fatalf("open bare: %v", err)
 	}
 	defer bare.Close()
-	if err := verifyPragmas(bare); err == nil {
+	if err := verifyPragmas(ctx, bare); err == nil {
 		t.Fatal("verifyPragmas accepted a connection without the pragmas")
 	}
 }
@@ -212,12 +218,13 @@ func appliedOnce(s *Store, t *testing.T) {
 }
 
 func TestMigrationsRecordedOnce(t *testing.T) {
+	ctx := context.Background()
 	s, path := openInternal(t)
 	appliedOnce(s, t)
 	if err := s.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	s2, err := Open(path)
+	s2, err := Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
@@ -226,6 +233,7 @@ func TestMigrationsRecordedOnce(t *testing.T) {
 }
 
 func TestPreTokenRowsReadBackEmpty(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v5era.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -272,12 +280,12 @@ func TestPreTokenRowsReadBackEmpty(t *testing.T) {
 		t.Fatalf("close v5-era db: %v", err)
 	}
 
-	s, err := Open(path)
+	s, err := Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open with v6 pending: %v", err)
 	}
 	defer s.Close()
-	row, err := s.Metered("j_old")
+	row, err := s.Metered(ctx, "j_old")
 	if err != nil || row == nil {
 		t.Fatalf("metered = %v, %v; want the seeded row", row, err)
 	}
@@ -288,22 +296,23 @@ func TestPreTokenRowsReadBackEmpty(t *testing.T) {
 		t.Fatalf("pre-token row reads token %q, want empty", row.Token)
 	}
 
-	if err := s.EnsureMember("bob"); err != nil {
+	if err := s.EnsureMember(ctx, "bob"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	if err := s.InsertMetered(Metered{
+	if err := s.InsertMetered(ctx, Metered{
 		Job: "j_new", Member: "bob", Node: "n_a", Model: "m",
 		Token: "laptop-openai",
 	}); err != nil {
 		t.Fatalf("insert metered: %v", err)
 	}
-	newRow, err := s.Metered("j_new")
+	newRow, err := s.Metered(ctx, "j_new")
 	if err != nil || newRow == nil || newRow.Token != "laptop-openai" {
 		t.Fatalf("post-migration row = %v, %v; want the label through", newRow, err)
 	}
 }
 
 func TestV1LedgerUpgradesToPerJobIndex(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v1era.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
@@ -328,21 +337,21 @@ func TestV1LedgerUpgradesToPerJobIndex(t *testing.T) {
 		t.Fatalf("close v1-era db: %v", err)
 	}
 
-	s, err := Open(path)
+	s, err := Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open with v2 pending: %v", err)
 	}
 	defer s.Close()
 	appliedOnce(s, t)
-	if err := s.EnsureMember("alice"); err != nil {
+	if err := s.EnsureMember(ctx, "alice"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	if _, err := s.Append(
+	if _, err := s.Append(ctx,
 		Entry{Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j1"},
 	); err != nil {
 		t.Fatalf("first append: %v", err)
 	}
-	if _, err := s.Append(
+	if _, err := s.Append(ctx,
 		Entry{Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j1"},
 	); err == nil {
 		t.Fatal(
@@ -358,9 +367,10 @@ func TestV1LedgerUpgradesToPerJobIndex(t *testing.T) {
 // the zero-sum alone cannot see (a lost entry leaves the projection
 // and the replay agreeing on the wrong number).
 func TestConcurrentAppendsNeverBusy(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
 	for _, m := range []string{"alice", "bob"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
@@ -379,7 +389,7 @@ func TestConcurrentAppendsNeverBusy(t *testing.T) {
 				} else {
 					e.Debit, e.Credit = "bob", "alice"
 				}
-				if _, err := s.Append(e); err != nil {
+				if _, err := s.Append(ctx, e); err != nil {
 					errs <- err
 					return
 				}
@@ -402,7 +412,7 @@ func TestConcurrentAppendsNeverBusy(t *testing.T) {
 
 	var sum int64
 	for _, m := range []string{"alice", "bob"} {
-		bal, err := s.Balance(m)
+		bal, err := s.Balance(ctx, m)
 		if err != nil {
 			t.Fatalf("Balance(%s): %v", m, err)
 		}
@@ -491,8 +501,9 @@ func TestMigrationsComposeToCurrentSchema(t *testing.T) {
 }
 
 func TestUniqueJobViolationMessage(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
-	if err := s.EnsureMember("alice"); err != nil {
+	if err := s.EnsureMember(ctx, "alice"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 	const insert = `INSERT INTO journal (ts, debit, credit, groats, kind, job)` +

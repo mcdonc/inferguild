@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -54,7 +55,7 @@ func TestSendWithRetryRetriesTemporary(t *testing.T) {
 		replies: []error{softReject},
 		repeat:  nil,
 	}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		s, "cy@example.com", "your invitation", "body", fastRetry,
 	)
 	if err != nil {
@@ -71,7 +72,7 @@ func TestSendWithRetryRetriesTemporary(t *testing.T) {
 
 func TestSendWithRetryStopsAtPermanent(t *testing.T) {
 	s := &scriptedSender{repeat: hardReject}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		s, "cy@example.com", "your invitation", "body", fastRetry,
 	)
 	if err == nil {
@@ -89,7 +90,7 @@ func TestSendWithRetryStopsAtPermanent(t *testing.T) {
 func TestSendWithRetryTransportFailureNoRetry(t *testing.T) {
 	blip := errors.New("mail: dial 127.0.0.1:25: connection refused")
 	s := &scriptedSender{repeat: blip}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		s, "cy@example.com", "your invitation", "body", fastRetry,
 	)
 	if !errors.Is(err, blip) {
@@ -102,7 +103,7 @@ func TestSendWithRetryTransportFailureNoRetry(t *testing.T) {
 
 func TestSendWithRetryBudgetExhausted(t *testing.T) {
 	s := &scriptedSender{repeat: softReject}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		s, "cy@example.com", "your invitation", "body", fastRetry,
 	)
 	if err == nil {
@@ -160,7 +161,7 @@ func TestSendWithRetryQuitPhaseNoRetry(t *testing.T) {
 	quitFail := fmt.Errorf("%w: %w", errQuitDelivered,
 		&textproto.Error{Code: 421, Msg: "closing transmission channel"})
 	s := &scriptedSender{repeat: quitFail}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		s, "cy@example.com", "your invitation", "body", fastRetry,
 	)
 	if !errors.Is(err, errQuitDelivered) {
@@ -323,7 +324,7 @@ func TestSendWithRetryAgainstGreylistRelay(t *testing.T) {
 	sender := &SMTP{
 		Addr: g.ln.Addr().String(), From: "hall@guild.example",
 	}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		sender, "cy@example.com", "your invitation",
 		"You are invited.\n",
 		RetryCfg{
@@ -365,7 +366,7 @@ func TestSendWithRetryStopsAtQuitRefusal(t *testing.T) {
 	sender := &SMTP{
 		Addr: g.ln.Addr().String(), From: "hall@guild.example",
 	}
-	err := SendWithRetry(
+	err := SendWithRetry(context.Background(),
 		sender, "cy@example.com", "your invitation",
 		"You are invited.\n", fastRetry,
 	)

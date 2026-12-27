@@ -1,6 +1,7 @@
 package reliability
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -41,7 +42,9 @@ func newFakeStore() *fakeStore {
 	return &fakeStore{rows: make(map[bucketKey]Bucket)}
 }
 
-func (s *fakeStore) ReliabilityLoad(since time.Time) ([]Bucket, error) {
+func (s *fakeStore) ReliabilityLoad(
+	_ context.Context, since time.Time,
+) ([]Bucket, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.failLoad {
@@ -56,7 +59,7 @@ func (s *fakeStore) ReliabilityLoad(since time.Time) ([]Bucket, error) {
 	return out, nil
 }
 
-func (s *fakeStore) ReliabilitySave(b Bucket) error {
+func (s *fakeStore) ReliabilitySave(_ context.Context, b Bucket) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fails > 0 {
@@ -67,7 +70,9 @@ func (s *fakeStore) ReliabilitySave(b Bucket) error {
 	return nil
 }
 
-func (s *fakeStore) ReliabilityPruneBefore(t time.Time) (int64, error) {
+func (s *fakeStore) ReliabilityPruneBefore(
+	_ context.Context, t time.Time,
+) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.failPrune {

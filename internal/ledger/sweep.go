@@ -159,7 +159,10 @@ type SweepResult struct {
 // even two guildhalls on one ledger sweep the bucket once. Dry stops
 // after the plan — nothing is written, but an already-swept day is
 // still refused, so a preview tells the truth.
-func (s *Store) Sweep(opts SweepOpts) (SweepResult, error) {
+func (s *Store) Sweep(
+	ctx context.Context,
+	opts SweepOpts,
+) (SweepResult, error) {
 	if opts.Day == "" {
 		return SweepResult{}, fmt.Errorf(
 			"ledger: sweep needs an interval bucket to sweep, not an empty day")
@@ -183,8 +186,7 @@ func (s *Store) Sweep(opts SweepOpts) (SweepResult, error) {
 			"ledger: sweep needs a run time, not a zero clock")
 	}
 	var res SweepResult
-	err := s.WithTx(func(q *queries.Queries) error {
-		ctx := context.Background()
+	err := s.WithTx(ctx, func(q *queries.Queries) error {
 		// The dedup first: an already-swept bucket refuses the whole
 		// sweep, so a restart's catch-up and a founder's replay
 		// cannot double-take the same surplus.
@@ -218,7 +220,7 @@ func (s *Store) Sweep(opts SweepOpts) (SweepResult, error) {
 		// the truth: re-read it outside the dead transaction and
 		// speak the dedup's word, so both halls see the same
 		// refusal instead of one seeing a raw lock error.
-		if _, gerr := s.q.GetSweepLog(context.Background(), opts.Day); gerr == nil {
+		if _, gerr := s.q.GetSweepLog(ctx, opts.Day); gerr == nil {
 			return SweepResult{}, fmt.Errorf(
 				"ledger: sweep %s: %w", opts.Day, ErrSweepLogged)
 		}
@@ -373,7 +375,10 @@ const (
 // and the club's account holds no opt-out — it never contributes,
 // being the box. A second opt-out re-decides: the state row moves
 // and the new decision rides beside the old.
-func (s *Store) SetSweepOptOut(member, reason string) error {
+func (s *Store) SetSweepOptOut(
+	ctx context.Context,
+	member, reason string,
+) error {
 	if member == "" {
 		return fmt.Errorf("ledger: sweep opt-out needs a member, not an empty string")
 	}
@@ -382,8 +387,7 @@ func (s *Store) SetSweepOptOut(member, reason string) error {
 			"ledger: sweep opt-out for %s needs a reason — the assembly's "+
 				"decision is the record", member)
 	}
-	return s.WithTx(func(q *queries.Queries) error {
-		ctx := context.Background()
+	return s.WithTx(ctx, func(q *queries.Queries) error {
 		now := formatTS(time.Now())
 		r, err := q.GetMember(ctx, member)
 		if err != nil {
@@ -420,7 +424,10 @@ func (s *Store) SetSweepOptOut(member, reason string) error {
 // deciding the member contributes again. The member must exist and
 // must be opted out (a clear of nothing is a typo, not a decision);
 // the decision rides member_events like every other.
-func (s *Store) ClearSweepOptOut(member, reason string) error {
+func (s *Store) ClearSweepOptOut(
+	ctx context.Context,
+	member, reason string,
+) error {
 	if member == "" {
 		return fmt.Errorf("ledger: sweep opt-in needs a member, not an empty string")
 	}
@@ -429,8 +436,7 @@ func (s *Store) ClearSweepOptOut(member, reason string) error {
 			"ledger: sweep opt-in for %s needs a reason — the assembly's "+
 				"decision is the record", member)
 	}
-	return s.WithTx(func(q *queries.Queries) error {
-		ctx := context.Background()
+	return s.WithTx(ctx, func(q *queries.Queries) error {
 		now := formatTS(time.Now())
 		if _, err := q.GetMember(ctx, member); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -463,10 +469,10 @@ func (s *Store) ClearSweepOptOut(member, reason string) error {
 // SweepOptOuts lists the members the assembly has exempted from the
 // sweep, in name order — the exemptions the assembly's monthly
 // review asks about.
-func (s *Store) SweepOptOuts() ([]string, error) {
+func (s *Store) SweepOptOuts(ctx context.Context) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	names, err := s.q.ListSweepOptOuts(context.Background())
+	names, err := s.q.ListSweepOptOuts(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: sweep opt-outs: %w", err)
 	}
@@ -476,10 +482,10 @@ func (s *Store) SweepOptOuts() ([]string, error) {
 // SweepLogs reads the public sweep log in day order — the assembly's
 // review surface: the intervals swept, the settings each ran under,
 // and the totals. The journal carries the per-member detail.
-func (s *Store) SweepLogs() ([]SweepLogRow, error) {
+func (s *Store) SweepLogs(ctx context.Context) ([]SweepLogRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.q.ListSweepLogs(context.Background())
+	rows, err := s.q.ListSweepLogs(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: sweep log: %w", err)
 	}

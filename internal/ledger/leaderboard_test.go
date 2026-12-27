@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -8,13 +9,14 @@ import (
 )
 
 func TestLeaderboardRanksGroatsReleased(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	seedMembers(t, s, "alice", "bob", "carol", "dave", "dev")
 
 	now := time.Now().UTC()
 	earn(t, s, "alice", 400)
 	day := ledger.SweepDay(now, 24*time.Hour)
-	if _, err := s.Sweep(ledger.SweepOpts{
+	if _, err := s.Sweep(ctx, ledger.SweepOpts{
 		Day: day, Interval: "24h0m0s", SliceBP: 10000, KeepBack: 0,
 		Now: now,
 	}); err != nil {
@@ -25,22 +27,29 @@ func TestLeaderboardRanksGroatsReleased(t *testing.T) {
 	earn(t, s, "carol", 200)
 	earn(t, s, "dave", 100)
 
-	if _, err := s.Gift("bob", "carol", 100, "thanks", -100); err != nil {
+	if _, err := s.Gift(ctx, "bob", "carol", 100, "thanks", -100); err != nil {
 		t.Fatalf("gift bob→carol: %v", err)
 	}
-	if _, err := s.Gift("carol", "bob", 40, "back", -100); err != nil {
+	if _, err := s.Gift(ctx, "carol", "bob", 40, "back", -100); err != nil {
 		t.Fatalf("gift carol→bob: %v", err)
 	}
-	if _, err := s.Gift("bob", ledger.BoxMember, 50, "box", -100); err != nil {
+	if _, err := s.Gift(
+		ctx,
+		"bob",
+		ledger.BoxMember,
+		50,
+		"box",
+		-100,
+	); err != nil {
 		t.Fatalf("gift bob→box: %v", err)
 	}
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit: "dave", Credit: "alice", Groats: 100, Kind: "spend",
 	}); err != nil {
 		t.Fatalf("append spend: %v", err)
 	}
 
-	rows, err := s.Leaderboard(ledger.LeaderboardWindow, time.Now().UTC())
+	rows, err := s.Leaderboard(ctx, ledger.LeaderboardWindow, time.Now().UTC())
 	if err != nil {
 		t.Fatalf("Leaderboard: %v", err)
 	}
@@ -62,18 +71,19 @@ func TestLeaderboardRanksGroatsReleased(t *testing.T) {
 }
 
 func TestLeaderboardWindowFadesOldCirculation(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	seedMembers(t, s, "alice", "bob", "dev")
 	earn(t, s, "alice", 200)
 	day := ledger.SweepDay(sweepNow, 24*time.Hour)
-	if _, err := s.Sweep(ledger.SweepOpts{
+	if _, err := s.Sweep(ctx, ledger.SweepOpts{
 		Day: day, Interval: "24h0m0s", SliceBP: 10000, KeepBack: 0,
 		Now: sweepNow,
 	}); err != nil {
 		t.Fatalf("Sweep: %v", err)
 	}
 
-	before, err := s.Leaderboard(
+	before, err := s.Leaderboard(ctx,
 		ledger.LeaderboardWindow, sweepNow.Add(-time.Hour))
 	if err != nil {
 		t.Fatalf("Leaderboard before: %v", err)
@@ -83,7 +93,7 @@ func TestLeaderboardWindowFadesOldCirculation(t *testing.T) {
 			t.Errorf("%s released %d before the sweep, want 0", r.Member, r.Released)
 		}
 	}
-	atEdge, err := s.Leaderboard(
+	atEdge, err := s.Leaderboard(ctx,
 		ledger.LeaderboardWindow, sweepNow.Add(ledger.LeaderboardWindow))
 	if err != nil {
 		t.Fatalf("Leaderboard at the edge: %v", err)
@@ -93,7 +103,7 @@ func TestLeaderboardWindowFadesOldCirculation(t *testing.T) {
 			t.Errorf("alice released %d at the window's edge, want 200", r.Released)
 		}
 	}
-	past, err := s.Leaderboard(ledger.LeaderboardWindow,
+	past, err := s.Leaderboard(ctx, ledger.LeaderboardWindow,
 		sweepNow.Add(ledger.LeaderboardWindow).Add(time.Hour))
 	if err != nil {
 		t.Fatalf("Leaderboard past: %v", err)
@@ -109,22 +119,23 @@ func TestLeaderboardWindowFadesOldCirculation(t *testing.T) {
 }
 
 func TestLeaderboardExcludesVoidedReleases(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	seedMembers(t, s, "alice", "bob", "dev")
 	earn(t, s, "alice", 100)
 
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit: "alice", Credit: ledger.BoxMember, Groats: 100,
 		Kind: "sweep", Voided: true,
 	}); err != nil {
 		t.Fatalf("append voided sweep: %v", err)
 	}
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit: "bob", Credit: ledger.BoxMember, Groats: 30, Kind: "sweep",
 	}); err != nil {
 		t.Fatalf("append sweep: %v", err)
 	}
-	rows, err := s.Leaderboard(ledger.LeaderboardWindow, time.Now().UTC())
+	rows, err := s.Leaderboard(ctx, ledger.LeaderboardWindow, time.Now().UTC())
 	if err != nil {
 		t.Fatalf("Leaderboard: %v", err)
 	}
@@ -144,11 +155,12 @@ func TestLeaderboardExcludesVoidedReleases(t *testing.T) {
 }
 
 func TestLeaderboardZeroSum(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	seedMembers(t, s, "alice", "bob", "carol", "dev")
 	earn(t, s, "alice", 400)
 	day := ledger.SweepDay(sweepNow, 24*time.Hour)
-	if _, err := s.Sweep(ledger.SweepOpts{
+	if _, err := s.Sweep(ctx, ledger.SweepOpts{
 		Day: day, Interval: "24h0m0s", SliceBP: 10000, KeepBack: 0,
 		Now: sweepNow,
 	}); err != nil {
@@ -157,16 +169,23 @@ func TestLeaderboardZeroSum(t *testing.T) {
 
 	earn(t, s, "bob", 300)
 	earn(t, s, "carol", 200)
-	if _, err := s.Gift("bob", "carol", 100, "thanks", -100); err != nil {
+	if _, err := s.Gift(ctx, "bob", "carol", 100, "thanks", -100); err != nil {
 		t.Fatalf("gift bob→carol: %v", err)
 	}
-	if _, err := s.Gift("carol", "bob", 40, "back", -100); err != nil {
+	if _, err := s.Gift(ctx, "carol", "bob", 40, "back", -100); err != nil {
 		t.Fatalf("gift carol→bob: %v", err)
 	}
-	if _, err := s.Gift("bob", ledger.BoxMember, 50, "box", -100); err != nil {
+	if _, err := s.Gift(
+		ctx,
+		"bob",
+		ledger.BoxMember,
+		50,
+		"box",
+		-100,
+	); err != nil {
 		t.Fatalf("gift bob→box: %v", err)
 	}
-	replay, err := s.ReplayBalances()
+	replay, err := s.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("ReplayBalances: %v", err)
 	}

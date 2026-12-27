@@ -27,7 +27,9 @@ const EventReversal = "reversal"
 // is append-only and the tab renders whatever kinds it carries, so
 // a writer only supplies the member, the kind, and the detail. The
 // relay uses this to surface a flagged job to the node operator.
-func (s *Store) AddMemberEvent(member, kind, detail string) error {
+func (s *Store) AddMemberEvent(
+	ctx context.Context, member, kind, detail string,
+) error {
 	if member == "" || kind == "" {
 		return fmt.Errorf("ledger: a member event needs a member and a kind")
 	}
@@ -39,7 +41,7 @@ func (s *Store) AddMemberEvent(member, kind, detail string) error {
 		Kind:   kind,
 		Detail: detail,
 	}
-	if _, err := s.q.InsertMemberEvent(context.Background(), params); err != nil {
+	if _, err := s.q.InsertMemberEvent(ctx, params); err != nil {
 		return fmt.Errorf("ledger: member event for %s: %w", member, err)
 	}
 	return nil

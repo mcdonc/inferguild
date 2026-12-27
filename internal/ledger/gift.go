@@ -29,6 +29,7 @@ import (
 // the entry's visibility does (DESIGN: "Gifts keep that line. Sales
 // break it.").
 func (s *Store) Gift(
+	ctx context.Context,
 	from, to string,
 	groats int64,
 	note string,
@@ -67,8 +68,7 @@ func (s *Store) Gift(
 		)
 	}
 	var id int64
-	err := s.WithTx(func(q *queries.Queries) error {
-		ctx := context.Background()
+	err := s.WithTx(ctx, func(q *queries.Queries) error {
 		if err := giftPartners(ctx, q, from, to); err != nil {
 			return err
 		}

@@ -23,6 +23,7 @@ package mail
 // loudly.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/textproto"
@@ -82,7 +83,14 @@ func (c RetryCfg) withDefaults() RetryCfg {
 // whole loop, so a caller that must answer at once runs it on its
 // own goroutine — the draft and cosign handlers do exactly that
 // (#323), and the minted code stays retrievable throughout.
+//
+// The ctx bounds the waits between attempts: a cancelled or
+// deadline-passed ctx interrupts the backoff instead of parking the
+// loop until the budget runs out. Each send attempt itself stays
+// bounded by the sender's own conversation deadline, not by this
+// ctx.
 func SendWithRetry(
+	ctx context.Context,
 	s Sender, to, subject, body string, cfg RetryCfg,
 ) error {
 	cfg = cfg.withDefaults()
@@ -120,7 +128,19 @@ func SendWithRetry(
 				cfg.Budget, attempt, err,
 			)
 		}
-		time.Sleep(wait)
+		// The wait rides a timer the ctx can cut short: a shutdown
+		// that cancels the ctx interrupts the backoff instead of
+		// parking the goroutine until the budget runs out.
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf(
+				"mail: retry interrupted after %d attempts: %w",
+				attempt, ctx.Err(),
+			)
+		case <-timer.C:
+		}
 	}
 }
 

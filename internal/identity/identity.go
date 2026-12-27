@@ -8,6 +8,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -36,27 +37,29 @@ type Store interface {
 	// answer (#412): an auth gate refuses the fault like an unknown
 	// (fail closed), and an ownership check answers the fault its
 	// 500 instead of a 404 for a node that may still be bound.
-	Lookup(nodeID string) (token, member string, ok bool, err error)
+	Lookup(
+		ctx context.Context, nodeID string,
+	) (token, member string, ok bool, err error)
 	// Mint records a node's credential — link.granted's persistent
 	// half. Re-minting an existing node replaces its token (a
 	// re-linked node gets a fresh secret).
-	Mint(nodeID, token string) error
+	Mint(ctx context.Context, nodeID, token string) error
 	// Bind records which member a node belongs to.
-	Bind(nodeID, member string) error
+	Bind(ctx context.Context, nodeID, member string) error
 	// Revoke removes a node's credential; the node's next hello
 	// auth-fails. An unknown node revoking is an error — the
 	// operator's typo should not succeed silently.
-	Revoke(nodeID string) error
+	Revoke(ctx context.Context, nodeID string) error
 	// RevokeMember removes every node bound to member and returns
 	// the count (#186). Zero is a normal answer — a member without
 	// linked nodes — not an error. Nodes recorded in the phase-0
 	// flat shape carry no member, so a sweep cannot name them: they
 	// stay, and only a by-node Revoke kills them.
-	RevokeMember(member string) (int, error)
+	RevokeMember(ctx context.Context, member string) (int, error)
 	// List returns every stored node with its member binding, sorted
 	// by node id — the account surface's inventory of a member's
 	// linked nodes (#55). Tokens never appear here.
-	List() ([]Binding, error)
+	List(ctx context.Context) ([]Binding, error)
 }
 
 // Binding names one stored node and the member it belongs to
@@ -159,7 +162,9 @@ func NewMap(m map[string]string) *Map {
 
 // Lookup implements Store. The map holds no store that can fault:
 // err stays nil (#412).
-func (s *Map) Lookup(nodeID string) (string, string, bool, error) {
+func (s *Map) Lookup(
+	ctx context.Context, nodeID string,
+) (string, string, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	e, ok := s.m[nodeID]
@@ -170,7 +175,7 @@ func (s *Map) Lookup(nodeID string) (string, string, bool, error) {
 }
 
 // Mint implements Store.
-func (s *Map) Mint(nodeID, token string) error {
+func (s *Map) Mint(ctx context.Context, nodeID, token string) error {
 	if nodeID == "" || token == "" {
 		return fmt.Errorf(
 			"identity: mint needs a node id and a token, not empty strings",
@@ -192,7 +197,7 @@ func (s *Map) Mint(nodeID, token string) error {
 // tokenless entry — and in the file store that entry poisons the
 // file's shape for the next startup (review finding #2's scenario;
 // the file-backed Bind carries the same rule).
-func (s *Map) Bind(nodeID, member string) error {
+func (s *Map) Bind(ctx context.Context, nodeID, member string) error {
 	if nodeID == "" {
 		return fmt.Errorf("identity: bind needs a node id, not an empty string")
 	}
@@ -208,7 +213,7 @@ func (s *Map) Bind(nodeID, member string) error {
 }
 
 // Revoke implements Store.
-func (s *Map) Revoke(nodeID string) error {
+func (s *Map) Revoke(ctx context.Context, nodeID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.m[nodeID]; !ok {
@@ -219,7 +224,7 @@ func (s *Map) Revoke(nodeID string) error {
 }
 
 // RevokeMember implements Store.
-func (s *Map) RevokeMember(member string) (int, error) {
+func (s *Map) RevokeMember(ctx context.Context, member string) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf("identity: revoke needs a member, not an empty string")
 	}
@@ -236,7 +241,7 @@ func (s *Map) RevokeMember(member string) (int, error) {
 }
 
 // List implements Store.
-func (s *Map) List() ([]Binding, error) {
+func (s *Map) List(ctx context.Context) ([]Binding, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := make([]Binding, 0, len(s.m))
@@ -286,7 +291,9 @@ func OpenFile(path string) (*File, error) {
 // fault as err: an auth gate refuses it like an unknown (fail
 // closed), and an ownership check answers the fault its 500
 // instead of a 404 for a node that may still be bound (#412).
-func (s *File) Lookup(nodeID string) (string, string, bool, error) {
+func (s *File) Lookup(
+	ctx context.Context, nodeID string,
+) (string, string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m, err := load(s.path)
@@ -304,7 +311,7 @@ func (s *File) Lookup(nodeID string) (string, string, bool, error) {
 }
 
 // Mint implements Store.
-func (s *File) Mint(nodeID, token string) error {
+func (s *File) Mint(ctx context.Context, nodeID, token string) error {
 	if nodeID == "" || token == "" {
 		return fmt.Errorf(
 			"identity: mint needs a node id and a token, not empty strings",
@@ -337,7 +344,7 @@ func (s *File) Mint(nodeID, token string) error {
 
 // Bind implements Store. Unknown node is an error — see Map.Bind's
 // comment (finding #2): no ghost entries on disk.
-func (s *File) Bind(nodeID, member string) error {
+func (s *File) Bind(ctx context.Context, nodeID, member string) error {
 	if nodeID == "" {
 		return fmt.Errorf("identity: bind needs a node id, not an empty string")
 	}
@@ -365,7 +372,7 @@ func (s *File) Bind(nodeID, member string) error {
 }
 
 // Revoke implements Store.
-func (s *File) Revoke(nodeID string) error {
+func (s *File) Revoke(ctx context.Context, nodeID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var revErr error
@@ -391,7 +398,7 @@ func (s *File) Revoke(nodeID string) error {
 // the second writer (#186): the CLI's disable sweep against the
 // hall's link-granted mints. A flat-shape entry has no member to
 // match and stays.
-func (s *File) RevokeMember(member string) (int, error) {
+func (s *File) RevokeMember(ctx context.Context, member string) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf("identity: revoke needs a member, not an empty string")
 	}
@@ -424,7 +431,7 @@ func (s *File) RevokeMember(member string) (int, error) {
 // the account surfaces read an empty node list rather than a
 // partial one, and the auth failures in the log name the broken
 // file (the Lookup rule, kept here).
-func (s *File) List() ([]Binding, error) {
+func (s *File) List(ctx context.Context) ([]Binding, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m, err := load(s.path)

@@ -312,14 +312,15 @@ func seedDrillData(t *testing.T, db *sql.DB, v int) {
 // land at Restore's open), and verify the numbers replay through the
 // store's own surfaces.
 func TestMigrationDrill(t *testing.T) {
+	ctx := context.Background()
 	for v := 1; v <= len(migrations); v++ {
 		t.Run(fmt.Sprintf("v%d", v), func(t *testing.T) {
 			snap := seedVersionedStore(t, v)
 			dest := filepath.Join(t.TempDir(), "restored.db")
-			if err := Restore(snap, dest); err != nil {
+			if err := Restore(ctx, snap, dest); err != nil {
 				t.Fatalf("Restore v%d snapshot: %v", v, err)
 			}
-			s, err := Open(dest)
+			s, err := Open(ctx, dest)
 			if err != nil {
 				t.Fatalf("Open restored v%d store: %v", v, err)
 			}
@@ -333,6 +334,7 @@ func TestMigrationDrill(t *testing.T) {
 // replays to the seed's arithmetic, every surface reads the seeded
 // rows back intact, and the disciplines survive the migrations.
 func verifyDrill(t *testing.T, s *Store, v int) {
+	ctx := context.Background()
 	t.Helper()
 	appliedOnce(s, t)
 
@@ -346,7 +348,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 	// projection agreeing with the replay per member, and the box
 	// holding nothing.
 	want := drillEntries(v)
-	got, err := s.Entries()
+	got, err := s.Entries(ctx)
 	if err != nil {
 		t.Fatalf("Entries: %v", err)
 	}
@@ -358,7 +360,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 			t.Fatalf("entry #%d = %+v, want %+v", i+1, got[i], want[i])
 		}
 	}
-	bals, err := s.ReplayBalances()
+	bals, err := s.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("ReplayBalances: %v", err)
 	}
@@ -367,7 +369,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 		t.Fatalf("replay = %v, want %v", bals, wantBals)
 	}
 	for m, wantBal := range wantBals {
-		gotBal, err := s.Balance(m)
+		gotBal, err := s.Balance(ctx, m)
 		if err != nil {
 			t.Fatalf("Balance(%s): %v", m, err)
 		}
@@ -375,7 +377,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 			t.Fatalf("Balance(%s) = %d, want %d", m, gotBal, wantBal)
 		}
 	}
-	if bal, err := s.Balance(BoxMember); err != nil || bal != 0 {
+	if bal, err := s.Balance(ctx, BoxMember); err != nil || bal != 0 {
 		t.Fatalf("Balance(%s) = %d, %v; want 0", BoxMember, bal, err)
 	}
 
@@ -396,7 +398,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 	if v >= 12 {
 		wantM1.NodeCached = drillPtr(15)
 	}
-	m1, err := s.Metered("drill-m1")
+	m1, err := s.Metered(ctx, "drill-m1")
 	if err != nil || m1 == nil {
 		t.Fatalf("Metered(drill-m1) = %v, %v; want the seeded row", m1, err)
 	}
@@ -409,14 +411,14 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 		Job: "drill-m2", Member: "bob", Node: "n_1", Model: "m1",
 		Prompt: 5, Output: 1, Created: drillT0,
 	}
-	m2, err := s.Metered("drill-m2")
+	m2, err := s.Metered(ctx, "drill-m2")
 	if err != nil || m2 == nil {
 		t.Fatalf("Metered(drill-m2) = %v, %v; want the seeded row", m2, err)
 	}
 	if !reflect.DeepEqual(*m2, wantM2) {
 		t.Fatalf("metered drill-m2 = %+v, want %+v", *m2, wantM2)
 	}
-	flagged, err := s.FlaggedJobs()
+	flagged, err := s.FlaggedJobs(ctx)
 	if err != nil {
 		t.Fatalf("FlaggedJobs: %v", err)
 	}
@@ -428,7 +430,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 	// The invitation: the lifecycle intact and the fingerprint
 	// riding the v7→v9 rename.
 	if v >= 4 {
-		inv, err := s.InvitationByCode("DRILL-CODE")
+		inv, err := s.InvitationByCode(ctx, "DRILL-CODE")
 		if err != nil || inv == nil {
 			t.Fatalf("InvitationByCode = %v, %v; want the seeded invitation",
 				inv, err)
@@ -445,7 +447,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 		if *inv != wantInv {
 			t.Fatalf("invitation = %+v, want %+v", *inv, wantInv)
 		}
-		evts, err := s.Events("alice")
+		evts, err := s.Events(ctx, "alice")
 		if err != nil || len(evts) != 1 ||
 			evts[0].TS != drillT0 || evts[0].Kind != "elevate" ||
 			evts[0].Detail != "the drill" {
@@ -466,25 +468,25 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 	).Scan(&boxes); err != nil || boxes != 1 {
 		t.Fatalf("box rows = %d, %v; want exactly 1", boxes, err)
 	}
-	if sys, err := s.IsSystem(BoxMember); err != nil || !sys {
+	if sys, err := s.IsSystem(ctx, BoxMember); err != nil || !sys {
 		t.Fatalf("IsSystem(%s) = %v, %v; want true", BoxMember, sys, err)
 	}
 
 	// The cap's count: alice and bob. The box is system, and zed —
 	// from v18 — is disabled and counts nowhere.
-	if n, err := s.MemberCount(); err != nil || n != 2 {
+	if n, err := s.MemberCount(ctx); err != nil || n != 2 {
 		t.Fatalf("MemberCount = %d, %v; want 2", n, err)
 	}
 	if v >= 18 {
-		if grows, err := s.AdmitGrowth("zed"); err != nil || !grows {
+		if grows, err := s.AdmitGrowth(ctx, "zed"); err != nil || !grows {
 			t.Fatalf("AdmitGrowth(zed) = %v, %v; want true — a disabled "+
 				"member re-admits", grows, err)
 		}
-		if grows, err := s.AdmitGrowth("alice"); err != nil || grows {
+		if grows, err := s.AdmitGrowth(ctx, "alice"); err != nil || grows {
 			t.Fatalf("AdmitGrowth(alice) = %v, %v; want false — she counts",
 				grows, err)
 		}
-		if bal, err := s.Balance("zed"); err != nil || bal != 0 {
+		if bal, err := s.Balance(ctx, "zed"); err != nil || bal != 0 {
 			t.Fatalf("Balance(zed) = %d, %v; want 0 — no journal entry names zed",
 				bal, err)
 		}
@@ -495,12 +497,12 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 		}
 	}
 
-	if g, ok, err := s.Floor("alice"); err != nil || !ok || g != -500 {
+	if g, ok, err := s.Floor(ctx, "alice"); err != nil || !ok || g != -500 {
 		t.Fatalf("Floor(alice) = %d, %v, %v; want -500", g, ok, err)
 	}
 
 	if v >= 16 {
-		caps, err := s.DrawCaps()
+		caps, err := s.DrawCaps(ctx)
 		if err != nil || len(caps) != 1 ||
 			caps[0].Member != "alice" || caps[0].Cap != 100 ||
 			caps[0].Decided != drillT0 {
@@ -508,7 +510,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 		}
 	}
 	if v >= 17 {
-		buckets, err := s.ReliabilityLoad(time.Time{})
+		buckets, err := s.ReliabilityLoad(ctx, time.Time{})
 		wantAt, perr := time.Parse(tsLayout, drillT0)
 		if perr != nil {
 			t.Fatalf("parse bucket ts: %v", perr)
@@ -615,7 +617,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 			"attestation is immutable")
 		refused("DELETE FROM invitations", "append-only records")
 	}
-	if _, err := s.Append(Entry{
+	if _, err := s.Append(ctx, Entry{
 		Debit: "alice", Credit: "bob", Groats: 1, Kind: "spend",
 		Job: "drill-j1",
 	}); err == nil || !isUniqueJobViolation(err) {
@@ -654,6 +656,7 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 // legal before #34's index — fails the upgrade loudly. The data is
 // wrong, and the operator repairs it, not the store.
 func TestV1DuplicateJobsRefuseUpgrade(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v1-dup.db")
 	dsn := "file:" + path +
 		"?_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)"
@@ -694,7 +697,7 @@ func TestV1DuplicateJobsRefuseUpgrade(t *testing.T) {
 		t.Fatalf("close v1 seed: %v", err)
 	}
 
-	if _, err := Open(path); err == nil {
+	if _, err := Open(ctx, path); err == nil {
 		t.Fatal("Open accepted a v1 ledger with duplicate jobs; want the " +
 			"v2 index to refuse the upgrade")
 	} else if !strings.Contains(err.Error(), "migration v2") {

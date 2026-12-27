@@ -1,6 +1,7 @@
 package relay_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -20,10 +21,11 @@ func waitMemberEvent(t *testing.T, s *ledger.Store) ledger.Event {
 func waitMemberEventCount(
 	t *testing.T, s *ledger.Store, member, kind string, n int,
 ) []ledger.Event {
+	ctx := context.Background()
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		events, err := s.Events(member)
+		events, err := s.Events(ctx, member)
 		if err != nil {
 			t.Fatalf("events for %s: %v", member, err)
 		}

@@ -29,6 +29,7 @@ package ledger_test
 //     reversal refunds — never gifts, draws, or sweeps.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -185,16 +186,17 @@ func TestLedgerInvariantsAgainstReference(t *testing.T) {
 }
 
 func runInvariantSequence(t *testing.T, rng *rand.Rand) {
+	ctx := context.Background()
 	t.Helper()
 	s := openStore(t)
 	model := newRefModel()
 	for _, name := range invMembers {
-		if err := s.EnsureMember(name); err != nil {
+		if err := s.EnsureMember(ctx, name); err != nil {
 			t.Fatalf("EnsureMember(%s): %v", name, err)
 		}
 		model.members = append(model.members, name)
 	}
-	if err := s.EnsureMember("sponsor"); err != nil {
+	if err := s.EnsureMember(ctx, "sponsor"); err != nil {
 		t.Fatalf("EnsureMember(sponsor): %v", err)
 	}
 	model.members = append(model.members, "sponsor")
@@ -204,7 +206,7 @@ func runInvariantSequence(t *testing.T, rng *rand.Rand) {
 	// earnings — the one credited kind that is neither serving nor
 	// giving — so they feed the model's earn map too.
 	seedEarn := func(credit string, groats int64) {
-		_, err := s.Append(ledger.Entry{
+		_, err := s.Append(ctx, ledger.Entry{
 			Debit: "sponsor", Credit: credit, Groats: groats, Kind: "earn",
 		})
 		if err != nil {
@@ -242,7 +244,7 @@ func runInvariantSequence(t *testing.T, rng *rand.Rand) {
 				to = ledger.BoxMember // a gift into the box
 			}
 			want := model.predictGift(from, to, groats, -100)
-			_, err := s.Gift(from, to, groats, "", -100)
+			_, err := s.Gift(ctx, from, to, groats, "", -100)
 			if want && err != nil {
 				t.Fatalf("step %d: gift %s → %s %d: the model allows it, "+
 					"the store refuses: %v", step, from, to, groats, err)
@@ -260,7 +262,7 @@ func runInvariantSequence(t *testing.T, rng *rand.Rand) {
 			amount := int64(1 + rng.IntN(80))
 			cycle := cycleKey(clock, interval)
 			want := model.predictDraw(member, amount, cycle, capDefault)
-			_, err := s.Draw(member, amount, interval, clock, capDefault)
+			_, err := s.Draw(ctx, member, amount, interval, clock, capDefault)
 			if want && err != nil {
 				t.Fatalf("step %d: draw %s %d: the model allows it, the "+
 					"store refuses: %v", step, member, amount, err)
@@ -296,7 +298,7 @@ func runInvariantSequence(t *testing.T, rng *rand.Rand) {
 			sliceBP := []int64{0, 100, 1000, 5000, 10000}[rng.IntN(5)]
 			keepBack := []int64{0, 5, 50}[rng.IntN(3)]
 			want := !model.swept[day]
-			res, err := s.Sweep(ledger.SweepOpts{
+			res, err := s.Sweep(ctx, ledger.SweepOpts{
 				Day: day, Interval: interval.String(),
 				SliceBP: sliceBP, KeepBack: keepBack, Now: clock,
 			})
@@ -325,7 +327,7 @@ func runInvariantSequence(t *testing.T, rng *rand.Rand) {
 			debit, credit := pickMember(), pickMember()
 			groats := int64(1 + rng.IntN(100))
 			voided := rng.IntN(6) == 0
-			if _, err := s.Append(ledger.Entry{
+			if _, err := s.Append(ctx, ledger.Entry{
 				Debit: debit, Credit: credit, Groats: groats,
 				Kind: "spend", Job: job, Voided: voided,
 			}); err != nil {
@@ -348,7 +350,7 @@ func runInvariantSequence(t *testing.T, rng *rand.Rand) {
 			job := fmt.Sprintf("j_%d", 1+rng.IntN(len(model.jobs)))
 			j := model.jobs[job]
 			want := !j.voided && !model.reversed[job]
-			_, err := s.Reverse(job)
+			_, err := s.Reverse(ctx, job)
 			if want != (err == nil) {
 				t.Fatalf("step %d: reverse %s: model allows %t, store err "+
 					"%v", step, job, want, err)
@@ -362,7 +364,7 @@ func runInvariantSequence(t *testing.T, rng *rand.Rand) {
 		case op < 90: // floor decision
 			member := pickMember()
 			groats := []int64{-200, -100, -50, -20, 0}[rng.IntN(5)]
-			if err := s.SetFloor(member, groats); err != nil {
+			if err := s.SetFloor(ctx, member, groats); err != nil {
 				t.Fatalf("step %d: SetFloor(%s, %d): %v",
 					step, member, groats, err)
 			}
@@ -370,7 +372,7 @@ func runInvariantSequence(t *testing.T, rng *rand.Rand) {
 		case op < 94: // draw cap decision
 			member := pickMember()
 			cap := []int64{0, 10, 50, 200}[rng.IntN(4)]
-			if err := s.SetDrawCap(member, cap, "assembly decision"); err != nil {
+			if err := s.SetDrawCap(ctx, member, cap, "assembly decision"); err != nil {
 				t.Fatalf("step %d: SetDrawCap(%s, %d): %v",
 					step, member, cap, err)
 			}
@@ -378,13 +380,13 @@ func runInvariantSequence(t *testing.T, rng *rand.Rand) {
 		case op < 96: // sweep opt-out decision
 			member := pickMember()
 			if !model.optOut[member] {
-				if err := s.SetSweepOptOut(member, "assembly decision"); err != nil {
+				if err := s.SetSweepOptOut(ctx, member, "assembly decision"); err != nil {
 					t.Fatalf("step %d: SetSweepOptOut(%s): %v",
 						step, member, err)
 				}
 				model.optOut[member] = true
 			} else {
-				if err := s.ClearSweepOptOut(member, "assembly decision"); err != nil {
+				if err := s.ClearSweepOptOut(ctx, member, "assembly decision"); err != nil {
 					t.Fatalf("step %d: ClearSweepOptOut(%s): %v",
 						step, member, err)
 				}
@@ -392,14 +394,14 @@ func runInvariantSequence(t *testing.T, rng *rand.Rand) {
 			}
 		case op < 97: // a member joins
 			if !model.memberExists("erin") {
-				if err := s.EnsureMember("erin"); err != nil {
+				if err := s.EnsureMember(ctx, "erin"); err != nil {
 					t.Fatalf("step %d: EnsureMember(erin): %v", step, err)
 				}
 				model.members = append(model.members, "erin")
 			}
 		default: // absence noise — must not move a single groat
 			node := fmt.Sprintf("n_%d", rng.IntN(3))
-			if err := s.SetAbsenceSeen(node, "m1", clock); err != nil {
+			if err := s.SetAbsenceSeen(ctx, node, "m1", clock); err != nil {
 				t.Fatalf("step %d: SetAbsenceSeen: %v", step, err)
 			}
 		}
@@ -412,6 +414,7 @@ func runInvariantSequence(t *testing.T, rng *rand.Rand) {
 func checkInvariants(
 	t *testing.T, s *ledger.Store, model *refModel, step int,
 ) {
+	ctx := context.Background()
 	t.Helper()
 	var sum int64
 	for _, b := range model.bals {
@@ -421,7 +424,7 @@ func checkInvariants(
 		t.Fatalf("step %d: the model's balances sum to %d, want −%d — "+
 			"the model itself is broken", step, sum, model.burned)
 	}
-	replay, err := s.ReplayBalances()
+	replay, err := s.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("step %d: ReplayBalances: %v", step, err)
 	}
@@ -434,7 +437,7 @@ func checkInvariants(
 			"model's %d — conservation is broken", step, replaySum, sum)
 	}
 	for _, m := range model.members {
-		bal, err := s.Balance(m)
+		bal, err := s.Balance(ctx, m)
 		if err != nil {
 			t.Fatalf("step %d: Balance(%s): %v", step, m, err)
 		}
@@ -452,7 +455,7 @@ func checkInvariants(
 			"depth", step, got)
 	}
 	for _, m := range model.members {
-		got, err := s.Earnings(m)
+		got, err := s.Earnings(ctx, m)
 		if err != nil {
 			t.Fatalf("step %d: Earnings(%s): %v", step, m, err)
 		}
@@ -462,7 +465,7 @@ func checkInvariants(
 				"gifts, draws, or sweeps", step, m, got, model.earn[m])
 		}
 	}
-	logs, err := s.SweepLogs()
+	logs, err := s.SweepLogs(ctx)
 	if err != nil {
 		t.Fatalf("step %d: SweepLogs: %v", step, err)
 	}
@@ -485,7 +488,7 @@ func checkInvariants(
 		}
 	}
 	for _, m := range invMembers {
-		events, err := s.Events(m)
+		events, err := s.Events(ctx, m)
 		if err != nil {
 			t.Fatalf("step %d: Events(%s): %v", step, m, err)
 		}

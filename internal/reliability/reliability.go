@@ -42,6 +42,7 @@
 package reliability
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -92,15 +93,15 @@ type Bucket struct {
 type Store interface {
 	// ReliabilityLoad returns every bucket opening at or after
 	// since — the tracker's window reload at Start.
-	ReliabilityLoad(since time.Time) ([]Bucket, error)
+	ReliabilityLoad(ctx context.Context, since time.Time) ([]Bucket, error)
 	// ReliabilitySave upserts one bucket's totals. The tracker's
 	// in-memory totals are authoritative; a save replaces the row
 	// whole.
-	ReliabilitySave(b Bucket) error
+	ReliabilitySave(ctx context.Context, b Bucket) error
 	// ReliabilityPruneBefore deletes every bucket opening before t
 	// and returns how many it removed — the window's fade at the
 	// store's end.
-	ReliabilityPruneBefore(t time.Time) (int64, error)
+	ReliabilityPruneBefore(ctx context.Context, t time.Time) (int64, error)
 }
 
 // Totals is one node's window sums (#270): the Snapshot's unit, and
@@ -172,6 +173,14 @@ type Tracker struct {
 	store Store // nil: memory-only
 	log   *slog.Logger
 
+	// ctx is the tracker's own cancellable context: the flush
+	// loop's background worker context, created at New and
+	// cancelled at Close after the final flush banks the last
+	// elapsed time. The store writes ride it, so a cancelled or
+	// deadline-passed ctx rolls them back.
+	ctx    context.Context
+	cancel context.CancelFunc
+
 	mu      sync.Mutex
 	nodes   map[string]*era       // node id → the ad era in progress
 	buckets map[bucketKey]*Bucket // (node, hour) → the banked totals
@@ -238,10 +247,13 @@ type bucketKey struct {
 // persisted window.
 func New(cfg Config) *Tracker {
 	cfg.setDefaults()
+	ctx, cancel := context.WithCancel(context.Background())
 	return &Tracker{
 		cfg:     cfg,
 		store:   cfg.Store,
 		log:     cfg.Log,
+		ctx:     ctx,
+		cancel:  cancel,
 		nodes:   make(map[string]*era),
 		buckets: make(map[bucketKey]*Bucket),
 		dirty:   make(map[bucketKey]bool),
@@ -291,6 +303,10 @@ func (t *Tracker) Close() {
 			<-t.doneCh
 		}
 		t.Flush()
+		// The final flush has banked the last elapsed time under a
+		// live ctx; retire the tracker's context only now, so the
+		// flush it just ran was never racing a cancel.
+		t.cancel()
 	})
 }
 
@@ -347,7 +363,7 @@ func (t *Tracker) Flush() {
 	// load failed — it deletes aged-out rows the window has already
 	// forgotten, never in-window data.
 	if now.Sub(t.lastPrune) >= t.cfg.BucketSize {
-		if n, err := t.store.ReliabilityPruneBefore(cutoff); err != nil {
+		if n, err := t.store.ReliabilityPruneBefore(t.ctx, cutoff); err != nil {
 			t.log.Error("reliability bucket prune failed", "err", err)
 		} else {
 			// The clock advances only on success: a failed DELETE
@@ -366,7 +382,7 @@ func (t *Tracker) Flush() {
 		return
 	}
 	for _, b := range dirty {
-		if err := t.store.ReliabilitySave(b); err != nil {
+		if err := t.store.ReliabilitySave(t.ctx, b); err != nil {
 			// The save failed: the bucket stays dirty, and the next
 			// flush retries it. The measure keeps running — a
 			// database hiccup is not a reason to stop measuring.
@@ -588,7 +604,7 @@ func (t *Tracker) load() {
 		return
 	}
 	since := t.cfg.Now().Add(-t.cfg.Window)
-	rows, err := t.store.ReliabilityLoad(since)
+	rows, err := t.store.ReliabilityLoad(t.ctx, since)
 	if err != nil {
 		// The window is partial: mark the run so Flush refuses to
 		// persist its buckets, which would overwrite the stored

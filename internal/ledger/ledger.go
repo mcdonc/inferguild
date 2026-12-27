@@ -42,6 +42,7 @@ import (
 
 	// schema.sql — migration v1 rides the binary, not the disk
 	_ "embed"
+
 	_ "modernc.org/sqlite" // registers the "sqlite" driver: pure Go, no cgo
 
 	"github.com/mcdonc/inferguild/internal/ledger/queries"
@@ -73,8 +74,10 @@ type Store struct {
 // latest schema version. The pragmas are set per connection (the
 // DSN) and verified after open: WAL, busy_timeout, foreign keys, and
 // recursive_triggers are facts the store checks, not assumptions it
-// carries.
-func Open(path string) (*Store, error) {
+// carries. The ctx bounds the open's own queries — the pragma reads,
+// the migrations, and the box's first write — so a boot against a
+// wedged store fails loudly instead of hanging.
+func Open(ctx context.Context, path string) (*Store, error) {
 	if path == "" {
 		return nil, fmt.Errorf("ledger: open needs a path, not an empty string")
 	}
@@ -104,19 +107,19 @@ func Open(path string) (*Store, error) {
 	// reader (the operator's sqlite3 audit peek) never blocks the
 	// guildhall's writes, and the guildhall never blocks the peek.
 	db.SetMaxOpenConns(1)
-	if err := verifyPragmas(db); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("ledger: open %s: %w", path, err)
-	}
-	if err := migrate(db); err != nil {
+	if err := verifyPragmas(ctx, db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("ledger: open %s: %w", path, err)
 	}
 	store := &Store{db: db, q: queries.New(db)}
+	if err := store.migrate(ctx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("ledger: open %s: %w", path, err)
+	}
 	// The club's account is in the store from the first open (#264):
 	// the box is a member row like any other, and every guard on its
 	// invariants reads the flag the open leaves standing.
-	if err := store.ensureBox(); err != nil {
+	if err := store.ensureBox(ctx); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("ledger: open %s: %w", path, err)
 	}
@@ -132,30 +135,40 @@ func (s *Store) Close() error {
 	return nil
 }
 
-func verifyPragmas(db *sql.DB) error {
+// queryPragma reads one SQLite pragma into dest.
+func queryPragma(
+	ctx context.Context,
+	db *sql.DB,
+	pragma string,
+	dest any,
+) error {
+	return db.QueryRowContext(ctx, pragma).Scan(dest)
+}
+
+func verifyPragmas(ctx context.Context, db *sql.DB) error {
 	var mode string
-	if err := db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
+	if err := queryPragma(ctx, db, "PRAGMA journal_mode", &mode); err != nil {
 		return fmt.Errorf("read journal_mode: %w", err)
 	}
 	if !strings.EqualFold(mode, "wal") {
 		return fmt.Errorf("journal_mode is %q, want wal", mode)
 	}
 	var bt int
-	if err := db.QueryRow("PRAGMA busy_timeout").Scan(&bt); err != nil {
+	if err := queryPragma(ctx, db, "PRAGMA busy_timeout", &bt); err != nil {
 		return fmt.Errorf("read busy_timeout: %w", err)
 	}
 	if got := time.Duration(bt) * time.Millisecond; got != busyTimeout {
 		return fmt.Errorf("busy_timeout is %s, want %s", got, busyTimeout)
 	}
 	var fk int
-	if err := db.QueryRow("PRAGMA foreign_keys").Scan(&fk); err != nil {
+	if err := queryPragma(ctx, db, "PRAGMA foreign_keys", &fk); err != nil {
 		return fmt.Errorf("read foreign_keys: %w", err)
 	}
 	if fk != 1 {
 		return fmt.Errorf("foreign_keys is %d, want 1", fk)
 	}
 	var rt int
-	if err := db.QueryRow("PRAGMA recursive_triggers").Scan(&rt); err != nil {
+	if err := queryPragma(ctx, db, "PRAGMA recursive_triggers", &rt); err != nil {
 		return fmt.Errorf("read recursive_triggers: %w", err)
 	}
 	if rt != 1 {
@@ -361,17 +374,19 @@ var migrations = []string{
 	schemaV18SQL,
 }
 
-func migrate(db *sql.DB) error {
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+func (s *Store) migrate(ctx context.Context) error {
+	const createMigrations = `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    INTEGER PRIMARY KEY,
 		applied_at TEXT NOT NULL
-	)`); err != nil {
+	)`
+	if _, err := s.db.ExecContext(ctx, createMigrations); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 	for i, stmt := range migrations {
 		version := int64(i + 1)
 		var one int
-		err := db.QueryRow(
+		err := s.db.QueryRowContext(
+			ctx,
 			"SELECT 1 FROM schema_migrations WHERE version = ?",
 			version,
 		).
@@ -384,28 +399,26 @@ func migrate(db *sql.DB) error {
 		default:
 			return fmt.Errorf("read schema_migrations: %w", err)
 		}
-		tx, err := db.Begin()
+		err = s.tx(ctx, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				return fmt.Errorf("apply: %w", err)
+			}
+			// The version row rides the DDL's transaction. OR IGNORE keeps
+			// a concurrent first-open benign — two processes that both see
+			// v1 unapplied: the DDL is IF NOT EXISTS, and the loser's
+			// version row is the winner's.
+			if _, err := tx.ExecContext(
+				ctx,
+				"INSERT OR IGNORE INTO schema_migrations"+
+					" (version, applied_at) VALUES (?, ?)",
+				version, formatTS(time.Now()),
+			); err != nil {
+				return fmt.Errorf("record: %w", err)
+			}
+			return nil
+		})
 		if err != nil {
-			return fmt.Errorf("begin migration v%d: %w", version, err)
-		}
-		if _, err := tx.Exec(stmt); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("apply migration v%d: %w", version, err)
-		}
-		// The version row rides the DDL's transaction. OR IGNORE keeps
-		// a concurrent first-open benign — two processes that both see
-		// v1 unapplied: the DDL is IF NOT EXISTS, and the loser's
-		// version row is the winner's.
-		if _, err := tx.Exec(
-			"INSERT OR IGNORE INTO schema_migrations"+
-				" (version, applied_at) VALUES (?, ?)",
-			version, formatTS(time.Now()),
-		); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("record migration v%d: %w", version, err)
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("commit migration v%d: %w", version, err)
+			return fmt.Errorf("migration v%d: %w", version, err)
 		}
 	}
 	return nil
@@ -415,13 +428,13 @@ func migrate(db *sql.DB) error {
 // names a member per request ("dev" in the dev loop) and the guild
 // grows one member at a time; a member with no floor row uses the
 // caller's default (config's assembly number — #34's seam).
-func (s *Store) EnsureMember(name string) error {
+func (s *Store) EnsureMember(ctx context.Context, name string) error {
 	if name == "" {
 		return fmt.Errorf("ledger: member needs a name, not an empty string")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.q.EnsureMember(context.Background(), queries.EnsureMemberParams{
+	if err := s.q.EnsureMember(ctx, queries.EnsureMemberParams{
 		Name: name, Created: formatTS(time.Now()),
 	}); err != nil {
 		return fmt.Errorf("ledger: ensure member %s: %w", name, err)
@@ -435,21 +448,64 @@ func (s *Store) EnsureMember(name string) error {
 // queries bound to it run under the same lock as every ledger act.
 func (s *Store) DB() *sql.DB { return s.db }
 
-// WithTx runs fn inside one transaction on the store's connection,
-// under the write lock. fn gets the generated queries bound to the
-// transaction, so a multi-table act is one transaction or none (#232).
-func (s *Store) WithTx(fn func(q *queries.Queries) error) error {
+// tx is the store's one transaction site: BeginTx under the write
+// lock, rollback on the closure's error, commit on its success.
+// WithTx wraps it for the generated queries; the migrations ride it
+// directly because their DDL is not a query. A failed rollback that
+// is not ErrTxDone is joined into the returned error: the
+// transaction may be half-applied, and the caller must hear that.
+func (s *Store) tx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	tx, err := s.db.Begin()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("ledger: tx begin: %w", err)
 	}
-	if err := fn(s.q.WithTx(tx)); err != nil {
-		_ = tx.Rollback()
+	if err := fn(tx); err != nil {
+		if rerr := tx.Rollback(); rerr != nil &&
+			!errors.Is(rerr, sql.ErrTxDone) {
+			return errors.Join(
+				err, fmt.Errorf("ledger: tx rollback: %w", rerr))
+		}
 		return err
 	}
 	return tx.Commit()
+}
+
+// WithTx runs fn inside one transaction on the store's connection,
+// under the write lock. fn gets the generated queries bound to the
+// transaction, so a multi-table act is one transaction or none (#232).
+// The ctx bounds the transaction: a cancelled or deadline-passed ctx
+// rolls it back and surfaces its error.
+func (s *Store) WithTx(
+	ctx context.Context, fn func(q *queries.Queries) error,
+) error {
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		return fn(s.q.WithTx(tx))
+	})
+}
+
+// inTx is WithTx's value-returning shape: the closure returns a value
+// alongside its error, and the value rides out with the commit. A
+// closure error rolls the transaction back and answers the zero value.
+func inTx[T any](
+	s *Store, ctx context.Context,
+	fn func(q *queries.Queries) (T, error),
+) (T, error) {
+	var zero T
+	var val T
+	err := s.WithTx(ctx, func(q *queries.Queries) error {
+		v, err := fn(q)
+		if err != nil {
+			return err
+		}
+		val = v
+		return nil
+	})
+	if err != nil {
+		return zero, err
+	}
+	return val, nil
 }
 
 // ErrInvitationSpent is GrantRedeemed's answer when the once-gate
@@ -493,7 +549,8 @@ var ErrGuildFull = errors.New("ledger: the guild is at its member cap")
 // the transaction (ErrGuildFull), the backstop the doors' pre-check
 // cannot lose to a race. Zero or negative disables the check.
 func (s *Store) GrantRedeemed(
-	invID int64, member, tokenHash string, maxMembers int,
+	ctx context.Context, invID int64, member, tokenHash string,
+	maxMembers int,
 ) error {
 	if member == "" {
 		return fmt.Errorf("ledger: redeem needs a member, not an empty string")
@@ -503,9 +560,8 @@ func (s *Store) GrantRedeemed(
 			"ledger: redeem invitation %d needs the minted token's fingerprint",
 			invID)
 	}
-	return s.WithTx(func(q *queries.Queries) error {
+	return s.WithTx(ctx, func(q *queries.Queries) error {
 		now := formatTS(time.Now())
-		ctx := context.Background()
 		if err := redeemGate(ctx, q, invID, member, maxMembers); err != nil {
 			return err
 		}
@@ -595,14 +651,15 @@ func redeemGate(
 // refusal is the caller's. The counts are the rows each sweep
 // removed; a zero is a normal answer for a member without that
 // kind.
-func (s *Store) DisableMember(member string) (int, int, int, error) {
+func (s *Store) DisableMember(
+	ctx context.Context, member string,
+) (int, int, int, error) {
 	if member == "" {
 		return 0, 0, 0, fmt.Errorf(
 			"ledger: disable needs a member, not an empty string")
 	}
 	var mt, ak, nt int64
-	err := s.WithTx(func(q *queries.Queries) error {
-		ctx := context.Background()
+	err := s.WithTx(ctx, func(q *queries.Queries) error {
 		var err error
 		if mt, err = q.DeleteMemberTokensByMember(ctx, member); err != nil {
 			return err
@@ -632,8 +689,8 @@ func (s *Store) DisableMember(member string) (int, int, int, error) {
 }
 
 // Members lists the member names in creation order.
-func (s *Store) Members() ([]string, error) {
-	names, err := s.q.ListMembers(context.Background())
+func (s *Store) Members(ctx context.Context) ([]string, error) {
+	names, err := s.q.ListMembers(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: members: %w", err)
 	}
@@ -648,8 +705,8 @@ func (s *Store) Members() ([]string, error) {
 // but never one of the guild's people, so the cap's number is the
 // founder's without an off-by-one. The read runs without the write
 // lock, like Members and Floor: the single connection serializes it.
-func (s *Store) MemberCount() (int, error) {
-	n, err := s.q.CountMembers(context.Background())
+func (s *Store) MemberCount(ctx context.Context) (int, error) {
+	n, err := s.q.CountMembers(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("ledger: member count: %w", err)
 	}
@@ -663,12 +720,14 @@ func (s *Store) MemberCount() (int, error) {
 // the box was never a member of the guild, and the #264 gate
 // refuses its redemption on its own. The cap gate reads this before
 // the mint.
-func (s *Store) AdmitGrowth(member string) (bool, error) {
+func (s *Store) AdmitGrowth(
+	ctx context.Context, member string,
+) (bool, error) {
 	if member == "" {
 		return false, fmt.Errorf(
 			"ledger: admit growth needs a member, not an empty string")
 	}
-	r, err := s.q.GetMember(context.Background(), member)
+	r, err := s.q.GetMember(ctx, member)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil
 	}
@@ -684,7 +743,9 @@ func (s *Store) AdmitGrowth(member string) (bool, error) {
 // operator typo and must not succeed silently. The club's account
 // holds no floor (#264): it does not spend against one, and a floor
 // row on the box would be a number nothing reads.
-func (s *Store) SetFloor(member string, groats int64) error {
+func (s *Store) SetFloor(
+	ctx context.Context, member string, groats int64,
+) error {
 	if member == "" {
 		return fmt.Errorf("ledger: floor needs a member, not an empty string")
 	}
@@ -698,7 +759,7 @@ func (s *Store) SetFloor(member string, groats int64) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.q.GetMember(context.Background(), member)
+	r, err := s.q.GetMember(ctx, member)
 	if err == nil && r.System != 0 {
 		return fmt.Errorf(
 			"ledger: floor %d for %s: %w — it holds no floor and does "+
@@ -713,7 +774,7 @@ func (s *Store) SetFloor(member string, groats int64) error {
 		// always has; a store failure is the caller's to hear.
 		return fmt.Errorf("ledger: floor: member %s: %w", member, err)
 	}
-	if err := s.q.SetFloor(context.Background(), queries.SetFloorParams{
+	if err := s.q.SetFloor(ctx, queries.SetFloorParams{
 		Member: member, Groats: groats,
 	}); err != nil {
 		return fmt.Errorf("ledger: floor %d for %s: %w", groats, member, err)
@@ -724,13 +785,15 @@ func (s *Store) SetFloor(member string, groats int64) error {
 // Floor reads a member's per-member floor. ok is false when no floor
 // row exists — the caller then applies its default (the assembly's
 // number from config).
-func (s *Store) Floor(member string) (groats int64, ok bool, err error) {
+func (s *Store) Floor(
+	ctx context.Context, member string,
+) (groats int64, ok bool, err error) {
 	if member == "" {
 		return 0, false, fmt.Errorf(
 			"ledger: floor needs a member, not an empty string",
 		)
 	}
-	g, err := s.q.GetFloor(context.Background(), member)
+	g, err := s.q.GetFloor(ctx, member)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}

@@ -29,9 +29,9 @@ func (s *inviteSurface) listHandler(
 		err error
 	)
 	if member == s.founder && s.founder != "" {
-		inv, err = s.led.Invitations()
+		inv, err = s.led.Invitations(req.Context())
 	} else {
-		inv, err = s.led.InvitationsFor(member)
+		inv, err = s.led.InvitationsFor(req.Context(), member)
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -57,7 +57,7 @@ func (s *inviteSurface) pendingHandler(
 		http.Error(w, "GET only", http.StatusMethodNotAllowed)
 		return
 	}
-	inv, err := s.led.PendingInvitations()
+	inv, err := s.led.PendingInvitations(req.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -86,7 +86,7 @@ func (s *inviteSurface) getHandler(
 	if !ok {
 		return
 	}
-	inv, err := s.led.Invitation(id)
+	inv, err := s.led.Invitation(req.Context(), id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

@@ -8,6 +8,7 @@ package main
 // counts and no findings.
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -19,14 +20,15 @@ import (
 // seed opens a fresh store in t's temp dir with both members in
 // place, the caller shaping the entries from there.
 func seed(t *testing.T) string {
+	ctx := context.Background()
 	t.Helper()
 	path := t.TempDir() + "/ledger.db"
-	s, err := ledger.Open(path)
+	s, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, m := range []string{"alice", "bob"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -37,13 +39,14 @@ func seed(t *testing.T) string {
 }
 
 func appendEntry(t *testing.T, path string, e ledger.Entry) {
+	ctx := context.Background()
 	t.Helper()
-	s, err := ledger.Open(path)
+	s, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if _, err := s.Append(e); err != nil {
+	if _, err := s.Append(ctx, e); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -51,6 +54,7 @@ func appendEntry(t *testing.T, path string, e ledger.Entry) {
 // TestCleanStoreHolds pins the quiet path: gifts and self-dealt
 // spends with their metering rows in place, and no finding.
 func TestCleanStoreHolds(t *testing.T) {
+	ctx := context.Background()
 	path := seed(t)
 	appendEntry(t, path, ledger.Entry{
 		Debit: "alice", Credit: "bob", Groats: 5, Kind: "gift",
@@ -58,11 +62,11 @@ func TestCleanStoreHolds(t *testing.T) {
 	appendEntry(t, path, ledger.Entry{
 		Debit: "bob", Credit: "bob", Groats: 1, Kind: "spend", Job: "j_1",
 	})
-	s, err := ledger.Open(path)
+	s, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.InsertMetered(ledger.Metered{
+	if err := s.InsertMetered(ctx, ledger.Metered{
 		Job: "j_1", Member: "bob", Node: "n_1", Model: "mock-8b-q4",
 	}); err != nil {
 		t.Fatal(err)
@@ -71,7 +75,7 @@ func TestCleanStoreHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err = check(path)
+	err = check(ctx, path)
 	if err != nil {
 		t.Fatalf("a clean store failed: %v", err)
 	}
@@ -89,7 +93,7 @@ func TestSpendWithoutMeteredRowFails(t *testing.T) {
 		Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j_9",
 	})
 
-	err := check(path)
+	err := check(context.Background(), path)
 	if err == nil {
 		t.Fatal("a spend entry with no metering row passed the check")
 	}
@@ -115,7 +119,7 @@ func TestBoxOverdrawnFails(t *testing.T) {
 		Debit: ledger.BoxMember, Credit: "alice", Groats: 100, Kind: "draw",
 	})
 
-	err := check(path)
+	err := check(context.Background(), path)
 	if err == nil {
 		t.Fatal("an overdrawn box passed the check")
 	}
@@ -140,7 +144,7 @@ func TestUnopenableStoreFails(t *testing.T) {
 	if err := os.WriteFile(path, []byte("not a database"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := check(path); err == nil {
+	if err := check(context.Background(), path); err == nil {
 		t.Fatal("a garbage store passed the check")
 	}
 }

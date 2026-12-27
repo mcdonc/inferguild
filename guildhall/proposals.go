@@ -18,6 +18,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -93,8 +94,12 @@ func proposalIntakeOf(
 ) func(nodeID string, p *protocol.ModelPropose) {
 	arrivals := make(chan intakeArrival, intakeBuffer)
 	go func() {
+		// The intake consumer is a background worker for the
+		// process's lifetime: the arrivals channel is never closed,
+		// and the hall's shutdown does not currently cut it.
+		ctx := context.Background()
 		for in := range arrivals {
-			intakeOne(nodes, led, log, fm, in.nodeID, in.p)
+			intakeOne(ctx, nodes, led, log, fm, in.nodeID, in.p)
 		}
 	}()
 	return func(nodeID string, p *protocol.ModelPropose) {
@@ -112,6 +117,7 @@ func proposalIntakeOf(
 }
 
 func intakeOne(
+	ctx context.Context,
 	nodes identity.Store,
 	led *ledger.Store,
 	log *slog.Logger,
@@ -119,7 +125,7 @@ func intakeOne(
 	nodeID string,
 	p *protocol.ModelPropose,
 ) {
-	_, member, ok, err := nodes.Lookup(nodeID)
+	_, member, ok, err := nodes.Lookup(ctx, nodeID)
 	if err != nil {
 		log.Error("model proposal refused; the node lookup failed",
 			"node_id", nodeID, "model", p.Model, "err", err)
@@ -132,11 +138,11 @@ func intakeOne(
 		)
 		return
 	}
-	if err := led.EnsureMember(member); err != nil {
+	if err := led.EnsureMember(ctx, member); err != nil {
 		log.Error("model proposal refused", "member", member, "err", err)
 		return
 	}
-	if _, err := led.ProposeModel(member, nodeID, p, time.Now()); err != nil {
+	if _, err := led.ProposeModel(ctx, member, nodeID, p, time.Now()); err != nil {
 		log.Error(
 			"model proposal queue failed",
 			"member", member, "node", nodeID, "model", p.Model, "err", err,
@@ -236,7 +242,7 @@ func (q *proposalQueue) listHandler() http.Handler {
 			http.Error(w, "GET only", http.StatusMethodNotAllowed)
 			return
 		}
-		pending, err := q.led.PendingProposals()
+		pending, err := q.led.PendingProposals(req.Context())
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -248,13 +254,14 @@ func (q *proposalQueue) listHandler() http.Handler {
 		}
 		out := make([]proposalView, 0, len(pending))
 		for i := range pending {
-			out = append(out, q.viewOf(&pending[i], doc))
+			out = append(out, q.viewOf(req.Context(), &pending[i], doc))
 		}
 		writeJSON(w, http.StatusOK, out)
 	})
 }
 
 func (q *proposalQueue) viewOf(
+	ctx context.Context,
 	p *ledger.ModelProposal,
 	doc catalog.Document,
 ) proposalView {
@@ -282,7 +289,7 @@ func (q *proposalQueue) viewOf(
 					"approval resolves by deny, or by --as a namespaced id")
 		}
 	}
-	others, err := q.led.PendingProposalsForModel(p.Model)
+	others, err := q.led.PendingProposalsForModel(ctx, p.Model)
 	if err == nil {
 		for i := range others {
 			o := &others[i]
@@ -338,7 +345,7 @@ func (q *proposalQueue) approveHandler() http.Handler {
 		}
 		q.decideMu.Lock()
 		defer q.decideMu.Unlock()
-		p, ok := q.pending(w, body.Member, body.Model)
+		p, ok := q.pending(req.Context(), w, body.Member, body.Model)
 		if !ok {
 			return
 		}
@@ -364,6 +371,7 @@ func (q *proposalQueue) approveHandler() http.Handler {
 		// ever lands without the lock.
 		fresh := true
 		if _, err := q.led.DecideProposal(
+			req.Context(),
 			body.Member, body.Model, ledger.ProposalApproved, "", time.Now(),
 		); err != nil {
 			if !errors.Is(err, ledger.ErrNotPending) {
@@ -530,10 +538,11 @@ func (q *proposalQueue) denyHandler() http.Handler {
 		}
 		q.decideMu.Lock()
 		defer q.decideMu.Unlock()
-		if _, ok := q.pending(w, body.Member, body.Model); !ok {
+		if _, ok := q.pending(req.Context(), w, body.Member, body.Model); !ok {
 			return
 		}
 		if _, err := q.led.DecideProposal(
+			req.Context(),
 			body.Member, body.Model, ledger.ProposalDenied, body.Reason,
 			time.Now(),
 		); err != nil {
@@ -556,10 +565,11 @@ func (q *proposalQueue) denyHandler() http.Handler {
 }
 
 func (q *proposalQueue) pending(
+	ctx context.Context,
 	w http.ResponseWriter,
 	member, model string,
 ) (*ledger.ModelProposal, bool) {
-	p, err := q.led.PendingProposal(member, model)
+	p, err := q.led.PendingProposal(ctx, member, model)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return nil, false

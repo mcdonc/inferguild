@@ -14,6 +14,7 @@ package main
 // connected node, its runtime state, and the models it serves.
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -49,7 +50,7 @@ type fleetSlotJSON struct {
 
 func fleetHandler(
 	nodes func() []hub.Node,
-	memberOf func(nodeID string) string,
+	memberOf func(context.Context, string) string,
 	catalogIDs func() []string,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -62,7 +63,7 @@ func fleetHandler(
 		for _, n := range nodes() {
 			row := fleetNodeJSON{
 				ID:        n.ID,
-				Member:    memberOf(n.ID),
+				Member:    memberOf(req.Context(), n.ID),
 				Connected: n.Connected,
 				State:     n.State,
 				LastSeen:  n.LastSeen,
@@ -101,8 +102,8 @@ func mountFleetRoute(
 	}
 	view := fleetHandler(
 		h.Nodes,
-		func(nodeID string) string {
-			_, member, _, err := store.Lookup(nodeID)
+		func(ctx context.Context, nodeID string) string {
+			_, member, _, err := store.Lookup(ctx, nodeID)
 			if err != nil && s != nil {
 				// A fault is not an empty binding: the row keeps the
 				// member blank for this tick, and the fault is the

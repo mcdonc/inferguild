@@ -37,7 +37,7 @@ func identifyOf(
 		if !apikey.IsToken(tok) {
 			return "", "", false
 		}
-		member, label, ok, err := apiKeys.Lookup(tok)
+		member, label, ok, err := apiKeys.Lookup(req.Context(), tok)
 		if err != nil {
 			// A store fault refuses like an unknown — the
 			// credential claims nothing — but the fault is the
@@ -56,7 +56,7 @@ func identifyOf(
 			// fixed refusal and no oracle. A store that cannot be
 			// consulted refuses too: the credential stores' own
 			// fail-closed rule, kept.
-			system, err := led.IsSystem(member)
+			system, err := led.IsSystem(req.Context(), member)
 			if err != nil {
 				log.Error(
 					"system check failed; refusing the credential",
@@ -73,7 +73,7 @@ func identifyOf(
 			// Loud, not fatal: the metering insert and the floor
 			// gate surface a broken store at their own seams; the
 			// request still gets its member name.
-			if err := led.EnsureMember(member); err != nil {
+			if err := led.EnsureMember(req.Context(), member); err != nil {
 				log.Error(
 					"ledger member not ensured",
 					"member",

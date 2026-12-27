@@ -12,6 +12,7 @@ package main
 // retrievable.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -82,6 +83,7 @@ func TestInviteMailLane(t *testing.T) {
 }
 
 func TestFounderSelfExecutes(t *testing.T) {
+	ctx := context.Background()
 	sender := &fakeSender{}
 	srv, led, memberTokens := inviteHall(
 		t, generous(), "founder", sender, "founder", "ada",
@@ -101,7 +103,7 @@ func TestFounderSelfExecutes(t *testing.T) {
 		t.Fatalf("%d mails for the founder's mint; want one",
 			sender.callCount())
 	}
-	inv, err := led.Invitations()
+	inv, err := led.Invitations(ctx)
 	if err != nil || len(inv) != 1 ||
 		inv[0].Sponsor != "founder" || inv[0].Cosigner != "founder" {
 		t.Fatalf("attestation = %+v, %v; founder on both legs", inv, err)

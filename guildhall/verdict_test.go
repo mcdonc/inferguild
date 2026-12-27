@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -23,11 +24,12 @@ func newVerdictSurface(t *testing.T, sender mail.Sender) *surface {
 }
 
 func recordAddress(t *testing.T, s *surface) {
+	ctx := context.Background()
 	t.Helper()
-	if err := s.led.EnsureMember("daemon"); err != nil {
+	if err := s.led.EnsureMember(ctx, "daemon"); err != nil {
 		t.Fatalf("ensure daemon: %v", err)
 	}
-	if err := s.led.RecordAddress("daemon", "cy@example.com"); err != nil {
+	if err := s.led.RecordAddress(ctx, "daemon", "cy@example.com"); err != nil {
 		t.Fatalf("record address: %v", err)
 	}
 }
@@ -124,6 +126,7 @@ func TestVerdictAlreadyBlessedMail(t *testing.T) {
 }
 
 func TestVerdictDeniedLane(t *testing.T) {
+	ctx := context.Background()
 	s := serveScratch(t)
 	surf := newVerdictSurface(t,
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
@@ -154,7 +157,7 @@ func TestVerdictDeniedLane(t *testing.T) {
 		}
 	}
 	assertOneMail(t, s)
-	if _, pending := surf.led.PendingProposal(
+	if _, pending := surf.led.PendingProposal(ctx,
 		"daemon", "mistral-7b-q4",
 	); pending != nil {
 		t.Fatal("the denied draft is still in the queue")
@@ -227,6 +230,7 @@ func TestVerdictNamespacedID(t *testing.T) {
 }
 
 func TestVerdictNoAddressSkips(t *testing.T) {
+	ctx := context.Background()
 	surf := newVerdictSurface(t, &fakeSender{})
 	var sink lockedBuffer
 	surf.q.vm.log = bufferLogger(&sink)
@@ -253,12 +257,12 @@ func TestVerdictNoAddressSkips(t *testing.T) {
 			fake.callCount())
 	}
 
-	if _, pending := surf.led.PendingProposal(
+	if _, pending := surf.led.PendingProposal(ctx,
 		"daemon", "mistral-7b-q4",
 	); pending != nil {
 		t.Fatal("the denial did not stand without an address")
 	}
-	events, err := surf.led.Events("daemon")
+	events, err := surf.led.Events(ctx, "daemon")
 	if err != nil || len(events) != 1 ||
 		events[0].Kind != ledger.EventModelDenied {
 		t.Fatalf("the denial is not in the events: %v %+v", err, events)

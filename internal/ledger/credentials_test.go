@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -9,18 +10,19 @@ import (
 )
 
 func mintCode(t *testing.T, s *ledger.Store) int64 {
+	ctx := context.Background()
 	t.Helper()
 	seedMembers(t, s, "ada", "brin")
-	inv, err := s.DraftInvitation(
+	inv, err := s.DraftInvitation(ctx,
 		"cy", "cy@example.com", "climbing partner", "ada",
 	)
 	if err != nil {
 		t.Fatalf("DraftInvitation: %v", err)
 	}
-	if _, err := s.CosignInvitation(inv.ID, "brin"); err != nil {
+	if _, err := s.CosignInvitation(ctx, inv.ID, "brin"); err != nil {
 		t.Fatalf("CosignInvitation: %v", err)
 	}
-	minted, err := s.MintInvitation(
+	minted, err := s.MintInvitation(ctx,
 		inv.ID, "inv_TESTREDEEM", time.Now().Add(time.Hour),
 	)
 	if err != nil {
@@ -39,10 +41,11 @@ func countRows(t *testing.T, s *ledger.Store, q string, args ...any) int {
 }
 
 func TestGrantRedeemedMintsAtomically(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	id := mintCode(t, s)
 
-	if err := s.GrantRedeemed(id, "cy", "deadbeef", 0); err != nil {
+	if err := s.GrantRedeemed(ctx, id, "cy", "deadbeef", 0); err != nil {
 		t.Fatalf("GrantRedeemed: %v", err)
 	}
 	if got := countRows(t, s,
@@ -62,13 +65,14 @@ func TestGrantRedeemedMintsAtomically(t *testing.T) {
 }
 
 func TestGrantRedeemedSpentRollsBack(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	id := mintCode(t, s)
 
-	if err := s.GrantRedeemed(id, "cy", "hash_one", 0); err != nil {
+	if err := s.GrantRedeemed(ctx, id, "cy", "hash_one", 0); err != nil {
 		t.Fatalf("first GrantRedeemed: %v", err)
 	}
-	err := s.GrantRedeemed(id, "cy", "hash_two", 0)
+	err := s.GrantRedeemed(ctx, id, "cy", "hash_two", 0)
 	if !errors.Is(err, ledger.ErrInvitationSpent) {
 		t.Fatalf("second GrantRedeemed = %v; want ErrInvitationSpent", err)
 	}
@@ -84,16 +88,18 @@ func TestGrantRedeemedSpentRollsBack(t *testing.T) {
 }
 
 func TestGrantRedeemedNeedsMemberAndHash(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
-	if err := s.GrantRedeemed(1, "", "h", 0); err == nil {
+	if err := s.GrantRedeemed(ctx, 1, "", "h", 0); err == nil {
 		t.Fatal("empty member accepted")
 	}
-	if err := s.GrantRedeemed(1, "cy", "", 0); err == nil {
+	if err := s.GrantRedeemed(ctx, 1, "cy", "", 0); err == nil {
 		t.Fatal("empty fingerprint accepted")
 	}
 }
 
 func TestDisableMemberSweepsAll(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	seedMembers(t, s, "cy")
 	if _, err := s.DB().Exec(`INSERT INTO member_tokens` +
@@ -111,7 +117,7 @@ func TestDisableMemberSweepsAll(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mt, ak, nt, err := s.DisableMember("cy")
+	mt, ak, nt, err := s.DisableMember(ctx, "cy")
 	if err != nil {
 		t.Fatalf("DisableMember: %v", err)
 	}
@@ -119,7 +125,7 @@ func TestDisableMemberSweepsAll(t *testing.T) {
 		t.Fatalf("counts = %d %d %d; want 1 1 1", mt, ak, nt)
 	}
 
-	mt, ak, nt, err = s.DisableMember("cy")
+	mt, ak, nt, err = s.DisableMember(ctx, "cy")
 	if err != nil {
 		t.Fatalf("second DisableMember: %v", err)
 	}

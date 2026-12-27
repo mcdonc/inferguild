@@ -213,8 +213,9 @@ type serverCfg struct {
 func openNodeStore(
 	log *slog.Logger, cfg serverCfg, led *ledger.Store,
 ) *credstore.NodeTokens {
+	ctx := context.Background()
 	if n, err := credstore.ImportNodeTokensFile(
-		led, cfg.nodeTokensPath,
+		ctx, led, cfg.nodeTokensPath,
 	); err != nil {
 		log.Error("the node-token seed import failed", "err", err)
 		return nil
@@ -222,7 +223,7 @@ func openNodeStore(
 		log.Info("seeded node-token hashes from the file into the "+
 			"ledger", "count", n)
 	}
-	if ids, err := credstore.MigrateNodeTokenFingerprints(led); err != nil {
+	if ids, err := credstore.MigrateNodeTokenFingerprints(ctx, led); err != nil {
 		log.Error("the node credential fingerprint migration failed",
 			"err", err)
 		return nil
@@ -707,11 +708,15 @@ func openLedger(path string) (*ledger.Store, error) {
 	if path == "" {
 		return nil, nil
 	}
-	s, err := ledger.Open(path)
+	// Boot rides a context of its own: it runs before any request
+	// and before the shutdown handle exists, so there is nothing to
+	// inherit and nothing that cancels it yet.
+	ctx := context.Background()
+	s, err := ledger.Open(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.EnsureMember("dev"); err != nil {
+	if err := s.EnsureMember(ctx, "dev"); err != nil {
 		s.Close()
 		return nil, err
 	}

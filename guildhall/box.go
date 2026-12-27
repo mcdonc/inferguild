@@ -24,13 +24,14 @@ func runBox(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		_ = cmd.Usage()
 		return 2
 	}
-	s, err := ledger.Open(ledgerPath)
+	ctx := cmd.Context()
+	s, err := ledger.Open(ctx, ledgerPath)
 	if err != nil {
 		log.Error("guildhall: box: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
-	bal, err := s.Balance(ledger.BoxMember)
+	bal, err := s.Balance(ctx, ledger.BoxMember)
 	if err != nil {
 		log.Error("guildhall: box: reading the balance", "err", err)
 		return 1

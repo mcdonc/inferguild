@@ -90,7 +90,7 @@ func (c *absenceCfg) validate() error {
 type absenceSweeper struct {
 	nodes     func() []hub.Node
 	cataloged func() []string
-	memberOf  func(nodeID string) (member string, ok bool, err error)
+	memberOf  func(context.Context, string) (member string, ok bool, err error)
 	led       *ledger.Store
 	sender    mail.Sender
 	founder   string
@@ -103,6 +103,17 @@ type absenceSweeper struct {
 
 func (s *absenceSweeper) stopped() bool {
 	return s.ctx != nil && s.ctx.Err() != nil
+}
+
+// absenceCtx resolves the context the absence sweep's queries ride:
+// the shutdown handle startAbsenceSweep installs, so a shutdown
+// cuts a sweep mid-query. A sweeper built without that handle (the
+// tests drive the sweep directly) rides a context of its own.
+func (s *absenceSweeper) absenceCtx() context.Context {
+	if s.ctx != nil {
+		return s.ctx
+	}
+	return context.Background()
 }
 
 func absenceSweeperOf(
@@ -146,9 +157,9 @@ func catalogIDsOf(cat *catalog.Service) func() []string {
 
 func memberBindingOf(
 	store identity.Store,
-) func(nodeID string) (string, bool, error) {
-	return func(nodeID string) (string, bool, error) {
-		_, member, ok, err := store.Lookup(nodeID)
+) func(context.Context, string) (string, bool, error) {
+	return func(ctx context.Context, nodeID string) (string, bool, error) {
+		_, member, ok, err := store.Lookup(ctx, nodeID)
 		return member, ok, err
 	}
 }
@@ -199,7 +210,7 @@ type absenceTick struct {
 // "nobody's node" would delete episodes and seen rows for a
 // node that may still be bound (#412).
 func (s *absenceSweeper) untracked(nodeID string) (bool, error) {
-	member, ok, err := s.memberOf(nodeID)
+	member, ok, err := s.memberOf(s.absenceCtx(), nodeID)
 	if err != nil {
 		return false, err
 	}
@@ -248,13 +259,13 @@ func (s *absenceSweeper) snapshot() *absenceTick {
 }
 
 func (s *absenceSweeper) forgetUntracked(t *absenceTick) {
-	eps, err := s.led.AbsenceEpisodes()
+	eps, err := s.led.AbsenceEpisodes(s.absenceCtx())
 	if err != nil {
 		s.log.Warn("absence episode list failed", "err", err)
 		return
 	}
 	s.forgetEpisodes(eps, t)
-	rows, err := s.led.AbsenceSeen()
+	rows, err := s.led.AbsenceSeen(s.absenceCtx())
 	if err != nil {
 		s.log.Warn("absence seen list failed", "err", err)
 		return
@@ -311,7 +322,7 @@ func (s *absenceSweeper) forgetSeenRows(
 				continue
 			}
 			if un {
-				if err := s.led.DropAbsenceSeen(r.Node, ""); err != nil {
+				if err := s.led.DropAbsenceSeen(s.absenceCtx(), r.Node, ""); err != nil {
 					s.log.Warn("absence forget failed", "what", "seen node",
 						"a", r.Node, "b", "", "err", err)
 				}
@@ -328,11 +339,11 @@ func (s *absenceSweeper) drop(what, a, b string) {
 	var err error
 	switch {
 	case b == "":
-		err = s.led.DropAbsenceNode(a)
+		err = s.led.DropAbsenceNode(s.absenceCtx(), a)
 	case what == "seen model":
-		err = s.led.DropAbsenceSeen(a, b)
+		err = s.led.DropAbsenceSeen(s.absenceCtx(), a, b)
 	default:
-		err = s.led.DropAbsenceEpisode(a, b)
+		err = s.led.DropAbsenceEpisode(s.absenceCtx(), a, b)
 	}
 	if err != nil {
 		s.log.Warn("absence forget failed", "what", what, "a", a, "b", b,
@@ -367,14 +378,14 @@ func (s *absenceSweeper) observe(t *absenceTick) {
 }
 
 func (s *absenceSweeper) setSeen(node, model string, at time.Time) {
-	if err := s.led.SetAbsenceSeen(node, model, at); err != nil {
+	if err := s.led.SetAbsenceSeen(s.absenceCtx(), node, model, at); err != nil {
 		s.log.Warn("absence observe failed", "node", node, "model", model,
 			"err", err)
 	}
 }
 
 func (s *absenceSweeper) reload(t *absenceTick) error {
-	rows, err := s.led.AbsenceSeen()
+	rows, err := s.led.AbsenceSeen(s.absenceCtx())
 	if err != nil {
 		return err
 	}
@@ -454,7 +465,7 @@ func (s *absenceSweeper) ownerEpisodes(
 	perNode map[string]*quiet,
 	undecided map[string]bool,
 ) (map[string]ledger.AbsenceEpisode, map[string][]string) {
-	eps, err := s.led.AbsenceEpisodes()
+	eps, err := s.led.AbsenceEpisodes(s.absenceCtx())
 	if err != nil {
 		s.log.Warn("absence owner pass skipped", "err", err)
 		return nil, nil
@@ -467,7 +478,7 @@ func (s *absenceSweeper) ownerEpisodes(
 	}
 	pending := make(map[string][]string) // member → nodes to mail
 	for node, q := range perNode {
-		member, _, merr := s.memberOf(node)
+		member, _, merr := s.memberOf(s.absenceCtx(), node)
 		if merr != nil {
 			// The quiet verdict stood on this tick's earlier read; a
 			// fault between the two leaves the mail keyed to no member,
@@ -486,13 +497,13 @@ func (s *absenceSweeper) ownerEpisodes(
 				Kind:     ledger.AbsenceNode,
 				OpenedAt: q.since,
 			}
-			if err := s.led.SetAbsenceEpisode(ep); err != nil {
+			if err := s.led.SetAbsenceEpisode(s.absenceCtx(), ep); err != nil {
 				s.log.Warn("absence episode open failed", "node", node,
 					"err", err)
 				continue
 			}
 			nodeEps[node] = ep
-			if _, has, _ := s.led.AddressOf(member); !has {
+			if _, has, _ := s.led.AddressOf(s.absenceCtx(), member); !has {
 				s.log.Info(
 					"absence owner mail skipped: no address on file — "+
 						"the episode stays open",
@@ -541,7 +552,7 @@ func (s *absenceSweeper) mailOwners(
 	pending map[string][]string,
 ) {
 	for member, nodes := range pending {
-		to, ok, err := s.led.AddressOf(member)
+		to, ok, err := s.led.AddressOf(s.absenceCtx(), member)
 		if err != nil {
 			s.log.Warn("absence owner mail skipped: the address lookup "+
 				"failed", "member", member, "err", err)
@@ -550,7 +561,7 @@ func (s *absenceSweeper) mailOwners(
 		if !ok {
 			continue // logged once, when the episode opened
 		}
-		day, capped, err := s.led.AbsenceOwnerMailDay(member)
+		day, capped, err := s.led.AbsenceOwnerMailDay(s.absenceCtx(), member)
 		if err != nil {
 			s.log.Warn("absence owner mail skipped: the cap lookup "+
 				"failed", "member", member, "err", err)
@@ -577,7 +588,9 @@ func (s *absenceSweeper) mailOwners(
 		}
 		s.log.Info("absence owner mail mailed",
 			"to", to, "member", member, "nodes", strings.Join(nodes, ","))
-		if err := s.led.SetAbsenceOwnerMailDay(member, t.today); err != nil {
+		if err := s.led.SetAbsenceOwnerMailDay(
+			s.absenceCtx(), member, t.today,
+		); err != nil {
 			s.log.Warn("absence owner cap write failed", "member", member,
 				"err", err)
 		}
@@ -590,7 +603,7 @@ func (s *absenceSweeper) mailOwners(
 		for _, node := range nodes {
 			ep := nodeEps[node]
 			ep.MailedAt = t.now
-			if err := s.led.SetAbsenceEpisode(ep); err != nil {
+			if err := s.led.SetAbsenceEpisode(s.absenceCtx(), ep); err != nil {
 				s.log.Warn("absence episode mail write failed",
 					"node", node, "err", err)
 			}
@@ -625,7 +638,7 @@ func (s *absenceSweeper) perNodeLines(
 
 func (s *absenceSweeper) sweepFounder(t *absenceTick) {
 	served, lastBy := s.founderFacts(t)
-	eps, err := s.led.AbsenceEpisodes()
+	eps, err := s.led.AbsenceEpisodes(s.absenceCtx())
 	if err != nil {
 		s.log.Warn("absence founder pass skipped", "err", err)
 		return
@@ -702,13 +715,13 @@ func (s *absenceSweeper) founderRing(
 			Detail:   info.node,
 			OpenedAt: info.at,
 		}
-		if err := s.led.SetAbsenceEpisode(ep); err != nil {
+		if err := s.led.SetAbsenceEpisode(s.absenceCtx(), ep); err != nil {
 			s.log.Warn("absence episode open failed", "model", m,
 				"err", err)
 			return
 		}
 	}
-	member, _, _ := s.memberOf(ep.Detail)
+	member, _, _ := s.memberOf(s.absenceCtx(), ep.Detail)
 	subject, body := founderAbsenceMail(
 		s.guild, m, ep.OpenedAt, ep.Detail, member,
 	)
@@ -723,7 +736,7 @@ func (s *absenceSweeper) founderRing(
 	s.log.Info("absence founder mail mailed",
 		"to", s.founder, "model", m)
 	ep.MailedAt = t.now
-	if err := s.led.SetAbsenceEpisode(ep); err != nil {
+	if err := s.led.SetAbsenceEpisode(s.absenceCtx(), ep); err != nil {
 		s.log.Warn("absence episode mail write failed", "model", m,
 			"err", err)
 	}

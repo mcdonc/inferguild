@@ -22,12 +22,12 @@ import (
 // store's fixed-width UTC shape, so the load order is the window's
 // own order.
 func (s *Store) ReliabilityLoad(
-	since time.Time,
+	ctx context.Context, since time.Time,
 ) ([]reliability.Bucket, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows, err := s.q.ListReliabilityBuckets(
-		context.Background(), formatTS(since),
+		ctx, formatTS(since),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: reliability load: %w", err)
@@ -55,10 +55,13 @@ func (s *Store) ReliabilityLoad(
 
 // ReliabilitySave upserts one bucket's totals — the tracker's
 // in-memory totals are authoritative, and the row is replaced whole.
-func (s *Store) ReliabilitySave(b reliability.Bucket) error {
+func (s *Store) ReliabilitySave(
+	ctx context.Context,
+	b reliability.Bucket,
+) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.q.UpsertReliabilityBucket(context.Background(),
+	if err := s.q.UpsertReliabilityBucket(ctx,
 		queries.UpsertReliabilityBucketParams{
 			Node:         b.Node,
 			Bucket:       formatTS(b.Start),
@@ -76,11 +79,13 @@ func (s *Store) ReliabilitySave(b reliability.Bucket) error {
 // ReliabilityPruneBefore deletes every bucket opening before t and
 // returns how many it removed — the window's fade at the store's
 // end. Zero is a normal answer, the same as every other window read.
-func (s *Store) ReliabilityPruneBefore(t time.Time) (int64, error) {
+func (s *Store) ReliabilityPruneBefore(
+	ctx context.Context, t time.Time,
+) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n, err := s.q.DeleteReliabilityBucketsBefore(
-		context.Background(), formatTS(t),
+		ctx, formatTS(t),
 	)
 	if err != nil {
 		return 0, fmt.Errorf("ledger: reliability prune: %w", err)

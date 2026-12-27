@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,11 +12,12 @@ import (
 )
 
 func TestRestoredJournalStaysAppendOnly(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
-	if err := s.EnsureMember("alice"); err != nil {
+	if err := s.EnsureMember(ctx, "alice"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	id, err := s.Append(
+	id, err := s.Append(ctx,
 		Entry{
 			Debit:  "alice",
 			Credit: "alice",
@@ -31,15 +33,15 @@ func TestRestoredJournalStaysAppendOnly(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	snap, err := s.Snapshot(dir)
+	snap, err := s.Snapshot(ctx, dir)
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
 	dest := filepath.Join(t.TempDir(), "ledger.db")
-	if err := Restore(snap, dest); err != nil {
+	if err := Restore(ctx, snap, dest); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
-	r, err := Open(dest)
+	r, err := Open(ctx, dest)
 	if err != nil {
 		t.Fatalf("Open restored: %v", err)
 	}
@@ -62,7 +64,7 @@ func TestRestoredJournalStaysAppendOnly(t *testing.T) {
 		}
 	}
 
-	entries, err := r.Entries()
+	entries, err := r.Entries(ctx)
 	if err != nil || len(entries) != 1 || entries[0].Groats != 5 {
 		t.Fatalf(
 			"restored entries after refused rewrites = %+v, %v; want the one "+
@@ -74,6 +76,7 @@ func TestRestoredJournalStaysAppendOnly(t *testing.T) {
 }
 
 func TestSnapshotRefusesACollidingName(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
 	dir := t.TempDir()
 
@@ -85,7 +88,7 @@ func TestSnapshotRefusesACollidingName(t *testing.T) {
 	if err := os.WriteFile(taken, []byte("an older snapshot"), 0o600); err != nil {
 		t.Fatalf("seed the colliding file: %v", err)
 	}
-	_, err := s.Snapshot(dir)
+	_, err := s.Snapshot(ctx, dir)
 	if err == nil || !strings.Contains(err.Error(), "name is taken") {
 		t.Fatalf(
 			"Snapshot over a taken name = %v; want the collision refusal",
@@ -99,11 +102,12 @@ func TestSnapshotRefusesACollidingName(t *testing.T) {
 }
 
 func TestPruneSnapshotsSkipsForeignFiles(t *testing.T) {
+	ctx := context.Background()
 	s, _ := openInternal(t)
 	dir := t.TempDir()
 	var snaps []string
 	for i := 0; i < 3; i++ {
-		snap, err := s.Snapshot(dir)
+		snap, err := s.Snapshot(ctx, dir)
 		if err != nil {
 			t.Fatalf("Snapshot #%d: %v", i+1, err)
 		}

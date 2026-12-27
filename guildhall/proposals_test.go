@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -40,6 +41,7 @@ type surface struct {
 }
 
 func newSurface(t *testing.T) *surface {
+	ctx := context.Background()
 	t.Helper()
 	dir := t.TempDir()
 	catPath := filepath.Join(dir, "catalog.json")
@@ -86,12 +88,12 @@ func newSurface(t *testing.T) *surface {
 	if werr := os.WriteFile(pubPath, pubPEM, 0o644); werr != nil {
 		t.Fatalf("write public half: %v", werr)
 	}
-	led, err := ledger.Open(filepath.Join(dir, "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(dir, "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
-	if err := led.EnsureMember("daemon"); err != nil {
+	if err := led.EnsureMember(ctx, "daemon"); err != nil {
 		t.Fatalf("ensure member: %v", err)
 	}
 	catSvc, err := catalog.Open(catalog.Config{
@@ -108,7 +110,7 @@ func newSurface(t *testing.T) *surface {
 		"n_bound":  "ntok_bound",
 		"n_daemon": "ntok_daemon",
 	})
-	if err := nodes.Bind("n_daemon", "daemon"); err != nil {
+	if err := nodes.Bind(ctx, "n_daemon", "daemon"); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
 	mux := http.NewServeMux()
@@ -125,23 +127,24 @@ func newSurface(t *testing.T) *surface {
 
 func (s *surface) propose(
 	member, model string,
-	c byte, ctx, size int,
+	c byte, contextWindow, size int,
 ) {
 	s.t.Helper()
-	if err := s.led.EnsureMember(member); err != nil {
+	ctx := s.t.Context()
+	if err := s.led.EnsureMember(ctx, member); err != nil {
 		s.t.Fatalf("ensure %s: %v", member, err)
 	}
 	p := &protocol.ModelPropose{
 		Model:     model,
 		Container: "gguf",
 		Quant:     "q4_k_m",
-		Context:   ctx,
+		Context:   contextWindow,
 		Engine:    "llama.cpp",
 		Files: []protocol.ModelFile{{
 			Name: model + ".gguf", SHA256: hexOf(c), Bytes: int64(size),
 		}},
 	}
-	if _, err := s.led.ProposeModel(
+	if _, err := s.led.ProposeModel(ctx,
 		member, "n_"+member, p, time.Now(),
 	); err != nil {
 		s.t.Fatalf("propose %s: %v", model, err)
@@ -302,6 +305,7 @@ func TestApproveExplicitPolicy(t *testing.T) {
 }
 
 func TestApproveAlreadyBlessed(t *testing.T) {
+	ctx := context.Background()
 	s := newSurface(t)
 	s.propose("daemon", "glm-4.7-flash", 'b', 131072, 200)
 
@@ -318,7 +322,7 @@ func TestApproveAlreadyBlessed(t *testing.T) {
 	if !result.AlreadyBlessed {
 		t.Fatalf("same bytes did not read as already blessed: %+v", result)
 	}
-	if again, _ := s.led.PendingProposal(
+	if again, _ := s.led.PendingProposal(ctx,
 		"daemon", "glm-4.7-flash",
 	); again != nil {
 		t.Fatal("the queue row was not resolved")
@@ -391,6 +395,7 @@ func TestQueueShowsCollision(t *testing.T) {
 }
 
 func TestDenyPins(t *testing.T) {
+	ctx := context.Background()
 	s := newSurface(t)
 	s.propose("daemon", "mistral-7b-q4", 'd', 32768, 1000)
 
@@ -408,12 +413,12 @@ func TestDenyPins(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("deny: %d: %s", status, body)
 	}
-	if _, pending := s.led.PendingProposal(
+	if _, pending := s.led.PendingProposal(ctx,
 		"daemon", "mistral-7b-q4",
 	); pending != nil {
 		t.Fatal("the denied draft is still in the queue")
 	}
-	events, err := s.led.Events("daemon")
+	events, err := s.led.Events(ctx, "daemon")
 	if err != nil || len(events) != 1 {
 		t.Fatalf("events: %v %+v", err, events)
 	}
@@ -429,6 +434,7 @@ func TestDenyPins(t *testing.T) {
 }
 
 func TestIntakeAttributes(t *testing.T) {
+	ctx := context.Background()
 	s := newSurface(t)
 	p := &protocol.ModelPropose{
 		Model:     "qwen3-14b-q4",
@@ -446,19 +452,19 @@ func TestIntakeAttributes(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
-			pending, _ := s.led.PendingProposals()
+			pending, _ := s.led.PendingProposals(ctx)
 			if len(pending) == want {
 				return pending
 			}
 			time.Sleep(5 * time.Millisecond)
 		}
-		pending, _ := s.led.PendingProposals()
+		pending, _ := s.led.PendingProposals(ctx)
 		return pending
 	}
 
 	s.intake("n_ghost", p)
 	time.Sleep(100 * time.Millisecond)
-	pending, _ := s.led.PendingProposals()
+	pending, _ := s.led.PendingProposals(ctx)
 	if len(pending) != 0 {
 		t.Fatalf("an unbound draft queued under %q", pending[0].Member)
 	}
@@ -531,6 +537,7 @@ func TestSuggestTierPrice(t *testing.T) {
 }
 
 func TestProposalRoutesFounderGated(t *testing.T) {
+	ctx := context.Background()
 	s := newSurface(t)
 	dir := t.TempDir()
 	memberTokens, err := membertoken.CreateFile(
@@ -539,14 +546,14 @@ func TestProposalRoutesFounderGated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("membertoken.CreateFile: %v", err)
 	}
-	if err := s.led.EnsureMember("ada"); err != nil {
+	if err := s.led.EnsureMember(ctx, "ada"); err != nil {
 		t.Fatalf("EnsureMember(ada): %v", err)
 	}
-	adaToken, err := memberTokens.Issue("ada")
+	adaToken, err := memberTokens.Issue(ctx, "ada")
 	if err != nil {
 		t.Fatalf("Issue(ada): %v", err)
 	}
-	founderKey, err := memberTokens.Issue("founder")
+	founderKey, err := memberTokens.Issue(ctx, "founder")
 	if err != nil {
 		t.Fatalf("Issue(founder): %v", err)
 	}

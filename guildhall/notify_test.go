@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"log/slog"
 	"net"
 	"strings"
@@ -138,9 +139,10 @@ func bufferLogger(b *lockedBuffer) *slog.Logger {
 }
 
 func laneFixtures(t *testing.T) (identity.Store, *ledger.Store) {
+	ctx := context.Background()
 	t.Helper()
-	led, err := ledger.Open(
-		t.TempDir() + "/ledger.db",
+	led, err := ledger.Open(ctx,
+		t.TempDir()+"/ledger.db",
 	)
 	if err != nil {
 		t.Fatalf("ledger: %v", err)
@@ -149,7 +151,7 @@ func laneFixtures(t *testing.T) (identity.Store, *ledger.Store) {
 	nodes := identity.NewMap(map[string]string{
 		"n_daemon": "ntok_daemon",
 	})
-	if err := nodes.Bind("n_daemon", "daemon"); err != nil {
+	if err := nodes.Bind(ctx, "n_daemon", "daemon"); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
 	return nodes, led
@@ -169,6 +171,7 @@ func laneFrame() *protocol.ModelPropose {
 }
 
 func TestFounderMailLane(t *testing.T) {
+	ctx := context.Background()
 	s := serveScratch(t)
 	nodes, led := laneFixtures(t)
 	fm := &founderMail{
@@ -210,7 +213,7 @@ func TestFounderMailLane(t *testing.T) {
 		t.Errorf("mail lacks the set digest %q:\n%s", digest, msg.data)
 	}
 
-	p, err := led.PendingProposal("daemon", "qwen3-14b-q4")
+	p, err := led.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
 	if err != nil || p == nil {
 		t.Fatalf("the mailed draft is not queued: %v, %v", p, err)
 	}
@@ -227,6 +230,7 @@ func TestFounderMailLane(t *testing.T) {
 }
 
 func TestFounderMailDeadRelay(t *testing.T) {
+	ctx := context.Background()
 	nodes, led := laneFixtures(t)
 	var sink lockedBuffer
 	log := bufferLogger(&sink)
@@ -248,11 +252,11 @@ func TestFounderMailDeadRelay(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 
-	p, err := led.PendingProposal("daemon", "qwen3-14b-q4")
+	p, err := led.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
 	if err != nil || p == nil {
 		t.Fatalf("the proposal did not survive the dead relay: %v, %v", p, err)
 	}
-	if _, err := led.DecideProposal(
+	if _, err := led.DecideProposal(ctx,
 		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
 	); err != nil {
 		t.Fatalf("the queued draft is not approvable: %v", err)
@@ -263,6 +267,7 @@ func TestFounderMailDeadRelay(t *testing.T) {
 // doorbell is nil and the intake queues exactly as before — no
 // send, no panic.
 func TestFounderMailOff(t *testing.T) {
+	ctx := context.Background()
 	if fm := founderMailOf(
 		notifyCfg{}, "", "g", discardLogger(),
 	); fm != nil {
@@ -274,7 +279,7 @@ func TestFounderMailOff(t *testing.T) {
 	intake("n_daemon", laneFrame())
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		p, err := led.PendingProposal("daemon", "qwen3-14b-q4")
+		p, err := led.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
 		if err == nil && p != nil {
 			return
 		}

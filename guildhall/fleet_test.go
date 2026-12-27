@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -41,7 +42,7 @@ func fleetSeed() []hub.Node {
 	}
 }
 
-func fleetBound(nodeID string) string {
+func fleetBound(_ context.Context, nodeID string) string {
 	switch nodeID {
 	case "node-1":
 		return "alice"
@@ -107,7 +108,7 @@ func TestFleetHandlerShape(t *testing.T) {
 func TestFleetHandlerMethod(t *testing.T) {
 	h := fleetHandler(
 		func() []hub.Node { return nil },
-		func(string) string { return "" },
+		func(context.Context, string) string { return "" },
 		func() []string { return nil },
 	)
 	rec := httptest.NewRecorder()
@@ -120,7 +121,7 @@ func TestFleetHandlerMethod(t *testing.T) {
 func TestFleetHandlerEmpty(t *testing.T) {
 	h := fleetHandler(
 		func() []hub.Node { return nil },
-		func(string) string { return "" },
+		func(context.Context, string) string { return "" },
 		func() []string { return nil },
 	)
 	rec := httptest.NewRecorder()
@@ -133,16 +134,17 @@ func TestFleetHandlerEmpty(t *testing.T) {
 }
 
 func TestFleetRouteIsMembersOnly(t *testing.T) {
+	ctx := context.Background()
 	if memberGateOf(nil) != nil {
 		t.Error("memberGateOf(nil) is a gate, want nil (dev posture)")
 	}
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	defer led.Close()
-	if err := led.EnsureMember("ada"); err != nil {
+	if err := led.EnsureMember(ctx, "ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 	memberTokens := credstore.NewMemberTokens(led)

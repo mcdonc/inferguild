@@ -1,15 +1,17 @@
 package ledger_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
 func TestFlaggedJobsIsTheReviewQueue(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	for _, m := range []string{"alice", "bob"} {
-		if err := s.EnsureMember(m); err != nil {
+		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
@@ -22,11 +24,11 @@ func TestFlaggedJobsIsTheReviewQueue(t *testing.T) {
 			Output: 300, Sharpened: true},
 	}
 	for _, m := range rows {
-		if err := s.InsertMetered(m); err != nil {
+		if err := s.InsertMetered(ctx, m); err != nil {
 			t.Fatalf("InsertMetered %s: %v", m.Job, err)
 		}
 	}
-	got, err := s.FlaggedJobs()
+	got, err := s.FlaggedJobs(ctx)
 	if err != nil {
 		t.Fatalf("FlaggedJobs: %v", err)
 	}

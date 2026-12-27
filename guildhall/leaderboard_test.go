@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,20 +19,21 @@ import (
 )
 
 func seedBoard(t *testing.T, path string) {
+	ctx := context.Background()
 	t.Helper()
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	for _, m := range []string{"alice", "bob", "carol", "dave", "dev"} {
-		if err := led.EnsureMember(m); err != nil {
+		if err := led.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
 	}
 
 	earnBoard := func(member string, groats int64) {
 		t.Helper()
-		if _, err := led.Append(ledger.Entry{
+		if _, err := led.Append(ctx, ledger.Entry{
 			Debit: "dev", Credit: member, Groats: groats, Kind: "earn",
 		}); err != nil {
 			t.Fatalf("append earn %s: %v", member, err)
@@ -39,12 +41,12 @@ func seedBoard(t *testing.T, path string) {
 	}
 	earnBoard("alice", 100)
 	earnBoard("bob", 30)
-	if _, err := led.Gift(
+	if _, err := led.Gift(ctx,
 		"alice", ledger.BoxMember, 40, "box", -100,
 	); err != nil {
 		t.Fatalf("gift into the box: %v", err)
 	}
-	if _, err := led.Gift("bob", "carol", 10, "thanks", -100); err != nil {
+	if _, err := led.Gift(ctx, "bob", "carol", 10, "thanks", -100); err != nil {
 		t.Fatalf("gift to carol: %v", err)
 	}
 	if err := led.Close(); err != nil {
@@ -53,24 +55,25 @@ func seedBoard(t *testing.T, path string) {
 }
 
 func seedFullBoard(t *testing.T, path string) {
+	ctx := context.Background()
 	t.Helper()
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	for i := 1; i <= 12; i++ {
 		name := fmt.Sprintf("m%02d", i)
-		if err := led.EnsureMember(name); err != nil {
+		if err := led.EnsureMember(ctx, name); err != nil {
 			t.Fatalf("EnsureMember %s: %v", name, err)
 		}
 		earnBoardLedger(t, led, name, int64(i))
-		if _, err := led.Gift(
+		if _, err := led.Gift(ctx,
 			name, ledger.BoxMember, int64(i), "release", -100,
 		); err != nil {
 			t.Fatalf("gift into the box: %v", err)
 		}
 	}
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("EnsureMember dev: %v", err)
 	}
 	if err := led.Close(); err != nil {
@@ -81,11 +84,12 @@ func seedFullBoard(t *testing.T, path string) {
 func earnBoardLedger(
 	t *testing.T, led *ledger.Store, member string, groats int64,
 ) {
+	ctx := context.Background()
 	t.Helper()
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("EnsureMember dev: %v", err)
 	}
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: member, Groats: groats, Kind: "earn",
 	}); err != nil {
 		t.Fatalf("append earn %s: %v", member, err)
@@ -93,9 +97,10 @@ func earnBoardLedger(
 }
 
 func TestLeaderboardRoute(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	seedBoard(t, path)
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen ledger: %v", err)
 	}
@@ -163,9 +168,10 @@ func TestLeaderboardRoute(t *testing.T) {
 }
 
 func TestLeaderboardRouteCutsAtTen(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	seedFullBoard(t, path)
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen ledger: %v", err)
 	}
@@ -269,12 +275,13 @@ func TestLeaderboardCLIEmpty(t *testing.T) {
 }
 
 func TestLeaderboardRouteIsMembersOnly(t *testing.T) {
+	ctx := context.Background()
 	if memberGateOf(nil) != nil {
 		t.Error("memberGateOf(nil) is a gate, want nil (dev loop posture)")
 	}
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	seedBoard(t, path)
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen ledger: %v", err)
 	}
@@ -321,12 +328,13 @@ func TestLeaderboardRouteIsMembersOnly(t *testing.T) {
 }
 
 func seedSideColumn(t *testing.T, led *ledger.Store) {
+	ctx := context.Background()
 	t.Helper()
 	nodes := credstore.NewNodeTokens(led)
 	for _, bd := range []struct{ node, member string }{
 		{"n1", "alice"}, {"n2", "alice"}, {"n3", "bob"},
 	} {
-		if err := nodes.MintBound(
+		if err := nodes.MintBound(ctx,
 			bd.node, "ntok_"+bd.node+"_secret", bd.member, "",
 		); err != nil {
 			t.Fatalf("MintBound %s: %v", bd.node, err)
@@ -347,16 +355,17 @@ func seedSideColumn(t *testing.T, led *ledger.Store) {
 			AdvertisedMs: 100_000, OfferedMs: 100_000,
 			Completed: 9, Interrupted: 9, Transitions: 1},
 	} {
-		if err := led.ReliabilitySave(b); err != nil {
+		if err := led.ReliabilitySave(ctx, b); err != nil {
 			t.Fatalf("ReliabilitySave %s: %v", b.Node, err)
 		}
 	}
 }
 
 func TestLeaderboardRouteSideColumn(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	seedBoard(t, path)
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen ledger: %v", err)
 	}
@@ -418,9 +427,10 @@ func TestLeaderboardRouteSideColumn(t *testing.T) {
 }
 
 func TestLeaderboardCLISideColumn(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	seedBoard(t, path)
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen ledger: %v", err)
 	}
@@ -450,21 +460,28 @@ func TestLeaderboardCLISideColumn(t *testing.T) {
 }
 
 func TestLeaderboardCLINeverAdvertisedWithJobs(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	seedBoard(t, path)
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen ledger: %v", err)
 	}
-	if err := led.EnsureMember("erin"); err != nil {
+	if err := led.EnsureMember(ctx, "erin"); err != nil {
 		t.Fatalf("EnsureMember erin: %v", err)
 	}
 	nodes := credstore.NewNodeTokens(led)
-	if err := nodes.MintBound("n5", "ntok_n5_secret", "erin", ""); err != nil {
+	if err := nodes.MintBound(
+		ctx,
+		"n5",
+		"ntok_n5_secret",
+		"erin",
+		"",
+	); err != nil {
 		t.Fatalf("MintBound n5: %v", err)
 	}
 	start := time.Now().UTC().Truncate(time.Hour)
-	if err := led.ReliabilitySave(reliability.Bucket{
+	if err := led.ReliabilitySave(ctx, reliability.Bucket{
 		Node: "n5", Start: start,
 		AdvertisedMs: 0, OfferedMs: 0,
 		Completed: 2, Interrupted: 1, Transitions: 1,

@@ -25,6 +25,7 @@
 package apikey
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -88,11 +89,13 @@ type entry struct {
 // rule); an ownership check answers the unknown key its 404 and
 // the fault its 500.
 type Store interface {
-	Issue(member, label string) (string, error)
-	Lookup(presented string) (member, label string, ok bool, err error)
-	Revoke(presented string) error
-	RevokeLabeled(member, label string) (int, error)
-	RevokeMember(member string) (int, error)
+	Issue(ctx context.Context, member, label string) (string, error)
+	Lookup(
+		ctx context.Context, presented string,
+	) (member, label string, ok bool, err error)
+	Revoke(ctx context.Context, presented string) error
+	RevokeLabeled(ctx context.Context, member, label string) (int, error)
+	RevokeMember(ctx context.Context, member string) (int, error)
 }
 
 // Mint mints an API key and its storage hash without touching a
@@ -128,7 +131,9 @@ func NewMap(m map[string]entry) *Map {
 // Issue mints a token for member and records its hash under label.
 // The plaintext is returned once — nothing in the store can
 // reproduce it.
-func (s *Map) Issue(member, label string) (string, error) {
+func (s *Map) Issue(
+	ctx context.Context, member, label string,
+) (string, error) {
 	tok, h, err := generate(member, label)
 	if err != nil {
 		return "", err
@@ -148,7 +153,7 @@ func (s *Map) Issue(member, label string) (string, error) {
 // with the same 401 (no oracle). err stays nil: the map holds no
 // store that can fault (#412).
 func (s *Map) Lookup(
-	presented string,
+	ctx context.Context, presented string,
 ) (member, label string, ok bool, err error) {
 	if presented == "" {
 		return "", "", false, nil
@@ -175,7 +180,7 @@ var ErrNoneToRevoke = errors.New(
 // ErrNoneToRevoke — the operator's typo should not succeed silently
 // (membertoken.Store's rule, kept here). Nothing else moves: the
 // member token, the account, and the member's other API keys stand.
-func (s *Map) Revoke(presented string) error {
+func (s *Map) Revoke(ctx context.Context, presented string) error {
 	if presented == "" {
 		return fmt.Errorf("apikey: revoke needs a token, not an empty string")
 	}
@@ -203,7 +208,9 @@ var ErrNoneLabeled = errors.New(
 // mint refuses nothing but a bad format), so one revoke kills the
 // app's whole set. An unknown pair is ErrNoneLabeled: a typo'd
 // name should not succeed silently (Revoke's rule, kept here).
-func (s *Map) RevokeLabeled(member, label string) (int, error) {
+func (s *Map) RevokeLabeled(
+	ctx context.Context, member, label string,
+) (int, error) {
 	if member == "" || label == "" {
 		return 0, fmt.Errorf("apikey: revoke needs a member and a " +
 			"label, not empty strings")
@@ -227,7 +234,7 @@ func (s *Map) RevokeLabeled(member, label string) (int, error) {
 // RevokeMember deletes every token bound to member and returns the
 // count. Zero is a normal answer — a member without apps — not an
 // error: the disable sweep wants one honest number per store.
-func (s *Map) RevokeMember(member string) (int, error) {
+func (s *Map) RevokeMember(ctx context.Context, member string) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf("apikey: revoke needs a member, " +
 			"not an empty string")
@@ -301,7 +308,9 @@ func CreateFile(path string) (*File, error) {
 // Issue implements the shared method set; see Map.Issue. The
 // cross-process lock covers the read-modify-write: the CLI and the
 // mint route are two writers of one file.
-func (s *File) Issue(member, label string) (string, error) {
+func (s *File) Issue(
+	ctx context.Context, member, label string,
+) (string, error) {
 	tok, h, err := generate(member, label)
 	if err != nil {
 		return "", err
@@ -333,7 +342,7 @@ func (s *File) Issue(member, label string) (string, error) {
 // read (phase-0 scale, deliberate: the fresh read is what makes
 // revocation immediate).
 func (s *File) Lookup(
-	presented string,
+	ctx context.Context, presented string,
 ) (member, label string, ok bool, err error) {
 	if presented == "" {
 		return "", "", false, nil
@@ -352,7 +361,7 @@ func (s *File) Lookup(
 }
 
 // Revoke implements the shared method set; see Map.Revoke.
-func (s *File) Revoke(presented string) error {
+func (s *File) Revoke(ctx context.Context, presented string) error {
 	if presented == "" {
 		return fmt.Errorf("apikey: revoke needs a token, not an empty string")
 	}
@@ -374,7 +383,9 @@ func (s *File) Revoke(presented string) error {
 
 // RevokeLabeled implements the shared method set; see
 // Map.RevokeLabeled.
-func (s *File) RevokeLabeled(member, label string) (int, error) {
+func (s *File) RevokeLabeled(
+	ctx context.Context, member, label string,
+) (int, error) {
 	if member == "" || label == "" {
 		return 0, fmt.Errorf("apikey: revoke needs a member and a " +
 			"label, not empty strings")
@@ -406,7 +417,7 @@ func (s *File) RevokeLabeled(member, label string) (int, error) {
 }
 
 // RevokeMember implements the shared method set; see Map.RevokeMember.
-func (s *File) RevokeMember(member string) (int, error) {
+func (s *File) RevokeMember(ctx context.Context, member string) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf("apikey: revoke needs a member, " +
 			"not an empty string")

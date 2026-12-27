@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 )
 
 func TestInvitationFlowTwoMembers(t *testing.T) {
+	ctx := context.Background()
 	sender := &fakeSender{}
 	srv, led, memberTokens := inviteHall(
 		t, generous(), "founder", sender, "founder", "ada", "brin",
@@ -32,7 +34,7 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 		t.Fatalf("the draft leaked a code: %s", body)
 	}
 
-	inv, err := led.Invitations()
+	inv, err := led.Invitations(ctx)
 	if err != nil || len(inv) != 1 || inv[0].Code != "" {
 		t.Fatalf("store after draft = %+v, %v; one codeless row", inv, err)
 	}
@@ -127,6 +129,7 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 }
 
 func TestInvitationRefusals(t *testing.T) {
+	ctx := context.Background()
 	srv, _, memberTokens := inviteHall(
 		t, strict(), "founder", nil, "founder", "ada", "brin",
 	)
@@ -141,10 +144,10 @@ func TestInvitationRefusals(t *testing.T) {
 	srv2, led2, keys2 := inviteHall(
 		t, generous(), "founder", nil, "founder", "ada", "helper",
 	)
-	if err := led2.EnsureMember("helper"); err != nil {
+	if err := led2.EnsureMember(ctx, "helper"); err != nil {
 		t.Fatalf("EnsureMember(helper): %v", err)
 	}
-	if _, err := led2.Append(ledger.Entry{
+	if _, err := led2.Append(ctx, ledger.Entry{
 		Debit: "ada", Credit: "helper", Groats: 150, Kind: "spend",
 	}); err != nil {
 		t.Fatalf("Append: %v", err)
@@ -209,12 +212,13 @@ func TestInviteBadges(t *testing.T) {
 }
 
 func TestMemberElevateCLI(t *testing.T) {
+	ctx := context.Background()
 	store := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(store)
+	led, err := ledger.Open(ctx, store)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	if err := led.EnsureMember("late"); err != nil {
+	if err := led.EnsureMember(ctx, "late"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 	_ = led.Close()
@@ -224,16 +228,16 @@ func TestMemberElevateCLI(t *testing.T) {
 	if code != 0 || !strings.Contains(errText, "founding cohort") {
 		t.Fatalf("elevate: exit %d, stderr %s", code, errText)
 	}
-	led2, err := ledger.Open(store)
+	led2, err := ledger.Open(ctx, store)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	t.Cleanup(func() { _ = led2.Close() })
-	_, elevated, ok, err := led2.MemberFacts("late")
+	_, elevated, ok, err := led2.MemberFacts(ctx, "late")
 	if err != nil || !ok || !elevated {
 		t.Fatalf("MemberFacts = ok %t elevated %t err %v", ok, elevated, err)
 	}
-	events, err := led2.Events("late")
+	events, err := led2.Events(ctx, "late")
 	if err != nil || len(events) != 1 ||
 		events[0].Detail != "contributed the disk shelf" {
 		t.Fatalf("events = %+v, %v", events, err)
@@ -340,6 +344,7 @@ func TestInviteNote(t *testing.T) {
 }
 
 func TestMailOffHints(t *testing.T) {
+	ctx := context.Background()
 	dir := t.TempDir()
 	memberTokensPath := filepath.Join(dir, "mk.json")
 	if werr := os.WriteFile(memberTokensPath, []byte("{}"), 0o600); werr != nil {
@@ -349,7 +354,7 @@ func TestMailOffHints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("memberTokens: %v", err)
 	}
-	led, err := ledger.Open(filepath.Join(dir, "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(dir, "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger: %v", err)
 	}
@@ -477,6 +482,7 @@ func TestConcurrentCosignRace(t *testing.T) {
 }
 
 func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens := inviteHall(
 		t, generous(), "founder", nil, "founder", "ada",
 	)
@@ -487,10 +493,10 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 	if status != http.StatusCreated {
 		t.Fatalf("draft: %d", status)
 	}
-	if _, err := led.CosignInvitation(1, "founder"); err != nil {
+	if _, err := led.CosignInvitation(ctx, 1, "founder"); err != nil {
 		t.Fatalf("cosign: %v", err)
 	}
-	if _, err := led.MintInvitation(
+	if _, err := led.MintInvitation(ctx,
 		1, "inv_PASTDATE23", time.Now().Add(-time.Minute),
 	); err != nil {
 		t.Fatalf("mint past: %v", err)
@@ -507,15 +513,15 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 	if status != http.StatusCreated {
 		t.Fatalf("draft 2: %d", status)
 	}
-	if _, err := led.CosignInvitation(2, "founder"); err != nil {
+	if _, err := led.CosignInvitation(ctx, 2, "founder"); err != nil {
 		t.Fatalf("cosign 2: %v", err)
 	}
-	if _, err := led.MintInvitation(
+	if _, err := led.MintInvitation(ctx,
 		2, "inv_SPENTCREW3", time.Now().Add(time.Hour),
 	); err != nil {
 		t.Fatalf("mint 2: %v", err)
 	}
-	if err := led.GrantInvitation(2, "aa64"); err != nil {
+	if err := led.GrantInvitation(ctx, 2, "aa64"); err != nil {
 		t.Fatalf("grant: %v", err)
 	}
 	sc, _ = inviteDo(t, srv, "", http.MethodGet,
@@ -526,6 +532,7 @@ func TestExpiredAndSpentCodesThroughTheRealLookup(t *testing.T) {
 }
 
 func TestPendingQueue(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens := inviteHall(
 		t, generous(), "founder", nil, "founder", "ada", "brin", "cy",
 	)
@@ -597,7 +604,7 @@ func TestPendingQueue(t *testing.T) {
 		t.Fatalf("own pending: %d %s", status, body)
 	}
 
-	if _, err := led.CosignInvitation(1, "brin"); err != nil {
+	if _, err := led.CosignInvitation(ctx, 1, "brin"); err != nil {
 		t.Fatalf("cosign: %v", err)
 	}
 	status, body = inviteDo(t, srv, memberTokens["cy"], http.MethodGet,
@@ -625,11 +632,12 @@ func TestPendingQueue(t *testing.T) {
 }
 
 func TestPendingQueueIsNotGatedOnCosign(t *testing.T) {
+	ctx := context.Background()
 	srv, led, memberTokens := inviteHall(
 		t, strict(), "founder", nil, "founder", "ada",
 	)
 
-	if _, err := led.DraftInvitation(
+	if _, err := led.DraftInvitation(ctx,
 		"cy", "cy@example.com", "why", "ada",
 	); err != nil {
 		t.Fatalf("DraftInvitation: %v", err)

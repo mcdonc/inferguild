@@ -40,8 +40,10 @@ const tsLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 func now() string { return time.Now().UTC().Format(tsLayout) }
 
-func refusesSystem(q *queries.Queries, member string) (bool, error) {
-	r, err := q.GetMember(context.Background(), member)
+func refusesSystem(
+	ctx context.Context, q *queries.Queries, member string,
+) (bool, error) {
+	r, err := q.GetMember(ctx, member)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
@@ -63,13 +65,15 @@ func NewMemberTokens(led *ledger.Store) *MemberTokens {
 // Issue mints a member token and records its hash: the plaintext
 // is returned once, nothing in the store can reproduce it. The
 // club's account holds no token (#264): it authenticates nowhere.
-func (s *MemberTokens) Issue(member string) (string, error) {
+func (s *MemberTokens) Issue(
+	ctx context.Context, member string,
+) (string, error) {
 	tok, h, err := membertoken.Mint(member)
 	if err != nil {
 		return "", err
 	}
-	err = s.led.WithTx(func(q *queries.Queries) error {
-		refuse, err := refusesSystem(q, member)
+	err = s.led.WithTx(ctx, func(q *queries.Queries) error {
+		refuse, err := refusesSystem(ctx, q, member)
 		if err != nil {
 			return err
 		}
@@ -77,7 +81,7 @@ func (s *MemberTokens) Issue(member string) (string, error) {
 			return errors.New("credstore: the club's account holds no member " +
 				"token — it authenticates nowhere")
 		}
-		return q.InsertMemberToken(context.Background(),
+		return q.InsertMemberToken(ctx,
 			queries.InsertMemberTokenParams{
 				TokenHash: h, Member: member, Issued: now(),
 			})
@@ -90,12 +94,14 @@ func (s *MemberTokens) Issue(member string) (string, error) {
 
 // Lookup names the member a presented token mints to. A store
 // error authenticates nobody — the file store's fail-closed rule.
-func (s *MemberTokens) Lookup(presented string) (string, bool) {
+func (s *MemberTokens) Lookup(
+	ctx context.Context, presented string,
+) (string, bool) {
 	if presented == "" {
 		return "", false
 	}
 	member, err := queries.New(s.led.DB()).MemberTokenByHash(
-		context.Background(), membertoken.Fingerprint(presented))
+		ctx, membertoken.Fingerprint(presented))
 	if err != nil || member == "" {
 		// A memberless row is not a member: the file store's
 		// fail-closed rule, kept here for a row a hand edit or a
@@ -107,12 +113,12 @@ func (s *MemberTokens) Lookup(presented string) (string, bool) {
 
 // Revoke removes a presented token; an unknown token is an error,
 // the operator's typo should not succeed silently.
-func (s *MemberTokens) Revoke(presented string) error {
+func (s *MemberTokens) Revoke(ctx context.Context, presented string) error {
 	if presented == "" {
 		return fmt.Errorf("credstore: revoke needs a key, not empty")
 	}
 	n, err := queries.New(s.led.DB()).DeleteMemberToken(
-		context.Background(), membertoken.Fingerprint(presented))
+		ctx, membertoken.Fingerprint(presented))
 	if err != nil {
 		return fmt.Errorf("credstore: revoke member token: %w", err)
 	}
@@ -124,12 +130,14 @@ func (s *MemberTokens) Revoke(presented string) error {
 
 // RevokeMember removes every token of a member; zero is a normal
 // answer, not an error.
-func (s *MemberTokens) RevokeMember(member string) (int, error) {
+func (s *MemberTokens) RevokeMember(
+	ctx context.Context, member string,
+) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf("credstore: revoke needs a member, not empty")
 	}
 	n, err := queries.New(s.led.DB()).DeleteMemberTokensByMember(
-		context.Background(), member)
+		ctx, member)
 	if err != nil {
 		return 0, fmt.Errorf("credstore: sweep member tokens: %w", err)
 	}
@@ -146,13 +154,15 @@ func NewAPIKeys(led *ledger.Store) *APIKeys { return &APIKeys{led: led} }
 // Issue mints an API key for a member and label, and records its
 // hash: the plaintext is returned once. The club's account holds no
 // key (#264): it spends nowhere.
-func (s *APIKeys) Issue(member, label string) (string, error) {
+func (s *APIKeys) Issue(
+	ctx context.Context, member, label string,
+) (string, error) {
 	tok, h, err := apikey.Mint(member, label)
 	if err != nil {
 		return "", err
 	}
-	err = s.led.WithTx(func(q *queries.Queries) error {
-		refuse, err := refusesSystem(q, member)
+	err = s.led.WithTx(ctx, func(q *queries.Queries) error {
+		refuse, err := refusesSystem(ctx, q, member)
 		if err != nil {
 			return err
 		}
@@ -160,7 +170,7 @@ func (s *APIKeys) Issue(member, label string) (string, error) {
 			return errors.New("credstore: the club's account holds no api " +
 				"key — it spends nowhere")
 		}
-		return q.InsertApiKey(context.Background(),
+		return q.InsertApiKey(ctx,
 			queries.InsertApiKeyParams{
 				TokenHash: h, Member: member, Label: label, Issued: now(),
 			})
@@ -175,13 +185,13 @@ func (s *APIKeys) Issue(member, label string) (string, error) {
 // unknown key answers ok=false with no error; a store fault
 // answers err — the two the ownership check keeps apart (#412).
 func (s *APIKeys) Lookup(
-	presented string,
+	ctx context.Context, presented string,
 ) (member, label string, ok bool, err error) {
 	if presented == "" {
 		return "", "", false, nil
 	}
 	row, err := queries.New(s.led.DB()).ApiKeyByHash(
-		context.Background(), apikey.Fingerprint(presented))
+		ctx, apikey.Fingerprint(presented))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", "", false, nil
@@ -201,12 +211,12 @@ func (s *APIKeys) Lookup(
 // apikey.ErrNoneToRevoke (the typed sentinel every implementation
 // of the store's surface answers, so a raced revoke and a store
 // fault stay distinguishable at the route).
-func (s *APIKeys) Revoke(presented string) error {
+func (s *APIKeys) Revoke(ctx context.Context, presented string) error {
 	if presented == "" {
 		return fmt.Errorf("credstore: revoke needs a key, not empty")
 	}
 	n, err := queries.New(s.led.DB()).DeleteApiKey(
-		context.Background(), apikey.Fingerprint(presented))
+		ctx, apikey.Fingerprint(presented))
 	if err != nil {
 		return fmt.Errorf("credstore: revoke api key: %w", err)
 	}
@@ -217,7 +227,9 @@ func (s *APIKeys) Revoke(presented string) error {
 }
 
 // RevokeLabeled removes one member's key under one label.
-func (s *APIKeys) RevokeLabeled(member, label string) (int, error) {
+func (s *APIKeys) RevokeLabeled(
+	ctx context.Context, member, label string,
+) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf("credstore: revoke needs a member, not empty")
 	}
@@ -225,7 +237,7 @@ func (s *APIKeys) RevokeLabeled(member, label string) (int, error) {
 		return 0, fmt.Errorf("credstore: revoke needs a label, not empty")
 	}
 	n, err := queries.New(s.led.DB()).DeleteApiKeyByLabel(
-		context.Background(),
+		ctx,
 		queries.DeleteApiKeyByLabelParams{Member: member, Label: label})
 	if err != nil {
 		return 0, fmt.Errorf("credstore: revoke labeled: %w", err)
@@ -239,12 +251,14 @@ func (s *APIKeys) RevokeLabeled(member, label string) (int, error) {
 }
 
 // RevokeMember removes every key of a member.
-func (s *APIKeys) RevokeMember(member string) (int, error) {
+func (s *APIKeys) RevokeMember(
+	ctx context.Context, member string,
+) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf("credstore: revoke needs a member, not empty")
 	}
 	n, err := queries.New(s.led.DB()).DeleteApiKeysByMember(
-		context.Background(), member)
+		ctx, member)
 	if err != nil {
 		return 0, fmt.Errorf("credstore: sweep api keys: %w", err)
 	}
@@ -267,13 +281,13 @@ func NewNodeTokens(led *ledger.Store) *NodeTokens {
 // node answers ok=false with no error; a store fault answers err —
 // the two the ownership check keeps apart (#412).
 func (s *NodeTokens) Lookup(
-	nodeID string,
+	ctx context.Context, nodeID string,
 ) (token, member string, ok bool, err error) {
 	if nodeID == "" {
 		return "", "", false, nil
 	}
 	row, err := queries.New(s.led.DB()).NodeTokenByNode(
-		context.Background(), nodeID)
+		ctx, nodeID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", "", false, nil
@@ -290,13 +304,13 @@ func (s *NodeTokens) Lookup(
 // Mint records a node's credential as its fingerprint (#244): the
 // plaintext is never stored. A re-mint replaces the token and keeps
 // the member binding.
-func (s *NodeTokens) Mint(nodeID, token string) error {
+func (s *NodeTokens) Mint(ctx context.Context, nodeID, token string) error {
 	if nodeID == "" || token == "" {
 		return fmt.Errorf(
 			"credstore: mint needs a node id and a token, not empty")
 	}
-	return s.led.WithTx(func(q *queries.Queries) error {
-		return q.UpsertNodeToken(context.Background(),
+	return s.led.WithTx(ctx, func(q *queries.Queries) error {
+		return q.UpsertNodeToken(ctx,
 			queries.UpsertNodeTokenParams{
 				NodeID: nodeID, Token: identity.Fingerprint(token),
 				Issued: now(),
@@ -307,11 +321,11 @@ func (s *NodeTokens) Mint(nodeID, token string) error {
 // Bind records which member a node belongs to; an unknown node is
 // an error, symmetric with Revoke. The club's account binds no node
 // (#264): it serves nowhere.
-func (s *NodeTokens) Bind(nodeID, member string) error {
+func (s *NodeTokens) Bind(ctx context.Context, nodeID, member string) error {
 	if nodeID == "" {
 		return fmt.Errorf("credstore: bind needs a node id, not empty")
 	}
-	refuse, err := refusesSystem(queries.New(s.led.DB()), member)
+	refuse, err := refusesSystem(ctx, queries.New(s.led.DB()), member)
 	if err != nil {
 		return fmt.Errorf("credstore: bind node: %w", err)
 	}
@@ -320,7 +334,7 @@ func (s *NodeTokens) Bind(nodeID, member string) error {
 			"— it serves nowhere")
 	}
 	n, err := queries.New(s.led.DB()).BindNodeToken(
-		context.Background(),
+		ctx,
 		queries.BindNodeTokenParams{Member: member, NodeID: nodeID})
 	if err != nil {
 		return fmt.Errorf("credstore: bind node: %w", err)
@@ -360,14 +374,14 @@ var ErrNodeQuota = fmt.Errorf(
 // names nothing, or names another member's node, deletes nothing —
 // the owner-scoped delete is the whole check.
 func (s *NodeTokens) MintBound(
-	nodeID, token, member, replaces string,
+	ctx context.Context, nodeID, token, member, replaces string,
 ) error {
 	if nodeID == "" || token == "" || member == "" {
 		return fmt.Errorf(
 			"credstore: mint-bound needs a node id, a token, and a member")
 	}
-	err := s.led.WithTx(func(q *queries.Queries) error {
-		refuse, err := refusesSystem(q, member)
+	err := s.led.WithTx(ctx, func(q *queries.Queries) error {
+		refuse, err := refusesSystem(ctx, q, member)
 		if err != nil {
 			return err
 		}
@@ -377,7 +391,7 @@ func (s *NodeTokens) MintBound(
 		}
 		if replaces != "" {
 			if _, err := q.DeleteNodeTokenOwnedBy(
-				context.Background(),
+				ctx,
 				queries.DeleteNodeTokenOwnedByParams{
 					NodeID: replaces, Member: member,
 				}); err != nil {
@@ -385,21 +399,21 @@ func (s *NodeTokens) MintBound(
 			}
 		}
 		n, err := q.CountNodeTokensByMember(
-			context.Background(), member)
+			ctx, member)
 		if err != nil {
 			return err
 		}
 		if n >= MaxNodeTokensPerMember {
 			return ErrNodeQuota
 		}
-		if err := q.UpsertNodeToken(context.Background(),
+		if err := q.UpsertNodeToken(ctx,
 			queries.UpsertNodeTokenParams{
 				NodeID: nodeID, Token: identity.Fingerprint(token),
 				Issued: now(),
 			}); err != nil {
 			return err
 		}
-		_, err = q.BindNodeToken(context.Background(),
+		_, err = q.BindNodeToken(ctx,
 			queries.BindNodeTokenParams{Member: member, NodeID: nodeID})
 		return err
 	})
@@ -424,16 +438,18 @@ type NodeInfo struct {
 // last-seen the absence registry holds when it knows one. The read
 // is the member's own account view — the listing `guild nodes`
 // draws — and carries no token, fingerprint, or plaintext.
-func (s *NodeTokens) ListForMember(member string) ([]NodeInfo, error) {
+func (s *NodeTokens) ListForMember(
+	ctx context.Context, member string,
+) ([]NodeInfo, error) {
 	if member == "" {
 		return nil, fmt.Errorf("credstore: list needs a member, not empty")
 	}
 	q := queries.New(s.led.DB())
-	rows, err := q.NodeTokensByMember(context.Background(), member)
+	rows, err := q.NodeTokensByMember(ctx, member)
 	if err != nil {
 		return nil, fmt.Errorf("credstore: list member nodes: %w", err)
 	}
-	seen, err := q.LastSeenForNodes(context.Background(), member)
+	seen, err := q.LastSeenForNodes(ctx, member)
 	if err != nil {
 		return nil, fmt.Errorf("credstore: list member nodes: %w", err)
 	}
@@ -460,13 +476,15 @@ func (s *NodeTokens) ListForMember(member string) ([]NodeInfo, error) {
 // 404-oracle answer, decided by the write alone. The node's next
 // hello auth-fails, the daemon discards the identity, and
 // `guild attach` mints a fresh one.
-func (s *NodeTokens) RevokeOwned(nodeID, member string) (bool, error) {
+func (s *NodeTokens) RevokeOwned(
+	ctx context.Context, nodeID, member string,
+) (bool, error) {
 	if nodeID == "" || member == "" {
 		return false, fmt.Errorf(
 			"credstore: owned revoke needs a node id and a member")
 	}
 	n, err := queries.New(s.led.DB()).DeleteNodeTokenOwnedBy(
-		context.Background(),
+		ctx,
 		queries.DeleteNodeTokenOwnedByParams{
 			NodeID: nodeID, Member: member,
 		})
@@ -477,9 +495,9 @@ func (s *NodeTokens) RevokeOwned(nodeID, member string) (bool, error) {
 }
 
 // Revoke removes a node's credential; an unknown node is an error.
-func (s *NodeTokens) Revoke(nodeID string) error {
+func (s *NodeTokens) Revoke(ctx context.Context, nodeID string) error {
 	n, err := queries.New(s.led.DB()).DeleteNodeToken(
-		context.Background(), nodeID)
+		ctx, nodeID)
 	if err != nil {
 		return fmt.Errorf("credstore: revoke node: %w", err)
 	}
@@ -490,12 +508,14 @@ func (s *NodeTokens) Revoke(nodeID string) error {
 }
 
 // RevokeMember removes every node bound to a member.
-func (s *NodeTokens) RevokeMember(member string) (int, error) {
+func (s *NodeTokens) RevokeMember(
+	ctx context.Context, member string,
+) (int, error) {
 	if member == "" {
 		return 0, fmt.Errorf("identity: revoke needs a member, not an empty string")
 	}
 	n, err := queries.New(s.led.DB()).DeleteNodeTokensByMember(
-		context.Background(), member)
+		ctx, member)
 	if err != nil {
 		return 0, fmt.Errorf("credstore: sweep nodes: %w", err)
 	}
@@ -504,9 +524,9 @@ func (s *NodeTokens) RevokeMember(member string) (int, error) {
 
 // List returns every stored node with its binding, sorted by node
 // id; tokens never appear.
-func (s *NodeTokens) List() ([]identity.Binding, error) {
+func (s *NodeTokens) List(ctx context.Context) ([]identity.Binding, error) {
 	rows, err := queries.New(s.led.DB()).ListNodeTokens(
-		context.Background())
+		ctx)
 	if err != nil {
 		return nil, fmt.Errorf("credstore: list nodes: %w", err)
 	}
@@ -521,9 +541,11 @@ func (s *NodeTokens) List() ([]identity.Binding, error) {
 
 // CountMemberlessNodes counts the flat-shape node rows: a phase-0
 // flat node names no member, so a sweep cannot reach it.
-func CountMemberlessNodes(led *ledger.Store) (int, error) {
+func CountMemberlessNodes(
+	ctx context.Context, led *ledger.Store,
+) (int, error) {
 	n, err := queries.New(led.DB()).CountNodeTokensNoMember(
-		context.Background())
+		ctx)
 	if err != nil {
 		return 0, fmt.Errorf("credstore: count flat nodes: %w", err)
 	}
@@ -559,8 +581,10 @@ type nodeTokenRow struct {
 // a Lookup must not answer for it. A row keyed by the empty
 // string is refused with it — the keys file's own load rule,
 // kept here.
-func ImportMemberTokensFile(led *ledger.Store, path string) (int, error) {
-	return importOnce(led, "member_tokens", path,
+func ImportMemberTokensFile(
+	ctx context.Context, led *ledger.Store, path string,
+) (int, error) {
+	return importOnce(ctx, led, "member_tokens", path,
 		func(q *queries.Queries) (int, error) {
 			b, err := os.ReadFile(path)
 			if err != nil {
@@ -580,7 +604,7 @@ func ImportMemberTokensFile(led *ledger.Store, path string) (int, error) {
 				if row.Member == "" {
 					return 0, fmt.Errorf("row %s: empty member", h)
 				}
-				refuse, err := refusesSystem(q, row.Member)
+				refuse, err := refusesSystem(ctx, q, row.Member)
 				if err != nil {
 					return 0, err
 				}
@@ -595,7 +619,7 @@ func ImportMemberTokensFile(led *ledger.Store, path string) (int, error) {
 				if issued == "" {
 					issued = now()
 				}
-				if err := q.InsertMemberToken(context.Background(),
+				if err := q.InsertMemberToken(ctx,
 					queries.InsertMemberTokenParams{
 						TokenHash: h, Member: row.Member, Issued: issued,
 					}); err != nil {
@@ -613,6 +637,7 @@ func ImportMemberTokensFile(led *ledger.Store, path string) (int, error) {
 // transaction, so a crash or a refused row seeds nothing and the
 // next boot retries the seed.
 func importOnce(
+	ctx context.Context,
 	led *ledger.Store, store, path string,
 	seed func(q *queries.Queries) (int, error),
 ) (int, error) {
@@ -620,19 +645,19 @@ func importOnce(
 		return 0, nil
 	}
 	q := queries.New(led.DB())
-	if held, err := q.SeedMarkerHeld(context.Background(), store); err != nil {
+	if held, err := q.SeedMarkerHeld(ctx, store); err != nil {
 		return 0, fmt.Errorf("credstore: import %s: %w", path, err)
 	} else if held > 0 {
 		return 0, nil
 	}
 	n := 0
-	err := led.WithTx(func(tx *queries.Queries) error {
+	err := led.WithTx(ctx, func(tx *queries.Queries) error {
 		rows, err := seed(tx)
 		if err != nil {
 			return err
 		}
 		n = rows
-		return tx.MarkSeeded(context.Background(),
+		return tx.MarkSeeded(ctx,
 			queries.MarkSeededParams{Store: store, Seeded: now()})
 	})
 	if err != nil {
@@ -646,8 +671,10 @@ func importOnce(
 // importer, and the label discipline the file store enforces at
 // load: a label the file store's own load would refuse must not
 // slip through the seed into metering rows and log lines.
-func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
-	return importOnce(led, "api_keys", path,
+func ImportAPIKeysFile(
+	ctx context.Context, led *ledger.Store, path string,
+) (int, error) {
+	return importOnce(ctx, led, "api_keys", path,
 		func(q *queries.Queries) (int, error) {
 			b, err := os.ReadFile(path)
 			if err != nil {
@@ -670,7 +697,7 @@ func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
 				if err := apikey.CheckLabel(row.Label); err != nil {
 					return 0, fmt.Errorf("row %s: %w", h, err)
 				}
-				refuse, err := refusesSystem(q, row.Member)
+				refuse, err := refusesSystem(ctx, q, row.Member)
 				if err != nil {
 					return 0, err
 				}
@@ -685,7 +712,7 @@ func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
 				if issued == "" {
 					issued = now()
 				}
-				if err := q.InsertApiKey(context.Background(),
+				if err := q.InsertApiKey(ctx,
 					queries.InsertApiKeyParams{
 						TokenHash: h, Member: row.Member,
 						Label: row.Label, Issued: issued,
@@ -707,8 +734,10 @@ func ImportAPIKeysFile(led *ledger.Store, path string) (int, error) {
 // rule, kept here. The file holds plaintext;
 // the import fingerprints each token on the way in (#244), so the
 // table never learns the plaintext it read.
-func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
-	return importOnce(led, "node_tokens", path,
+func ImportNodeTokensFile(
+	ctx context.Context, led *ledger.Store, path string,
+) (int, error) {
+	return importOnce(ctx, led, "node_tokens", path,
 		func(q *queries.Queries) (int, error) {
 			b, err := os.ReadFile(path)
 			if err != nil {
@@ -736,7 +765,7 @@ func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
 					return 0, fmt.Errorf("row %s: empty token", id)
 				}
 				if row.Member != "" {
-					refuse, err := refusesSystem(q, row.Member)
+					refuse, err := refusesSystem(ctx, q, row.Member)
 					if err != nil {
 						return 0, err
 					}
@@ -748,7 +777,7 @@ func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
 						)
 					}
 				}
-				if err := q.InsertNodeTokenIfAbsent(context.Background(),
+				if err := q.InsertNodeTokenIfAbsent(ctx,
 					queries.InsertNodeTokenIfAbsentParams{
 						NodeID: id, Token: identity.Fingerprint(row.Token),
 						Member: row.Member, Issued: now(),
@@ -777,10 +806,12 @@ func ImportNodeTokensFile(led *ledger.Store, path string) (int, error) {
 // plaintext compare fails every migrated node until it re-attaches
 // and mints again. The forward path is the safe one — the plaintext
 // never survives a boot on the new binary.
-func MigrateNodeTokenFingerprints(led *ledger.Store) ([]string, error) {
+func MigrateNodeTokenFingerprints(
+	ctx context.Context, led *ledger.Store,
+) ([]string, error) {
 	ids := []string{}
-	err := led.WithTx(func(q *queries.Queries) error {
-		rows, err := q.AllNodeTokens(context.Background())
+	err := led.WithTx(ctx, func(q *queries.Queries) error {
+		rows, err := q.AllNodeTokens(ctx)
 		if err != nil {
 			return err
 		}
@@ -788,7 +819,7 @@ func MigrateNodeTokenFingerprints(led *ledger.Store) ([]string, error) {
 			if identity.IsFingerprint(r.Token) {
 				continue
 			}
-			if err := q.UpdateNodeToken(context.Background(),
+			if err := q.UpdateNodeToken(ctx,
 				queries.UpdateNodeTokenParams{
 					NodeID: r.NodeID,
 					Token:  identity.Fingerprint(r.Token),

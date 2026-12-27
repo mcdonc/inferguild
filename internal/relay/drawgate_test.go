@@ -1,6 +1,7 @@
 package relay_test
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,19 +14,20 @@ import (
 )
 
 func fundBoxAndCap(t *testing.T, s *ledger.Store, cap int64) {
+	ctx := context.Background()
 	t.Helper()
-	if err := s.EnsureMember("sponsor"); err != nil {
+	if err := s.EnsureMember(ctx, "sponsor"); err != nil {
 		t.Fatalf("EnsureMember sponsor: %v", err)
 	}
-	if _, err := s.Append(ledger.Entry{
+	if _, err := s.Append(ctx, ledger.Entry{
 		Debit: "sponsor", Credit: ledger.BoxMember, Groats: 100, Kind: "gift",
 	}); err != nil {
 		t.Fatalf("fund the box: %v", err)
 	}
-	if err := s.EnsureMember("dev"); err != nil {
+	if err := s.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("EnsureMember dev: %v", err)
 	}
-	if err := s.SetDrawCap("dev", cap,
+	if err := s.SetDrawCap(ctx, "dev", cap,
 		"the assembly granted a draw cap"); err != nil {
 		t.Fatalf("SetDrawCap: %v", err)
 	}
@@ -42,11 +44,12 @@ func drawBilling() *relay.Billing {
 }
 
 func TestFloorGateDrawsFromTheBoxWhenItCanFund(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	fundBoxAndCap(t, led, 50)
 
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -86,19 +89,20 @@ func TestFloorGateDrawsFromTheBoxWhenItCanFund(t *testing.T) {
 	if draw.Groats != 1 {
 		t.Errorf("draw of %d groats, want 1 — the exact shortfall", draw.Groats)
 	}
-	if bal, err := led.Balance(ledger.BoxMember); err != nil || bal != 99 {
+	if bal, err := led.Balance(ctx, ledger.BoxMember); err != nil || bal != 99 {
 		t.Errorf("box balance %d (err %v), want 99 — the draw drew one grot",
 			bal, err)
 	}
 }
 
 func TestFloorGateRefusesWhenTheBoxIsDry(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("EnsureMember dev: %v", err)
 	}
-	if err := led.SetDrawCap("dev", 50,
+	if err := led.SetDrawCap(ctx, "dev", 50,
 		"the assembly granted a draw cap"); err != nil {
 		t.Fatalf("SetDrawCap: %v", err)
 	}
@@ -116,7 +120,7 @@ func TestFloorGateRefusesWhenTheBoxIsDry(t *testing.T) {
 		t.Errorf("envelope = %q/%q, want below_floor/insufficient_quota", code, typ)
 	}
 
-	events, err := led.Events("dev")
+	events, err := led.Events(ctx, "dev")
 	if err != nil {
 		t.Fatalf("Events: %v", err)
 	}
@@ -130,18 +134,19 @@ func TestFloorGateRefusesWhenTheBoxIsDry(t *testing.T) {
 		t.Error("a dry-box refusal wrote no member event")
 	}
 
-	if es, _ := led.Entries(); len(es) != 0 {
+	if es, _ := led.Entries(ctx); len(es) != 0 {
 		t.Errorf("journal holds %d entries, want none — a refused draw posts nothing",
 			len(es))
 	}
-	if bal, _ := led.Balance("dev"); bal != 0 {
+	if bal, _ := led.Balance(ctx, "dev"); bal != 0 {
 		t.Errorf("dev balance %d, want 0 — a refused draw moves no groats", bal)
 	}
 }
 
 func TestFloorGateRefusesWhenNoCapIsGranted(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("EnsureMember dev: %v", err)
 	}
 	_, srv := startRelay(t, func(cfg *relay.Config) {
@@ -153,7 +158,7 @@ func TestFloorGateRefusesWhenNoCapIsGranted(t *testing.T) {
 	if resp.StatusCode != http.StatusPaymentRequired {
 		t.Fatalf("status %d, want 402 — no cap is granted", resp.StatusCode)
 	}
-	events, err := led.Events("dev")
+	events, err := led.Events(ctx, "dev")
 	if err != nil {
 		t.Fatalf("Events: %v", err)
 	}
@@ -167,18 +172,19 @@ func TestFloorGateRefusesWhenNoCapIsGranted(t *testing.T) {
 		t.Error("a no-cap refusal wrote no member event — the assembly " +
 			"hears of every refusal")
 	}
-	if es, _ := led.Entries(); len(es) != 0 {
+	if es, _ := led.Entries(ctx); len(es) != 0 {
 		t.Errorf("journal holds %d entries, want none", len(es))
 	}
 }
 
 func TestFloorGateRefusesWhenTheCapCannotFund(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("EnsureMember dev: %v", err)
 	}
-	if err := led.SetDrawCap("dev", 1,
+	if err := led.SetDrawCap(ctx, "dev", 1,
 		"the assembly granted a draw cap"); err != nil {
 		t.Fatalf("SetDrawCap: %v", err)
 	}
@@ -202,7 +208,7 @@ func TestFloorGateRefusesWhenTheCapCannotFund(t *testing.T) {
 			code, typ)
 	}
 
-	events, err := led.Events("dev")
+	events, err := led.Events(ctx, "dev")
 	if err != nil {
 		t.Fatalf("Events: %v", err)
 	}
@@ -224,10 +230,10 @@ func TestFloorGateRefusesWhenTheCapCannotFund(t *testing.T) {
 			"not the box", detail)
 	}
 
-	if es, _ := led.Entries(); len(es) != 0 {
+	if es, _ := led.Entries(ctx); len(es) != 0 {
 		t.Errorf("journal holds %d entries, want none", len(es))
 	}
-	if bal, _ := led.Balance(ledger.BoxMember); bal != 0 {
+	if bal, _ := led.Balance(ctx, ledger.BoxMember); bal != 0 {
 		t.Errorf("box balance %d, want 0 — the cap bound, "+
 			"the box was never consulted", bal)
 	}

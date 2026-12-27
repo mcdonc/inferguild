@@ -9,6 +9,7 @@ package main
 // doors.
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -17,19 +18,20 @@ import (
 )
 
 func admitGate(
+	ctx context.Context,
 	led *ledger.Store, maxMembers int, invitee string,
 ) error {
 	if maxMembers <= 0 {
 		return nil
 	}
-	grows, err := led.AdmitGrowth(invitee)
+	grows, err := led.AdmitGrowth(ctx, invitee)
 	if err != nil {
 		return err
 	}
 	if !grows {
 		return nil
 	}
-	members, err := led.MemberCount()
+	members, err := led.MemberCount(ctx)
 	if err != nil {
 		return err
 	}
@@ -43,11 +45,12 @@ func admitGate(
 }
 
 func (s *inviteSurface) draftGate(
+	ctx context.Context,
 	w http.ResponseWriter,
 	frame invite.Guild,
 	member string,
 ) bool {
-	members, err := s.led.MemberCount()
+	members, err := s.led.MemberCount(ctx)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return false
@@ -58,7 +61,7 @@ func (s *inviteSurface) draftGate(
 		http.Error(w, err.Error(), http.StatusForbidden)
 		return false
 	}
-	facts, err := s.factsOf(member)
+	facts, err := s.factsOf(ctx, member)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return false

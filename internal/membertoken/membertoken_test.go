@@ -1,6 +1,7 @@
 package membertoken_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,10 +15,11 @@ import (
 )
 
 func issueKey(t *testing.T, s interface {
-	Issue(member string) (string, error)
+	Issue(ctx context.Context, member string) (string, error)
 }, member string) string {
+	ctx := context.Background()
 	t.Helper()
-	key, err := s.Issue(member)
+	key, err := s.Issue(ctx, member)
 	if err != nil {
 		t.Fatalf("issue for %s: %v", member, err)
 	}
@@ -28,22 +30,23 @@ func issueKey(t *testing.T, s interface {
 }
 
 func TestIssueLookupRoundtrip(t *testing.T) {
+	ctx := context.Background()
 	t.Run("map", func(t *testing.T) {
 		s := membertoken.NewMap(nil)
 		key := issueKey(t, s, "alice")
-		if m, ok := s.Lookup(key); !ok || m != "alice" {
+		if m, ok := s.Lookup(ctx, key); !ok || m != "alice" {
 			t.Fatalf("lookup = %q, %v; want alice, true", m, ok)
 		}
-		if _, ok := s.Lookup(membertoken.Prefix + "not-a-real-key"); ok {
+		if _, ok := s.Lookup(ctx, membertoken.Prefix+"not-a-real-key"); ok {
 			t.Fatal("a bogus key authenticated")
 		}
-		if _, ok := s.Lookup(""); ok {
+		if _, ok := s.Lookup(ctx, ""); ok {
 			t.Fatal("an empty key authenticated")
 		}
-		if err := s.Revoke(key); err != nil {
+		if err := s.Revoke(ctx, key); err != nil {
 			t.Fatalf("revoke: %v", err)
 		}
-		if _, ok := s.Lookup(key); ok {
+		if _, ok := s.Lookup(ctx, key); ok {
 			t.Fatal("a revoked key authenticated")
 		}
 	})
@@ -54,7 +57,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 			t.Fatalf("create: %v", err)
 		}
 		key := issueKey(t, s, "bob")
-		if m, ok := s.Lookup(key); !ok || m != "bob" {
+		if m, ok := s.Lookup(ctx, key); !ok || m != "bob" {
 			t.Fatalf("lookup = %q, %v; want bob, true", m, ok)
 		}
 
@@ -62,7 +65,7 @@ func TestIssueLookupRoundtrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open: %v", err)
 		}
-		if m, ok := srv.Lookup(key); !ok || m != "bob" {
+		if m, ok := srv.Lookup(ctx, key); !ok || m != "bob" {
 			t.Fatalf("server-handle lookup = %q, %v; want bob, true", m, ok)
 		}
 	})
@@ -102,6 +105,7 @@ func TestFileNeverStoresPlaintext(t *testing.T) {
 }
 
 func TestIssuePreservesStoreMode(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "keys.json")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o660)
 	if err != nil {
@@ -119,7 +123,7 @@ func TestIssuePreservesStoreMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if _, err := store.Issue("chrism"); err != nil {
+	if _, err := store.Issue(ctx, "chrism"); err != nil {
 		t.Fatalf("issue: %v", err)
 	}
 	if perm := mustMode(t, path).Perm(); perm != 0o660 {
@@ -137,6 +141,7 @@ func mustMode(t *testing.T, path string) os.FileMode {
 }
 
 func TestRevokeStopsServiceImmediately(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "keys.json")
 
 	cli, err := membertoken.CreateFile(path)
@@ -149,15 +154,15 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if _, ok := srv.Lookup(key); !ok {
+	if _, ok := srv.Lookup(ctx, key); !ok {
 		t.Fatal("server handle did not see the CLI's mint")
 	}
 
-	if err := cli.Revoke(key); err != nil {
+	if err := cli.Revoke(ctx, key); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
 
-	if _, ok := srv.Lookup(key); ok {
+	if _, ok := srv.Lookup(ctx, key); ok {
 		t.Fatal(
 			"a revoked key still answered after a cross-handle revoke — something " +
 				"cached the allow",
@@ -166,6 +171,7 @@ func TestRevokeStopsServiceImmediately(t *testing.T) {
 }
 
 func TestHandEditRevocation(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "keys.json")
 	s, err := membertoken.CreateFile(path)
 	if err != nil {
@@ -187,26 +193,32 @@ func TestHandEditRevocation(t *testing.T) {
 	if err := os.WriteFile(path, out, 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	if _, ok := s.Lookup(key); ok {
+	if _, ok := s.Lookup(ctx, key); ok {
 		t.Fatal("a hand-deleted key still answered")
 	}
 }
 
 func TestRevokeUnknownErrors(t *testing.T) {
+	ctx := context.Background()
 	s := membertoken.NewMap(nil)
-	if err := s.Revoke(membertoken.Prefix + "never-issued-deadbeef"); err == nil {
+	if err := s.Revoke(
+		ctx,
+		membertoken.Prefix+"never-issued-deadbeef",
+	); err == nil {
 		t.Fatal("revoking an unknown key succeeded")
 	}
 }
 
 func TestIssueNeedsMember(t *testing.T) {
+	ctx := context.Background()
 	s := membertoken.NewMap(nil)
-	if _, err := s.Issue(""); err == nil {
+	if _, err := s.Issue(ctx, ""); err == nil {
 		t.Fatal("issuing for an empty member succeeded")
 	}
 }
 
 func TestFileFailsClosed(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "keys.json")
 	s, err := membertoken.CreateFile(path)
 	if err != nil {
@@ -216,7 +228,7 @@ func TestFileFailsClosed(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatalf("corrupt: %v", err)
 	}
-	if _, ok := s.Lookup(key); ok {
+	if _, ok := s.Lookup(ctx, key); ok {
 		t.Fatal(
 			"a corrupted keys file still authenticated — lookup must fail closed",
 		)
@@ -278,22 +290,23 @@ func TestBearer(t *testing.T) {
 }
 
 func TestRevokeMemberSweep(t *testing.T) {
+	ctx := context.Background()
 	s := membertoken.NewMap(nil)
 	k1 := issueKey(t, s, "alice")
 	issueKey(t, s, "alice")
 	kept := issueKey(t, s, "bob")
 
-	n, err := s.RevokeMember("alice")
+	n, err := s.RevokeMember(ctx, "alice")
 	if err != nil || n != 2 {
 		t.Fatalf("revoke member = %d, %v; want 2, nil", n, err)
 	}
-	if _, ok := s.Lookup(k1); ok {
+	if _, ok := s.Lookup(ctx, k1); ok {
 		t.Fatal("a swept key still resolves")
 	}
-	if _, ok := s.Lookup(kept); !ok {
+	if _, ok := s.Lookup(ctx, kept); !ok {
 		t.Fatal("bob's key died in alice's sweep")
 	}
-	if n, err := s.RevokeMember("alice"); err != nil || n != 0 {
+	if n, err := s.RevokeMember(ctx, "alice"); err != nil || n != 0 {
 		t.Fatalf("sweep of a keyless member = %d, %v; want 0, nil", n, err)
 	}
 }

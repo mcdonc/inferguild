@@ -43,12 +43,13 @@ func TestMeterFragmentationDoesNotInflate(t *testing.T) {
 }
 
 func TestBufferedDoneWriteFailureMetersNothing(t *testing.T) {
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	ctx := context.Background()
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger open: %v", err)
 	}
 	defer led.Close()
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("ensure dev: %v", err)
 	}
 	h := hub.New(hub.Config{Tokens: map[string]string{"n_x": "tok"}})
@@ -72,7 +73,7 @@ func TestBufferedDoneWriteFailureMetersNothing(t *testing.T) {
 	if out != outcomeClientGone {
 		t.Fatalf("outcome %v, want outcomeClientGone", out)
 	}
-	row, err := led.Metered("j_fail")
+	row, err := led.Metered(ctx, "j_fail")
 	if err != nil || row == nil {
 		t.Fatalf(
 			"row = %v, %v — the failed write must still leave exactly one",
@@ -114,12 +115,13 @@ func (f *failAfterWriter) Write(b []byte) (int, error) {
 }
 
 func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	ctx := context.Background()
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger open: %v", err)
 	}
 	defer led.Close()
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("ensure dev: %v", err)
 	}
 	h := hub.New(hub.Config{Tokens: map[string]string{"n_x": "tok"}})
@@ -142,7 +144,7 @@ func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
 	if out != outcomeClientGone {
 		t.Fatalf("outcome %v, want outcomeClientGone", out)
 	}
-	row, err := led.Metered("j_sf")
+	row, err := led.Metered(ctx, "j_sf")
 	if err != nil || row == nil {
 		t.Fatalf(
 			"row = %v, %v — the failed write must still leave exactly one",
@@ -170,12 +172,13 @@ func TestStreamingDoneWriteFailureKeepsReport(t *testing.T) {
 }
 
 func TestMeterTerminalWritesOnce(t *testing.T) {
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	ctx := context.Background()
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger open: %v", err)
 	}
 	defer led.Close()
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("ensure dev: %v", err)
 	}
 	h := hub.New(hub.Config{Tokens: map[string]string{"n_x": "tok"}})
@@ -193,7 +196,7 @@ func TestMeterTerminalWritesOnce(t *testing.T) {
 	r.meterTerminal(j, nil)
 	r.meterTerminal(j, nil)
 
-	row, err := led.Metered("j_once")
+	row, err := led.Metered(ctx, "j_once")
 	if err != nil || row == nil {
 		t.Fatalf("row = %v, %v — the funnel must still leave exactly one",
 			row, err)
@@ -203,7 +206,7 @@ func TestMeterTerminalWritesOnce(t *testing.T) {
 			"(9 bytes at one token per four) is metered once",
 			row.Prompt, row.Output)
 	}
-	es, err := led.Entries()
+	es, err := led.Entries(ctx)
 	if err != nil {
 		t.Fatalf("entries: %v", err)
 	}
@@ -220,22 +223,23 @@ func TestMeterTerminalWritesOnce(t *testing.T) {
 }
 
 func TestNewSeedsSeqFromLedger(t *testing.T) {
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	ctx := context.Background()
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger open: %v", err)
 	}
 	defer led.Close()
-	if err := led.EnsureMember("dev"); err != nil {
+	if err := led.EnsureMember(ctx, "dev"); err != nil {
 		t.Fatalf("ensure dev: %v", err)
 	}
 
-	if err := led.InsertMetered(ledger.Metered{
+	if err := led.InsertMetered(ctx, ledger.Metered{
 		Job: "j_42", Member: "dev", Node: "n_x", Model: "m-q4",
 		Prompt: 10, Output: 2,
 	}); err != nil {
 		t.Fatalf("insert metered: %v", err)
 	}
-	if _, err := led.Append(ledger.Entry{
+	if _, err := led.Append(ctx, ledger.Entry{
 		Debit: "dev", Credit: "dev", Groats: 5, Kind: "spend", Job: "j_42",
 	}); err != nil {
 		t.Fatalf("append: %v", err)
@@ -247,7 +251,7 @@ func TestNewSeedsSeqFromLedger(t *testing.T) {
 			"ledger's max persisted job number", got)
 	}
 
-	empty, err := ledger.Open(filepath.Join(t.TempDir(), "fresh.db"))
+	empty, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "fresh.db"))
 	if err != nil {
 		t.Fatalf("fresh open: %v", err)
 	}

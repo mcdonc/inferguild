@@ -28,13 +28,14 @@ func runFlagged(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		_ = cmd.Usage()
 		return 2
 	}
-	s, err := ledger.Open(ledgerPath)
+	ctx := cmd.Context()
+	s, err := ledger.Open(ctx, ledgerPath)
 	if err != nil {
 		log.Error("guildhall: flagged: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
-	jobs, err := s.FlaggedJobs()
+	jobs, err := s.FlaggedJobs(ctx)
 	if err != nil {
 		log.Error("guildhall: flagged: reading the queue", "err", err)
 		return 1

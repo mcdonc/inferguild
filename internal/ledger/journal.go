@@ -35,7 +35,7 @@ type Entry struct {
 // a ghost member, and the entry is committed whole: an appended
 // entry never changes (the triggers refuse UPDATE, DELETE, and
 // REPLACE).
-func (s *Store) Append(e Entry) (int64, error) {
+func (s *Store) Append(ctx context.Context, e Entry) (int64, error) {
 	if e.Debit == "" || e.Credit == "" {
 		return 0, fmt.Errorf(
 			"ledger: an entry needs debit and credit members, not empty strings",
@@ -56,7 +56,7 @@ func (s *Store) Append(e Entry) (int64, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id, err := s.q.AppendEntry(context.Background(), queries.AppendEntryParams{
+	id, err := s.q.AppendEntry(ctx, queries.AppendEntryParams{
 		Ts:     formatTS(time.Now()),
 		Debit:  e.Debit,
 		Credit: e.Credit,
@@ -91,13 +91,13 @@ func (s *Store) Append(e Entry) (int64, error) {
 // ReplayBalances is the source of truth this projection must
 // always agree with, and because neither is a stored number,
 // neither can drift.
-func (s *Store) Balance(member string) (int64, error) {
+func (s *Store) Balance(ctx context.Context, member string) (int64, error) {
 	if member == "" {
 		return 0, fmt.Errorf(
 			"ledger: balance needs a member, not an empty string",
 		)
 	}
-	bal, err := s.q.BalanceOf(context.Background(), queries.BalanceOfParams{
+	bal, err := s.q.BalanceOf(ctx, queries.BalanceOfParams{
 		Credit: member, Debit: member,
 	})
 	if err != nil {
@@ -110,8 +110,8 @@ func (s *Store) Balance(member string) (int64, error) {
 // ids filled — the shape #34's tests and the later member-facing
 // surfaces read. The list is whole; callers paginate when it
 // grows.
-func (s *Store) Entries() ([]Entry, error) {
-	rows, err := s.q.ListJournal(context.Background())
+func (s *Store) Entries(ctx context.Context) ([]Entry, error) {
+	rows, err := s.q.ListJournal(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: entries: %w", err)
 	}
@@ -133,8 +133,8 @@ func (s *Store) Entries() ([]Entry, error) {
 // it); with no voided entries the map's values sum to zero, and a
 // voided credit dips the sum below zero by exactly its groats —
 // the burn, honest because no minting sink absorbs it.
-func (s *Store) ReplayBalances() (map[string]int64, error) {
-	rows, err := s.q.ReplayJournal(context.Background())
+func (s *Store) ReplayBalances(ctx context.Context) (map[string]int64, error) {
+	rows, err := s.q.ReplayJournal(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: replay: %w", err)
 	}
@@ -164,13 +164,13 @@ func (s *Store) ReplayBalances() (map[string]int64, error) {
 // earned 0. A self-dealt entry (the member on both legs) counts here
 // and nets to nothing on the balance — the audit entry exists, the
 // account does not move.
-func (s *Store) Earnings(member string) (int64, error) {
+func (s *Store) Earnings(ctx context.Context, member string) (int64, error) {
 	if member == "" {
 		return 0, fmt.Errorf(
 			"ledger: earnings needs a member, not an empty string",
 		)
 	}
-	e, err := s.q.EarningsOf(context.Background(), queries.EarningsOfParams{
+	e, err := s.q.EarningsOf(ctx, queries.EarningsOfParams{
 		Credit: member, Debit: member,
 	})
 	if err != nil {
@@ -183,7 +183,9 @@ func (s *Store) Earnings(member string) (int64, error) {
 // whose debit or credit leg names the member, newest first, capped
 // at limit rows (0: the default cap, tabLimit). The tab (#157)
 // reads it; the whole-journal read stays Entries'.
-func (s *Store) EntriesFor(member string, limit int) ([]Entry, error) {
+func (s *Store) EntriesFor(
+	ctx context.Context, member string, limit int,
+) ([]Entry, error) {
 	if member == "" {
 		return nil, fmt.Errorf(
 			"ledger: entries for a member needs a name",
@@ -192,7 +194,7 @@ func (s *Store) EntriesFor(member string, limit int) ([]Entry, error) {
 	if limit <= 0 {
 		limit = tabLimit
 	}
-	rows, err := s.q.ListJournalForMember(context.Background(),
+	rows, err := s.q.ListJournalForMember(ctx,
 		queries.ListJournalForMemberParams{
 			Debit:  member,
 			Credit: member,

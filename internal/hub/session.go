@@ -521,7 +521,7 @@ func (s *session) cleanup() {
 }
 
 func (s *session) authOK(hello *protocol.Hello) bool {
-	want, _, ok, err := s.hub.cfg.Store.Lookup(hello.NodeID)
+	want, _, ok, err := s.hub.cfg.Store.Lookup(s.ctx, hello.NodeID)
 	if err != nil {
 		// A store fault refuses like an unknown — the handshake
 		// claims nothing — but the fault is the operator's signal

@@ -32,6 +32,7 @@ import (
 )
 
 func TestTokenIssueCLI(t *testing.T) {
+	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	var tok string
 	code, out, errOut := execGuildhall(t, "token", "issue",
@@ -55,12 +56,12 @@ func TestTokenIssueCLI(t *testing.T) {
 		)
 	}
 
-	led, err := ledger.Open(path)
+	led, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 	defer led.Close()
-	if m, ok := credstore.NewMemberTokens(led).Lookup(tok); !ok ||
+	if m, ok := credstore.NewMemberTokens(led).Lookup(ctx, tok); !ok ||
 		m != "alice" {
 		t.Fatalf("lookup = %q, %v; want alice, true", m, ok)
 	}
@@ -79,6 +80,7 @@ func TestTokenIssueCLI(t *testing.T) {
 }
 
 func TestIdentifyOfWiring(t *testing.T) {
+	ctx := context.Background()
 	if identifyOf(nil, nil, nil, slog.Default()) != nil {
 		t.Fatal("the dev loop (--auth=false) must keep the relay's default seam")
 	}
@@ -96,16 +98,16 @@ func TestIdentifyOfWiring(t *testing.T) {
 		identifyOf(nil, apiKeys, nil, slog.Default()) != nil {
 		t.Fatal("the seam runs only when both stores are open — half is not auth")
 	}
-	tok, err := apiKeys.Issue("alice", "laptop-openai")
+	tok, err := apiKeys.Issue(ctx, "alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
-	key, err := memberTokens.Issue("alice")
+	key, err := memberTokens.Issue(ctx, "alice")
 	if err != nil {
 		t.Fatalf("issue key: %v", err)
 	}
 	ledPath := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(ledPath)
+	led, err := ledger.Open(ctx, ledPath)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
@@ -126,7 +128,7 @@ func TestIdentifyOfWiring(t *testing.T) {
 		)
 	}
 
-	names, err := led.Members()
+	names, err := led.Members(ctx)
 	if err != nil || len(names) != 2 ||
 		names[0] != ledger.BoxMember || names[1] != "alice" {
 		t.Fatalf("members = %v (err %v), want [common-box alice]", names, err)
@@ -153,7 +155,8 @@ func TestIdentifyOfWiring(t *testing.T) {
 // resolves a key to a member consults the flag and refuses it, the
 // same fixed refusal and no oracle. An ordinary key resolves.
 func TestIdentifyOfRefusesTheClubAccount(t *testing.T) {
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	ctx := context.Background()
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
@@ -180,7 +183,7 @@ func TestIdentifyOfRefusesTheClubAccount(t *testing.T) {
 			"as %q; want a refusal", member)
 	}
 
-	aliceTok, err := credstore.NewAPIKeys(led).Issue("alice", "laptop-openai")
+	aliceTok, err := credstore.NewAPIKeys(led).Issue(ctx, "alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue alice's key: %v", err)
 	}
@@ -191,8 +194,9 @@ func TestIdentifyOfRefusesTheClubAccount(t *testing.T) {
 }
 
 func TestAuthedBootWithoutSeedsBoots(t *testing.T) {
+	ctx := context.Background()
 	ledgerPath := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(ledgerPath)
+	led, err := ledger.Open(ctx, ledgerPath)
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
@@ -392,6 +396,7 @@ func selfSignedCert(t *testing.T) ([]byte, []byte) {
 }
 
 func TestTLSServesTheSameSurface(t *testing.T) {
+	ctx := context.Background()
 	certPEM, keyPEM := selfSignedCert(t)
 	dir := t.TempDir()
 	certPath := filepath.Join(dir, "cert.pem")
@@ -413,7 +418,7 @@ func TestTLSServesTheSameSurface(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create tokens: %v", err)
 	}
-	tok, err := apiKeys.Issue("alice", "laptop-openai")
+	tok, err := apiKeys.Issue(ctx, "alice", "laptop-openai")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}

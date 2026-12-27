@@ -15,6 +15,7 @@ package main
 // its answer, shown once.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -58,7 +59,7 @@ type memberSurface struct {
 	// member may do (#117) — the tab's eligibility badges. Nil
 	// leaves the section out of the tab: the ledgerless shapes
 	// that mint no invitations show none.
-	invitesOf func(string) account.Invites
+	invitesOf func(context.Context, string) account.Invites
 	// maxMembers is the guild's size cap (#280): the redeem's
 	// backstop refuses a mint that would grow the guild at the
 	// cap. 0 means no cap.
@@ -71,7 +72,7 @@ func memberWiringOf(
 	led *ledger.Store,
 	founder string,
 	floorDefault int64,
-	invitesOf func(string) account.Invites,
+	invitesOf func(context.Context, string) account.Invites,
 	maxMembers int,
 	log *slog.Logger,
 ) *memberSurface {
@@ -86,7 +87,9 @@ func memberWiringOf(
 	}
 }
 
-func invitesOfOf(isurf *inviteSurface) func(string) account.Invites {
+func invitesOfOf(
+	isurf *inviteSurface,
+) func(context.Context, string) account.Invites {
 	if isurf == nil {
 		return nil
 	}
@@ -114,19 +117,7 @@ func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 func (s *memberSurface) auth(
 	next func(http.ResponseWriter, *http.Request, string),
 ) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		tok, ok := membertoken.Bearer(req)
-		if !ok {
-			s.unauthorized(w)
-			return
-		}
-		member, ok := s.memberTokens.Lookup(tok)
-		if !ok {
-			s.unauthorized(w)
-			return
-		}
-		next(w, req, member)
-	})
+	return bearerAuth(s.memberTokens, s.unauthorized, next)
 }
 
 func (s *memberSurface) unauthorized(w http.ResponseWriter) {
@@ -145,7 +136,7 @@ func (s *memberSurface) founderAuth(
 		if !s.needLedger(w) {
 			return
 		}
-		_, elevated, ok, err := s.led.MemberFacts(member)
+		_, elevated, ok, err := s.led.MemberFacts(req.Context(), member)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -262,7 +253,7 @@ func (s *memberSurface) redeemHandler() http.Handler {
 				http.StatusServiceUnavailable)
 			return
 		}
-		inv, ok := s.liveRedeemable(w, req.PathValue("code"))
+		inv, ok := s.liveRedeemable(req.Context(), w, req.PathValue("code"))
 		if !ok {
 			return
 		}
@@ -285,18 +276,19 @@ func (s *memberSurface) redeemHandler() http.Handler {
 			)
 			return
 		}
-		if !s.capGate(w, name) {
+		if !s.capGate(req.Context(), w, name) {
 			return
 		}
-		s.grantRedeemed(w, inv, name)
+		s.grantRedeemed(req.Context(), w, inv, name)
 	})
 }
 
 func (s *memberSurface) capGate(
+	ctx context.Context,
 	w http.ResponseWriter,
 	invitee string,
 ) bool {
-	err := admitGate(s.led, s.maxMembers, invitee)
+	err := admitGate(ctx, s.led, s.maxMembers, invitee)
 	if err == nil {
 		return true
 	}
@@ -313,6 +305,7 @@ func (s *memberSurface) capGate(
 }
 
 func (s *memberSurface) liveRedeemable(
+	ctx context.Context,
 	w http.ResponseWriter,
 	code string,
 ) (*ledger.Invitation, bool) {
@@ -320,7 +313,7 @@ func (s *memberSurface) liveRedeemable(
 		http.Error(w, foyer.ErrInviteUnknown.Error(), http.StatusNotFound)
 		return nil, false
 	}
-	inv, err := s.led.InvitationByCode(code)
+	inv, err := s.led.InvitationByCode(ctx, code)
 	if err != nil {
 		// A store failure's text carries paths this public route's
 		// audience must not read: the fixed sentence goes out, the
@@ -351,6 +344,7 @@ func (s *memberSurface) liveRedeemable(
 }
 
 func (s *memberSurface) grantRedeemed(
+	ctx context.Context,
 	w http.ResponseWriter,
 	inv *ledger.Invitation,
 	name string,
@@ -370,7 +364,7 @@ func (s *memberSurface) grantRedeemed(
 		return
 	}
 	if err := s.led.GrantRedeemed(
-		inv.ID, name, hashHex, s.maxMembers,
+		ctx, inv.ID, name, hashHex, s.maxMembers,
 	); err != nil {
 		if errors.Is(err, ledger.ErrInvitationSpent) {
 			http.Error(w,
@@ -451,7 +445,7 @@ func (s *memberSurface) nodeMintHandler(
 		return
 	}
 	nt := credstore.NewNodeTokens(s.led)
-	if err := nt.MintBound(nodeID, token, member,
+	if err := nt.MintBound(req.Context(), nodeID, token, member,
 		strings.TrimSpace(body.Replaces)); err != nil {
 		if errors.Is(err, credstore.ErrNodeQuota) {
 			http.Error(w, ErrNodeQuotaSentence, http.StatusConflict)
@@ -504,7 +498,9 @@ func (s *memberSurface) nodeListHandler(
 	if !s.needLedger(w) {
 		return
 	}
-	infos, err := credstore.NewNodeTokens(s.led).ListForMember(member)
+	infos, err := credstore.NewNodeTokens(s.led).ListForMember(
+		req.Context(), member,
+	)
 	if err != nil {
 		s.log.Error("node list failed", "member", member, "err", err)
 		http.Error(w, "the list failed — try again",
@@ -553,7 +549,7 @@ func (s *memberSurface) nodeRevokeHandler(
 	// hold a node that may still be bound, so the fault answers
 	// 500 with the fixed sentence and the truth goes to the log
 	// (#412).
-	_, owner, ok, err := nt.Lookup(id)
+	_, owner, ok, err := nt.Lookup(req.Context(), id)
 	if err != nil {
 		s.log.Error("node revoke lookup failed",
 			"member", member, "node", id, "err", err)
@@ -565,7 +561,7 @@ func (s *memberSurface) nodeRevokeHandler(
 		http.Error(w, "no such node on your account", http.StatusNotFound)
 		return
 	}
-	gone, err := nt.RevokeOwned(id, member)
+	gone, err := nt.RevokeOwned(req.Context(), id, member)
 	if err != nil {
 		s.log.Error("node revoke failed",
 			"member", member, "node", id, "err", err)
@@ -617,11 +613,11 @@ func (s *memberSurface) addressHandler(
 			"both halves present", http.StatusBadRequest)
 		return
 	}
-	if err := s.led.EnsureMember(member); err != nil {
+	if err := s.led.EnsureMember(req.Context(), member); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := s.led.RecordAddress(member, addr); err != nil {
+	if err := s.led.RecordAddress(req.Context(), member, addr); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -686,11 +682,13 @@ type tabReply struct {
 	Events      []tabEvent       `json:"events"`
 }
 
-func (s *memberSurface) badgesFor(member string) *account.Invites {
+func (s *memberSurface) badgesFor(
+	ctx context.Context, member string,
+) *account.Invites {
 	if s.invitesOf == nil {
 		return nil
 	}
-	if b := s.invitesOf(member); b != (account.Invites{}) {
+	if b := s.invitesOf(ctx, member); b != (account.Invites{}) {
 		return &b
 	}
 	return nil
@@ -709,23 +707,23 @@ func (s *memberSurface) tabHandler(
 	if !s.needLedger(w) {
 		return
 	}
-	if err := s.led.EnsureMember(member); err != nil {
+	if err := s.led.EnsureMember(req.Context(), member); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	bal, err := s.led.Balance(member)
+	bal, err := s.led.Balance(req.Context(), member)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	floor := s.floorDefault
-	if f, ok, err := s.led.Floor(member); err != nil {
+	if f, ok, err := s.led.Floor(req.Context(), member); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	} else if ok {
 		floor = f
 	}
-	earn, err := s.led.Earnings(member)
+	earn, err := s.led.Earnings(req.Context(), member)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -733,12 +731,12 @@ func (s *memberSurface) tabHandler(
 	// The mailbox on file (#128): the page's address line in
 	// machine shape — the latest change, else the attestation, else
 	// absent (omitempty).
-	addr, _, aerr := s.led.AddressOf(member)
+	addr, _, aerr := s.led.AddressOf(req.Context(), member)
 	if aerr != nil {
 		http.Error(w, aerr.Error(), http.StatusInternalServerError)
 		return
 	}
-	rows, err := s.led.EntriesFor(member, 0)
+	rows, err := s.led.EntriesFor(req.Context(), member, 0)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -751,7 +749,7 @@ func (s *memberSurface) tabHandler(
 			Voided: r.Voided, Note: r.Note,
 		})
 	}
-	props, err := s.led.ProposalsFor(member)
+	props, err := s.led.ProposalsFor(req.Context(), member)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -765,7 +763,7 @@ func (s *memberSurface) tabHandler(
 			DecidedAt: p.DecidedAt, Files: len(p.Files),
 		})
 	}
-	events, err := s.led.Events(member)
+	events, err := s.led.Events(req.Context(), member)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -774,7 +772,7 @@ func (s *memberSurface) tabHandler(
 	for _, e := range events {
 		evs = append(evs, tabEvent{TS: e.TS, Kind: e.Kind, Detail: e.Detail})
 	}
-	badges := s.badgesFor(member)
+	badges := s.badgesFor(req.Context(), member)
 	w.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

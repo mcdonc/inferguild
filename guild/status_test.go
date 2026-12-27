@@ -54,6 +54,7 @@ type statusStack struct {
 }
 
 func startStatusStack(t *testing.T) *statusStack {
+	ctx := context.Background()
 	t.Helper()
 	log := slog.New(slog.DiscardHandler)
 
@@ -65,14 +66,14 @@ func startStatusStack(t *testing.T) *statusStack {
 	}
 
 	cl := newCatalogLoop(t)
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("ledger: %v", err)
 	}
 	t.Cleanup(func() { _ = led.Close() })
 
 	idm := identity.NewMap(map[string]string{stNodeID: stToken})
-	if err := idm.Bind(stNodeID, stEarner); err != nil {
+	if err := idm.Bind(ctx, stNodeID, stEarner); err != nil {
 		t.Fatalf("bind: %v", err)
 	}
 
@@ -82,7 +83,7 @@ func startStatusStack(t *testing.T) *statusStack {
 	if err != nil {
 		t.Fatalf("tokens: %v", err)
 	}
-	spenderTok, err := toks.Issue(stSpender, "spender-app")
+	spenderTok, err := toks.Issue(ctx, stSpender, "spender-app")
 	if err != nil {
 		t.Fatalf("issue: %v", err)
 	}
@@ -90,7 +91,7 @@ func startStatusStack(t *testing.T) *statusStack {
 	if err != nil {
 		t.Fatalf("keys: %v", err)
 	}
-	earnerKey, err := keys.Issue(stEarner)
+	earnerKey, err := keys.Issue(ctx, stEarner)
 	if err != nil {
 		t.Fatalf("issue earner: %v", err)
 	}
@@ -102,11 +103,11 @@ func startStatusStack(t *testing.T) *statusStack {
 		if !ok {
 			return "", "", false
 		}
-		member, label, ok, _ := toks.Lookup(tok)
+		member, label, ok, _ := toks.Lookup(ctx, tok)
 		if !ok {
 			return "", "", false
 		}
-		if err := led.EnsureMember(member); err != nil {
+		if err := led.EnsureMember(ctx, member); err != nil {
 			t.Errorf("ensure %s: %v", member, err)
 		}
 		return member, label, true
@@ -286,8 +287,9 @@ func (s *statusStack) postChat(t *testing.T) {
 }
 
 func earnedBy(t *testing.T, s *ledger.Store, member string) int64 {
+	ctx := context.Background()
 	t.Helper()
-	es, err := s.Entries()
+	es, err := s.Entries(ctx)
 	if err != nil {
 		t.Fatalf("entries: %v", err)
 	}
@@ -301,6 +303,7 @@ func earnedBy(t *testing.T, s *ledger.Store, member string) int64 {
 }
 
 func TestGuildStatusEndToEnd(t *testing.T) {
+	ctx := context.Background()
 	s := startStatusStack(t)
 
 	s.postChat(t)
@@ -308,7 +311,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 		t,
 		"the first spend entry in the journal",
 		func() bool {
-			bal, err := s.led.Balance(stSpender)
+			bal, err := s.led.Balance(ctx, stSpender)
 			return err == nil && bal < 0
 		},
 	)
@@ -321,7 +324,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 			return e >= 2
 		},
 	)
-	replay, err := s.led.ReplayBalances()
+	replay, err := s.led.ReplayBalances(ctx)
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -409,19 +412,19 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 	t.Run("below floor shows numbers, not an error", func(t *testing.T) {
 
 		earn := earnedBy(t, s.led, stEarner)
-		if err := s.led.EnsureMember("carol"); err != nil {
+		if err := s.led.EnsureMember(ctx, "carol"); err != nil {
 			t.Fatalf("ensure carol: %v", err)
 		}
-		if _, err := s.led.Append(ledger.Entry{
+		if _, err := s.led.Append(ctx, ledger.Entry{
 			Debit: stEarner, Credit: "carol", Groats: earn * 2, Kind: "spend",
 		}); err != nil {
 			t.Fatalf("debit append: %v", err)
 		}
-		bal, err := s.led.Balance(stEarner)
+		bal, err := s.led.Balance(ctx, stEarner)
 		if err != nil || bal >= 0 {
 			t.Fatalf("earner balance %d, %v; want negative", bal, err)
 		}
-		if err := s.led.SetFloor(stEarner, bal+1); err != nil {
+		if err := s.led.SetFloor(ctx, stEarner, bal+1); err != nil {
 			t.Fatalf("set floor: %v", err)
 		}
 		code, report := runStatusCapture(t, []string{

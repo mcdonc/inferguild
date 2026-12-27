@@ -1,6 +1,7 @@
 package relay_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
 	"time"
@@ -11,9 +12,10 @@ import (
 )
 
 func TestFloorGateStandsAsideWhenNoNodeServes(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "dev"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "dev"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	_, srv := startRelay(t, func(cfg *relay.Config) {
@@ -42,18 +44,19 @@ func TestFloorGateStandsAsideWhenNoNodeServes(t *testing.T) {
 			code, typ,
 		)
 	}
-	if es, err := led.Entries(); err != nil || len(es) != 0 {
+	if es, err := led.Entries(ctx); err != nil || len(es) != 0 {
 		t.Fatalf("entries = %v (err %v), want none — nothing dispatched", es, err)
 	}
-	if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+	if bal, err := led.Balance(ctx, "dev"); err != nil || bal != 0 {
 		t.Fatalf("balance %d (err %v), want 0", bal, err)
 	}
 }
 
 func TestFloorGateStandsAsideWhenOnlyOtherModelsServe(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "dev"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "dev"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {

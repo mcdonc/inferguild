@@ -1,6 +1,7 @@
 package ledger_test
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -11,8 +12,9 @@ import (
 var _ reliability.Store = (*ledger.Store)(nil)
 
 func TestReliabilityBucketsRoundTrip(t *testing.T) {
+	ctx := context.Background()
 	path := storePath(t)
-	s, err := ledger.Open(path)
+	s, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -26,16 +28,16 @@ func TestReliabilityBucketsRoundTrip(t *testing.T) {
 		Interrupted:  1,
 		Transitions:  2,
 	}
-	if err := s.ReliabilitySave(b); err != nil {
+	if err := s.ReliabilitySave(ctx, b); err != nil {
 		t.Fatalf("ReliabilitySave: %v", err)
 	}
 
 	b.Completed = 9
-	if err := s.ReliabilitySave(b); err != nil {
+	if err := s.ReliabilitySave(ctx, b); err != nil {
 		t.Fatalf("ReliabilitySave (upsert): %v", err)
 	}
 
-	got, err := s.ReliabilityLoad(b.Start.Add(-time.Hour))
+	got, err := s.ReliabilityLoad(ctx, b.Start.Add(-time.Hour))
 	if err != nil {
 		t.Fatalf("ReliabilityLoad: %v", err)
 	}
@@ -46,7 +48,7 @@ func TestReliabilityBucketsRoundTrip(t *testing.T) {
 		t.Errorf("loaded bucket = %+v, want %+v", got[0], b)
 	}
 
-	got, err = s.ReliabilityLoad(b.Start.Add(time.Hour))
+	got, err = s.ReliabilityLoad(ctx, b.Start.Add(time.Hour))
 	if err != nil {
 		t.Fatalf("ReliabilityLoad (since): %v", err)
 	}
@@ -57,12 +59,12 @@ func TestReliabilityBucketsRoundTrip(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	s2, err := ledger.Open(path)
+	s2, err := ledger.Open(ctx, path)
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
 	defer s2.Close()
-	got, err = s2.ReliabilityLoad(b.Start.Add(-time.Hour))
+	got, err = s2.ReliabilityLoad(ctx, b.Start.Add(-time.Hour))
 	if err != nil {
 		t.Fatalf("reload after reopen: %v", err)
 	}
@@ -72,6 +74,7 @@ func TestReliabilityBucketsRoundTrip(t *testing.T) {
 }
 
 func TestReliabilityPrune(t *testing.T) {
+	ctx := context.Background()
 	s := openStore(t)
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i := range 3 {
@@ -79,19 +82,19 @@ func TestReliabilityPrune(t *testing.T) {
 			Node:  "n1",
 			Start: base.Add(time.Duration(i) * time.Hour),
 		}
-		if err := s.ReliabilitySave(b); err != nil {
+		if err := s.ReliabilitySave(ctx, b); err != nil {
 			t.Fatalf("ReliabilitySave #%d: %v", i, err)
 		}
 	}
 
-	n, err := s.ReliabilityPruneBefore(base.Add(2 * time.Hour))
+	n, err := s.ReliabilityPruneBefore(ctx, base.Add(2*time.Hour))
 	if err != nil {
 		t.Fatalf("ReliabilityPruneBefore: %v", err)
 	}
 	if n != 2 {
 		t.Errorf("pruned %d buckets, want 2", n)
 	}
-	got, err := s.ReliabilityLoad(base)
+	got, err := s.ReliabilityLoad(ctx, base)
 	if err != nil {
 		t.Fatalf("ReliabilityLoad: %v", err)
 	}
@@ -99,7 +102,7 @@ func TestReliabilityPrune(t *testing.T) {
 		t.Errorf("remaining buckets = %+v, want the 02:00 bucket alone", got)
 	}
 
-	n, err = s.ReliabilityPruneBefore(base.Add(10 * time.Hour))
+	n, err = s.ReliabilityPruneBefore(ctx, base.Add(10*time.Hour))
 	if err != nil {
 		t.Fatalf("ReliabilityPruneBefore (all): %v", err)
 	}

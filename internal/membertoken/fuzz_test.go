@@ -8,6 +8,7 @@ package membertoken_test
 // token, so the lookup's hit path runs too.
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,7 +25,8 @@ const (
 )
 
 func TestFuzzSeedTokenResolves(t *testing.T) {
-	member, ok := fuzzStore().Lookup(fuzzToken)
+	ctx := context.Background()
+	member, ok := fuzzStore().Lookup(ctx, fuzzToken)
 	if !ok || member != "demo" {
 		t.Fatalf("Lookup(fuzzToken) = (%q, %v), want (demo, true)",
 			member, ok)
@@ -36,6 +38,7 @@ func fuzzStore() *membertoken.Map {
 }
 
 func FuzzPresented(f *testing.F) {
+	ctx := context.Background()
 	f.Add("")
 	f.Add(" ")
 	f.Add(fuzzToken)
@@ -61,7 +64,7 @@ func FuzzPresented(f *testing.F) {
 			t.Fatalf("Fingerprint(%q) = %q, want 64 characters", s, fp)
 		}
 
-		member, ok := fuzzStore().Lookup(s)
+		member, ok := fuzzStore().Lookup(ctx, s)
 		if ok && member != "demo" {
 			t.Fatalf("Lookup(%q) = %q, want the seed's member", s, member)
 		}

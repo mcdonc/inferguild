@@ -38,6 +38,7 @@ import (
 // the cap resets on: the sweep's interval. now is the draw's clock.
 // capDefault is the guild's cap for a member with no draw_cap row.
 func (s *Store) Draw(
+	ctx context.Context,
 	member string,
 	amount int64,
 	interval time.Duration,
@@ -50,8 +51,7 @@ func (s *Store) Draw(
 	}
 	var res DrawResult
 	var refusal error
-	err = s.WithTx(func(q *queries.Queries) error {
-		ctx := context.Background()
+	err = s.WithTx(ctx, func(q *queries.Queries) error {
 		if err := drawMember(q, ctx, member); err != nil {
 			return err
 		}
@@ -320,7 +320,9 @@ func recordDrawRefusal(
 // member out: the draw draws nothing for them. A second decision
 // re-decides: the row moves and the new decision rides beside the
 // old.
-func (s *Store) SetDrawCap(member string, cap int64, reason string) error {
+func (s *Store) SetDrawCap(
+	ctx context.Context, member string, cap int64, reason string,
+) error {
 	if member == "" {
 		return fmt.Errorf(
 			"ledger: a draw cap needs a member, not an empty string")
@@ -335,8 +337,7 @@ func (s *Store) SetDrawCap(member string, cap int64, reason string) error {
 			"ledger: draw cap for %s needs a reason — the assembly's "+
 				"decision is the record", member)
 	}
-	return s.WithTx(func(q *queries.Queries) error {
-		ctx := context.Background()
+	return s.WithTx(ctx, func(q *queries.Queries) error {
 		now := formatTS(time.Now())
 		r, err := q.GetMember(ctx, member)
 		if err != nil {
@@ -379,10 +380,10 @@ type DrawCapRow struct {
 
 // DrawCaps lists the members the assembly has given a draw cap, in
 // name order — the bounds the assembly's monthly review reads.
-func (s *Store) DrawCaps() ([]DrawCapRow, error) {
+func (s *Store) DrawCaps(ctx context.Context) ([]DrawCapRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rows, err := s.q.ListDrawCaps(context.Background())
+	rows, err := s.q.ListDrawCaps(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("ledger: draw caps: %w", err)
 	}

@@ -45,7 +45,7 @@ func (s *memberSurface) tokenIssueHandler(
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	tok, err := s.apiKeys.Issue(member, label)
+	tok, err := s.apiKeys.Issue(req.Context(), member, label)
 	if err != nil {
 		// A label fault was refused above; what is left is a store
 		// failure — the mint route's 500, not a client mistake.
@@ -89,7 +89,7 @@ func (s *memberSurface) tokenRevokeHandler(
 		http.Error(w, "the revoke needs the token", http.StatusBadRequest)
 		return
 	}
-	owner, _, ok, err := s.apiKeys.Lookup(tok)
+	owner, _, ok, err := s.apiKeys.Lookup(req.Context(), tok)
 	if err != nil {
 		// A store fault is not "not yours": the key may still be
 		// live, and the 404 would claim the account does not hold
@@ -106,7 +106,7 @@ func (s *memberSurface) tokenRevokeHandler(
 		http.Error(w, "no such token on your account", http.StatusNotFound)
 		return
 	}
-	if err := s.apiKeys.Revoke(tok); err != nil {
+	if err := s.apiKeys.Revoke(req.Context(), tok); err != nil {
 		if errors.Is(err, apikey.ErrNoneToRevoke) {
 			// The only way past the ownership check to this answer is
 			// a concurrent revoke deleting it first — the caller's
@@ -153,7 +153,7 @@ func (s *memberSurface) memberTokenIssueHandler(
 		http.Error(w, "the mint needs a member", http.StatusBadRequest)
 		return
 	}
-	if _, _, ok, err := s.led.MemberFacts(name); err != nil {
+	if _, _, ok, err := s.led.MemberFacts(req.Context(), name); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	} else if !ok {
@@ -170,7 +170,7 @@ func (s *memberSurface) memberTokenIssueHandler(
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	tok, err := s.apiKeys.Issue(name, label)
+	tok, err := s.apiKeys.Issue(req.Context(), name, label)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -219,7 +219,7 @@ func (s *memberSurface) memberTokenRevokeHandler(
 		http.Error(w, "the revoke needs the label", http.StatusBadRequest)
 		return
 	}
-	n, err := s.apiKeys.RevokeLabeled(name, label)
+	n, err := s.apiKeys.RevokeLabeled(req.Context(), name, label)
 	if err != nil {
 		if errors.Is(err, apikey.ErrNoneLabeled) {
 			http.Error(w, "no API key of "+name+" carries the label "+

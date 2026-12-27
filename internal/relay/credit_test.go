@@ -15,9 +15,10 @@ import (
 )
 
 func TestClientGoneCreditsDeliveredOnly(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -53,8 +54,8 @@ func TestClientGoneCreditsDeliveredOnly(t *testing.T) {
 	}()
 
 	body := chatBody("m-q4", "hi", true)
-	ctx, cancel := context.WithCancel(context.Background())
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+	reqCtx, cancel := context.WithCancel(context.Background())
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost,
 		srv.URL+"/v1/chat/completions", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("request: %v", err)
@@ -89,7 +90,7 @@ func TestClientGoneCreditsDeliveredOnly(t *testing.T) {
 	es := waitEntries(t, led, 1)
 	g := groatsFor(wantPrompt+wantOutput, 250)
 	wantSpendEntry(t, es[0], "dev", "op", row.Job, "m-q4", g)
-	if bal, err := led.Balance("op"); err != nil || bal != g {
+	if bal, err := led.Balance(ctx, "op"); err != nil || bal != g {
 		t.Fatalf(
 			"op earned %d (err %v), want %d — credit for the delivered tokens only",
 			bal,
@@ -97,7 +98,7 @@ func TestClientGoneCreditsDeliveredOnly(t *testing.T) {
 			g,
 		)
 	}
-	if bal, err := led.Balance("dev"); err != nil || bal != -g {
+	if bal, err := led.Balance(ctx, "dev"); err != nil || bal != -g {
 		t.Fatalf(
 			"dev balance %d (err %v), want −%d — debited the same partial count",
 			bal,
@@ -108,10 +109,11 @@ func TestClientGoneCreditsDeliveredOnly(t *testing.T) {
 }
 
 func TestSelfDealtBoundNodeNetsZero(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "dev"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "dev"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -147,14 +149,14 @@ func TestSelfDealtBoundNodeNetsZero(t *testing.T) {
 		es := waitEntries(t, led, 1)
 		g := groatsFor(row.Prompt+row.Output, 250)
 		wantSpendEntry(t, es[0], "dev", "dev", row.Job, "m-q4", g)
-		if bal, err := led.Balance("dev"); err != nil || bal != 0 {
+		if bal, err := led.Balance(ctx, "dev"); err != nil || bal != 0 {
 			t.Fatalf(
 				"dev balance %d (err %v), want 0 — self-served answers earn nothing",
 				bal,
 				err,
 			)
 		}
-		bals, err := led.ReplayBalances()
+		bals, err := led.ReplayBalances(ctx)
 		if err != nil {
 			t.Fatalf("replay: %v", err)
 		}
@@ -174,9 +176,10 @@ func TestSelfDealtBoundNodeNetsZero(t *testing.T) {
 }
 
 func TestLyingNodeEarnsNothingExtra(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -218,7 +221,7 @@ func TestLyingNodeEarnsNothingExtra(t *testing.T) {
 		es := waitEntries(t, led, 1)
 		g := groatsFor(wantPrompt+wantOutput, 250)
 		wantSpendEntry(t, es[0], "dev", "op", row.Job, "m-q4", g)
-		if bal, err := led.Balance("op"); err != nil || bal != g {
+		if bal, err := led.Balance(ctx, "op"); err != nil || bal != g {
 			t.Fatalf(
 				"op earned %d (err %v), want %d — the report inflated nothing",
 				bal,
@@ -232,9 +235,10 @@ func TestLyingNodeEarnsNothingExtra(t *testing.T) {
 }
 
 func TestNodeDeathCreditsDelivered(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -290,7 +294,7 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 	es := waitEntries(t, led, 1)
 	g := groatsFor(wantPrompt+wantOutput, 250)
 	wantSpendEntry(t, es[0], "dev", "op", row.Job, "m-q4", g)
-	if bal, err := led.Balance("op"); err != nil || bal != g {
+	if bal, err := led.Balance(ctx, "op"); err != nil || bal != g {
 		t.Fatalf(
 			"op earned %d (err %v), want %d — what was delivered at the death, no more",
 			bal,
@@ -301,13 +305,14 @@ func TestNodeDeathCreditsDelivered(t *testing.T) {
 }
 
 func TestEarnedTotalIsCreditLegs(t *testing.T) {
+	ctx := context.Background()
 	led := openTestLedger(t)
 
 	idm := identity.NewMap(testTokens)
-	if err := idm.Bind("n_a", "op"); err != nil {
+	if err := idm.Bind(ctx, "n_a", "op"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
-	if err := idm.Bind("n_b", "dev"); err != nil {
+	if err := idm.Bind(ctx, "n_b", "dev"); err != nil {
 		t.Fatalf("bind n_b: %v", err)
 	}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -348,7 +353,7 @@ func TestEarnedTotalIsCreditLegs(t *testing.T) {
 	<-jobsB
 
 	waitEntries(t, led, 2)
-	es, err := led.Entries()
+	es, err := led.Entries(ctx)
 	if err != nil {
 		t.Fatalf("entries: %v", err)
 	}
@@ -384,7 +389,7 @@ func TestEarnedTotalIsCreditLegs(t *testing.T) {
 	if spent["dev"] != gA+gB {
 		t.Fatalf("dev spent %d, want %d — both debit legs", spent["dev"], gA+gB)
 	}
-	if bal, err := led.Balance("dev"); err != nil || bal != gB-(gA+gB) {
+	if bal, err := led.Balance(ctx, "dev"); err != nil || bal != gB-(gA+gB) {
 		t.Fatalf(
 			"dev balance %d (err %v), want %d — earned minus spent",
 			bal,
@@ -392,7 +397,7 @@ func TestEarnedTotalIsCreditLegs(t *testing.T) {
 			gB-(gA+gB),
 		)
 	}
-	if bal, err := led.Balance("op"); err != nil || bal != gA {
+	if bal, err := led.Balance(ctx, "op"); err != nil || bal != gA {
 		t.Fatalf("op balance %d (err %v), want %d", bal, err, gA)
 	}
 }

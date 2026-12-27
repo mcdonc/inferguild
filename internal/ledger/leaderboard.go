@@ -44,12 +44,12 @@ type LeaderboardRow struct {
 // the reading surface shows the top of this list and cuts the rest
 // (#267).
 func (s *Store) Leaderboard(
-	window time.Duration, now time.Time,
+	ctx context.Context, window time.Duration, now time.Time,
 ) ([]LeaderboardRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	start := formatTS(now.Add(-window))
-	rows, err := s.q.LeaderboardReleased(context.Background(),
+	rows, err := s.q.LeaderboardReleased(ctx,
 		queries.LeaderboardReleasedParams{Ts: start, Ts_2: formatTS(now)})
 	if err != nil {
 		return nil, fmt.Errorf("ledger: leaderboard: %w", err)

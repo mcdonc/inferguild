@@ -60,24 +60,25 @@ type absenceFixture struct {
 }
 
 func newAbsenceFixture(t *testing.T) *absenceFixture {
+	ctx := context.Background()
 	t.Helper()
 	start := time.Date(2024, 12, 9, 8, 0, 0, 0, time.UTC)
-	led, err := ledger.Open(filepath.Join(t.TempDir(), "ledger.db"))
+	led, err := ledger.Open(ctx, filepath.Join(t.TempDir(), "ledger.db"))
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
 	t.Cleanup(func() { led.Close() })
-	if err := led.EnsureMember("chrism"); err != nil {
+	if err := led.EnsureMember(ctx, "chrism"); err != nil {
 		t.Fatalf("ensure chrism: %v", err)
 	}
-	if err := led.RecordAddress("chrism", "chrism@example.com"); err != nil {
+	if err := led.RecordAddress(ctx, "chrism", "chrism@example.com"); err != nil {
 		t.Fatalf("record address: %v", err)
 	}
 	tokens := identity.NewMap(map[string]string{})
-	if err := tokens.Mint("n_a", "tok_a"); err != nil {
+	if err := tokens.Mint(ctx, "n_a", "tok_a"); err != nil {
 		t.Fatalf("mint n_a: %v", err)
 	}
-	if err := tokens.Bind("n_a", "chrism"); err != nil {
+	if err := tokens.Bind(ctx, "n_a", "chrism"); err != nil {
 		t.Fatalf("bind n_a: %v", err)
 	}
 	f := &absenceFixture{
@@ -137,16 +138,18 @@ func (f *absenceFixture) advance(d time.Duration) {
 }
 
 func (f *absenceFixture) bind(t *testing.T, node, member string) {
+	ctx := context.Background()
 	t.Helper()
-	if err := f.store.Mint(node, "tok_"+node); err != nil {
+	if err := f.store.Mint(ctx, node, "tok_"+node); err != nil {
 		t.Fatalf("mint %s: %v", node, err)
 	}
-	if err := f.store.Bind(node, member); err != nil {
+	if err := f.store.Bind(ctx, node, member); err != nil {
 		t.Fatalf("bind %s: %v", node, err)
 	}
 }
 
 func TestAbsencePresenceSendsNothing(t *testing.T) {
+	ctx := context.Background()
 	f := newAbsenceFixture(t)
 	f.sw.sweep()
 
@@ -161,12 +164,13 @@ func TestAbsencePresenceSendsNothing(t *testing.T) {
 	if len(f.rec.mails) != 0 {
 		t.Fatalf("presence mailed %+v", f.rec.mails)
 	}
-	if _, ok, _ := f.led.AbsenceEpisode("n_a", ledger.AbsenceNode); ok {
+	if _, ok, _ := f.led.AbsenceEpisode(ctx, "n_a", ledger.AbsenceNode); ok {
 		t.Fatal("an episode opened on a working node")
 	}
 }
 
 func TestAbsenceDisconnectMailsOnce(t *testing.T) {
+	ctx := context.Background()
 	f := newAbsenceFixture(t)
 	f.sw.sweep()
 	f.place("n_a", false)
@@ -182,7 +186,7 @@ func TestAbsenceDisconnectMailsOnce(t *testing.T) {
 	if !strings.Contains(got[0].body, "hasn't offered capacity") {
 		t.Fatalf("body: %q", got[0].body)
 	}
-	ep, ok, _ := f.led.AbsenceEpisode("n_a", ledger.AbsenceNode)
+	ep, ok, _ := f.led.AbsenceEpisode(ctx, "n_a", ledger.AbsenceNode)
 	if !ok || !ep.Mailed() {
 		t.Fatalf("episode: ok=%v mailed=%v", ok, ok && ep.Mailed())
 	}
@@ -214,6 +218,7 @@ func TestAbsenceVanishedSlotMailsOnce(t *testing.T) {
 }
 
 func TestAbsenceReappearanceResetsTheSpell(t *testing.T) {
+	ctx := context.Background()
 	f := newAbsenceFixture(t)
 	f.sw.sweep()
 	f.place("n_a", false)
@@ -223,7 +228,7 @@ func TestAbsenceReappearanceResetsTheSpell(t *testing.T) {
 	f.place("n_a", true, "m-7b")
 	f.advance(time.Hour)
 	f.sw.sweep()
-	if _, ok, _ := f.led.AbsenceEpisode("n_a", ledger.AbsenceNode); ok {
+	if _, ok, _ := f.led.AbsenceEpisode(ctx, "n_a", ledger.AbsenceNode); ok {
 		t.Fatal("the episode survived the reappearance")
 	}
 	f.place("n_a", false)
@@ -336,6 +341,7 @@ func TestAbsenceDisabledFounderHold(t *testing.T) {
 }
 
 func TestAbsenceNoAddressStaysOpen(t *testing.T) {
+	ctx := context.Background()
 	f := newAbsenceFixture(t)
 	f.bind(t, "n_z", "pat")
 	f.place("n_z", true, "m-7b")
@@ -346,21 +352,21 @@ func TestAbsenceNoAddressStaysOpen(t *testing.T) {
 	if sentTo(f.rec, "") != nil || len(f.rec.mails) != 0 {
 		t.Fatalf("an unaddressable member was mailed: %+v", f.rec.mails)
 	}
-	ep, ok, _ := f.led.AbsenceEpisode("n_z", ledger.AbsenceNode)
+	ep, ok, _ := f.led.AbsenceEpisode(ctx, "n_z", ledger.AbsenceNode)
 	if !ok || ep.Mailed() {
 		t.Fatalf("episode: ok=%v mailed=%v", ok, ok && ep.Mailed())
 	}
 
-	if err := f.led.EnsureMember("pat"); err != nil {
+	if err := f.led.EnsureMember(ctx, "pat"); err != nil {
 		t.Fatalf("ensure pat: %v", err)
 	}
-	if err := f.led.RecordAddress("pat", "pat@example.com"); err != nil {
+	if err := f.led.RecordAddress(ctx, "pat", "pat@example.com"); err != nil {
 		t.Fatalf("record pat's address: %v", err)
 	}
 	f.place("n_z", true, "m-7b")
 	f.advance(time.Hour)
 	f.sw.sweep()
-	if _, ok, _ := f.led.AbsenceEpisode("n_z", ledger.AbsenceNode); ok {
+	if _, ok, _ := f.led.AbsenceEpisode(ctx, "n_z", ledger.AbsenceNode); ok {
 		t.Fatal("the resolved spell stayed open")
 	}
 	if len(f.rec.mails) != 0 {
@@ -369,22 +375,23 @@ func TestAbsenceNoAddressStaysOpen(t *testing.T) {
 }
 
 func TestAbsenceCancelledSweepWritesNothing(t *testing.T) {
+	ctx := context.Background()
 	f := newAbsenceFixture(t)
 	f.sw.sweep()
-	before, err := f.led.AbsenceSeen()
+	before, err := f.led.AbsenceSeen(ctx)
 	if err != nil {
 		t.Fatalf("list seen: %v", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	deadCtx, cancel := context.WithCancel(context.Background())
 	cancel()
-	f.sw.ctx = ctx
+	f.sw.ctx = deadCtx
 	f.place("n_a", false)
 	f.advance(8 * 24 * time.Hour)
 	f.sw.sweep()
 	if len(f.rec.mails) != 0 {
 		t.Fatalf("a cancelled sweep mailed: %+v", f.rec.mails)
 	}
-	after, err := f.led.AbsenceSeen()
+	after, err := f.led.AbsenceSeen(ctx)
 	if err != nil {
 		t.Fatalf("list seen after: %v", err)
 	}
@@ -396,9 +403,10 @@ func TestAbsenceCancelledSweepWritesNothing(t *testing.T) {
 }
 
 func TestAbsenceRevokedNodeForgotten(t *testing.T) {
+	ctx := context.Background()
 	f := newAbsenceFixture(t)
 	f.sw.sweep()
-	if err := f.store.Revoke("n_a"); err != nil {
+	if err := f.store.Revoke(ctx, "n_a"); err != nil {
 		t.Fatalf("revoke n_a: %v", err)
 	}
 	f.place("n_a", false)
@@ -409,22 +417,23 @@ func TestAbsenceRevokedNodeForgotten(t *testing.T) {
 		t.Fatalf("a revoked node mailed its owner: %+v", got)
 	}
 
-	rows, err := f.led.AbsenceSeen()
+	rows, err := f.led.AbsenceSeen(ctx)
 	if err != nil {
 		t.Fatalf("list seen: %v", err)
 	}
 	if len(rows) != 1 || rows[0].Model != "m-7b" {
 		t.Fatalf("the founder clock did not survive: %+v", rows)
 	}
-	if _, ok, _ := f.led.AbsenceEpisode("n_a", ledger.AbsenceNode); ok {
+	if _, ok, _ := f.led.AbsenceEpisode(ctx, "n_a", ledger.AbsenceNode); ok {
 		t.Fatal("the revoked node's episode survived")
 	}
 }
 
 func TestAbsenceRevokedLastServerRingsFounder(t *testing.T) {
+	ctx := context.Background()
 	f := newAbsenceFixture(t)
 	f.sw.sweep()
-	if err := f.store.Revoke("n_a"); err != nil {
+	if err := f.store.Revoke(ctx, "n_a"); err != nil {
 		t.Fatalf("revoke n_a: %v", err)
 	}
 	f.place("n_a", false)
@@ -461,6 +470,7 @@ func TestAbsenceMixedAdMailsOnlyTheVanished(t *testing.T) {
 }
 
 func TestAbsenceDisabledHoldStillResolves(t *testing.T) {
+	ctx := context.Background()
 	f := newAbsenceFixture(t)
 	f.sw.sweep()
 	f.place("n_a", false)
@@ -473,12 +483,13 @@ func TestAbsenceDisabledHoldStillResolves(t *testing.T) {
 	f.place("n_a", true, "m-7b")
 	f.advance(time.Hour)
 	f.sw.sweep()
-	if _, ok, _ := f.led.AbsenceEpisode("m-7b", ledger.AbsenceModel); ok {
+	if _, ok, _ := f.led.AbsenceEpisode(ctx, "m-7b", ledger.AbsenceModel); ok {
 		t.Fatal("the resolved episode survived a disabled hold")
 	}
 }
 
 func TestAbsenceDelistedModelForgotten(t *testing.T) {
+	ctx := context.Background()
 	f := newAbsenceFixture(t)
 	f.sw.sweep()
 	f.cat = map[string]bool{}
@@ -487,7 +498,7 @@ func TestAbsenceDelistedModelForgotten(t *testing.T) {
 	if len(f.rec.mails) != 0 {
 		t.Fatalf("a delisted model mailed: %+v", f.rec.mails)
 	}
-	rows, _ := f.led.AbsenceSeen()
+	rows, _ := f.led.AbsenceSeen(ctx)
 	if len(rows) != 1 || rows[0].Model != "" {
 		t.Fatalf("the model row survived the delisting: %+v", rows)
 	}
@@ -506,6 +517,7 @@ func TestAbsenceConnectedNodeDroppingModelRingsFounder(t *testing.T) {
 }
 
 func TestAbsenceDeadRelayLosesNothing(t *testing.T) {
+	ctx := context.Background()
 	f := newAbsenceFixture(t)
 	f.sw.sweep()
 	f.place("n_a", false)
@@ -515,7 +527,7 @@ func TestAbsenceDeadRelayLosesNothing(t *testing.T) {
 	if len(f.rec.mails) != 0 {
 		t.Fatalf("a dead relay delivered: %+v", f.rec.mails)
 	}
-	day, capped, _ := f.led.AbsenceOwnerMailDay("chrism")
+	day, capped, _ := f.led.AbsenceOwnerMailDay(ctx, "chrism")
 	if capped {
 		t.Fatalf("the cap spent the day on a failed send: %s", day)
 	}
@@ -536,6 +548,7 @@ var errRelayDown = errors.New("relay down")
 // and seen rows stand until the store answers again — and the
 // fault is the operator's signal.
 func TestAbsenceForgetSkipsAFaultedBinding(t *testing.T) {
+	ctx := context.Background()
 	f := newAbsenceFixture(t)
 	f.sw.sweep()
 	f.place("n_a", false)
@@ -545,7 +558,7 @@ func TestAbsenceForgetSkipsAFaultedBinding(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("the quiet spell did not mail: %d", len(got))
 	}
-	if _, ok, err := f.led.AbsenceEpisode(
+	if _, ok, err := f.led.AbsenceEpisode(ctx,
 		"n_a", ledger.AbsenceNode,
 	); err != nil || !ok {
 		t.Fatalf("the episode did not open: %v %v", ok, err)
@@ -555,17 +568,17 @@ func TestAbsenceForgetSkipsAFaultedBinding(t *testing.T) {
 	// read as "cannot decide", not "nobody's node".
 	var logs lockedBuffer
 	f.sw.log = bufferLogger(&logs)
-	f.sw.memberOf = func(nodeID string) (string, bool, error) {
+	f.sw.memberOf = func(_ context.Context, nodeID string) (string, bool, error) {
 		return "", false, errors.New("store: disk on fire")
 	}
 	f.sw.sweep()
 
-	if _, ok, err := f.led.AbsenceEpisode(
+	if _, ok, err := f.led.AbsenceEpisode(ctx,
 		"n_a", ledger.AbsenceNode,
 	); err != nil || !ok {
 		t.Fatalf("the fault deleted the episode: %v %v", ok, err)
 	}
-	rows, err := f.led.AbsenceSeen()
+	rows, err := f.led.AbsenceSeen(ctx)
 	if err != nil {
 		t.Fatalf("AbsenceSeen: %v", err)
 	}

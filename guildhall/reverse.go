@@ -28,13 +28,14 @@ func runReverse(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		_ = cmd.Usage()
 		return 2
 	}
-	s, err := ledger.Open(ledgerPath)
+	ctx := cmd.Context()
+	s, err := ledger.Open(ctx, ledgerPath)
 	if err != nil {
 		log.Error("guildhall: reverse: opening the ledger", "err", err)
 		return 1
 	}
 	defer s.Close()
-	id, err := s.Reverse(job)
+	id, err := s.Reverse(ctx, job)
 	if err != nil {
 		log.Error("guildhall: reverse", "err", err)
 		return 1
