@@ -84,24 +84,6 @@ func startAccountStack(t *testing.T) *accountStack {
 	return &accountStack{srv: srv, led: led}
 }
 
-func getAccount(t *testing.T, url, authorization string) (int, string) {
-	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, url, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if authorization != "" {
-		req.Header.Set("Authorization", authorization)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
-}
-
 func TestAccountStatusRoute(t *testing.T) {
 	s := startAccountStack(t)
 

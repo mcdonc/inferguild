@@ -155,34 +155,6 @@ func (n *fakeNode) advertiseBench(
 	})
 }
 
-func (n *fakeNode) advertiseEngine(
-	state, model string,
-	slots int,
-	digest string,
-	engine protocol.EngineReport,
-) {
-	n.send(&protocol.Capacity{
-		Envelope: protocol.Envelope{
-			V:    protocol.Version,
-			Type: protocol.TypeCapacity,
-			MID:  "n_c",
-			TS:   time.Now().UTC(),
-		},
-		State:  state,
-		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
-		Engine: engine,
-		Models: []protocol.ModelSlot{
-			{
-				ID:        model,
-				SlotsFree: slots,
-				Digest:    digest,
-				Assurance: protocol.AssuranceHashVerified,
-			},
-		},
-		Queue: protocol.QueueReport{},
-	})
-}
-
 func (n *fakeNode) advertiseSlots(state string, slots []protocol.ModelSlot) {
 	n.send(&protocol.Capacity{
 		Envelope: protocol.Envelope{

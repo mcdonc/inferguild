@@ -1,8 +1,8 @@
 package main
 
-// The member verbs' test plumbing: stdout and stderr through pipes
-// with the exit code kept, the same shape the guildhall package's
-// CLI tests use. The reader drains a goroutine from the start, so
+// The member verbs' test plumbing: stderr through a pipe with the
+// exit code kept, the same shape the guildhall package's CLI tests
+// use. The reader drains a goroutine from the start, so
 // output wider than the pipe's 64 KiB buffer cannot wedge a verb
 // mid-write.
 
@@ -15,44 +15,8 @@ import (
 	"testing"
 )
 
-func captureLog() *slog.Logger {
-	return slog.New(slog.NewTextHandler(os.Stderr, nil))
-}
-
 func discardLog() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
-}
-
-// captureVerb runs fn with os.Stdout through a pipe and returns the
-// captured text plus fn's exit code. The drain goroutine copies
-// into the buffer from the start; the read waits on it, so the
-// swap restores even when fn fails the test.
-func captureVerb(t *testing.T, fn func() int) (got struct {
-	exit string
-	code int
-}) {
-	t.Helper()
-	old := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.Stdout = w
-	var buf bytes.Buffer
-	done := make(chan struct{})
-	go func() {
-		_, _ = io.Copy(&buf, r)
-		close(done)
-	}()
-	code := fn()
-	os.Stdout = old
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	<-done
-	_ = r.Close()
-	got.exit, got.code = buf.String(), code
-	return got
 }
 
 func captureVerbErr(t *testing.T, fn func() int) (got struct {

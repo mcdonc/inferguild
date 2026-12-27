@@ -519,7 +519,7 @@ func TestMemberConfigLooseTokenWarning(t *testing.T) {
 	)
 	t.Setenv("GUILD_TOKEN", "")
 
-	code, out, errOut := execGuild(t, "tab")
+	code, _, errOut := execGuild(t, "tab")
 	if code != 0 {
 		t.Fatalf("0600 config: exit %d, output %s", code, errOut)
 	}
@@ -530,7 +530,7 @@ func TestMemberConfigLooseTokenWarning(t *testing.T) {
 	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
-	code, out, errOut = execGuild(t, "tab")
+	code, out, errOut := execGuild(t, "tab")
 	if code != 0 {
 		t.Fatalf("a loose config warns, it does not refuse: exit %d, "+
 			"output %s", code, out)

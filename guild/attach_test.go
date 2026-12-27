@@ -101,10 +101,9 @@ func (h *attachHall) pinCount() int {
 }
 
 type attachEnv struct {
-	hall    *attachHall
-	state   string
-	tok     string
-	machine int
+	hall  *attachHall
+	state string
+	tok   string
 }
 
 func newAttachEnv(t *testing.T) *attachEnv {
