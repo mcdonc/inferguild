@@ -235,10 +235,13 @@ done
 # with them — an orphaned curl's terminal path can still commit a
 # journal entry under a live hall, and the referee's reads are
 # separate queries, not one snapshot, so a writer interleaving them
-# would read as a broken invariant on a healthy store.
+# would read as a broken invariant on a healthy store. The kills
+# stay SIGKILL, the rounds' own weapon: a graceful hall closes its
+# ledger and checkpoints the WAL, and the referee must open the
+# store exactly as the chaos left it.
 kill "$traffic" "$inviter" 2>/dev/null || true
 wait "$traffic" "$inviter" 2>/dev/null || true
-kill "$bd" "$gh" "$me" "$sink" 2>/dev/null || true
+kill -9 "$bd" "$gh" "$me" "$sink" 2>/dev/null || true
 wait "$bd" "$gh" "$me" "$sink" 2>/dev/null || true
 sleep 1
 chat_ok=$(grep -c ok "$tmp/chat-results" || true)

@@ -182,11 +182,12 @@ func TestCheckOnARealBundle(t *testing.T) {
 			break
 		}
 	}
-	if unmet == "" {
-		t.Skipf("every DT_NEEDED of this binary is a layout pin (%v)", needed)
-	}
 
 	t.Run("unmet needs fail", func(t *testing.T) {
+		if unmet == "" {
+			t.Skipf("every DT_NEEDED of this binary is a layout pin (%v)",
+				needed)
+		}
 		dir := stage(t)
 		if err := os.WriteFile(
 			filepath.Join(dir, "bin", "llama-server"),

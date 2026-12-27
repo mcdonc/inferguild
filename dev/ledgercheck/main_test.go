@@ -66,7 +66,9 @@ func TestCleanStoreHolds(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s.Close()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	err = check(path)
 	if err != nil {
