@@ -27,8 +27,9 @@
 // in the refresh result (the picker's "Could not refresh
 // inferguild" line) while the snapshot stands, an empty served set
 // staying transient and error-free, a cancelled refresh staying
-// error-free, a store an older extension poisoned restoring
-// clean, the
+// error-free (and resolving, never rejecting, when cancelled
+// mid-fetch), a store an older extension poisoned restoring
+// clean across id, name, and label, the
 // settings.json hall, a broken apiKeyFile, tokenFile refusal, an
 // aborted login never resolving with a credential, an unreachable
 // hall reported as not answering, a re-login minting a fresh key,
@@ -1055,6 +1056,22 @@ resetEnv();
     "the restore stands behind the cancel",
   );
   modelsDelayMs = 0;
+  // And the no-throw contract pinned directly, the way test 4
+  // pins the login's abort invariant: an aborted refresh must
+  // resolve, never reject. pi drops provider errors on abort,
+  // so the Models-level run above cannot observe a throw here —
+  // this call can.
+  modelsDelayMs = 300;
+  const directController = new AbortController();
+  const direct = provider.refreshModels({
+    credential: { type: "api_key", key: "good-key" },
+    publish: async () => true,
+    allowNetwork: true,
+    signal: directController.signal,
+  });
+  setTimeout(() => directController.abort(), 50);
+  await assert.doesNotReject(() => direct, "an aborted refresh resolves");
+  modelsDelayMs = 0;
   console.log("ok 32 — a cancelled refresh returns quietly");
 }
 
@@ -1081,7 +1098,22 @@ resetEnv();
     baseUrl: HALL_URL + "/v1",
   };
   const clean = { ...dirty, id: "clean-3b", name: "clean-3b", label: "plain label" };
-  await poisoned.write("inferguild", { models: [dirty, clean], checkedAt: Date.now() });
+  // A clean id with a poisoned name: the fetch path never
+  // writes this shape (name is the gated id there), but the
+  // restore must hold on its own — pi's picker calls
+  // name.trim() on the selected row, so a non-string name is a
+  // crash and a dirty one is a paint.
+  const dirtyName = {
+    ...dirty,
+    id: "named-7b",
+    name: "poison\u001b[31med",
+    label: undefined,
+  };
+  const nonStringName = { ...dirty, id: "numbered-7b", name: 12345, label: 42 };
+  await poisoned.write("inferguild", {
+    models: [dirty, clean, dirtyName, nonStringName],
+    checkedAt: Date.now(),
+  });
   resetEnv();
   const [provider] = await loadExtension();
   const models = createModels({
@@ -1091,14 +1123,33 @@ resetEnv();
   models.setProvider(provider);
   await models.refresh({ allowNetwork: false }); // keyless: restore only, no fetch
   const listed = models.getModels("inferguild");
-  assert.equal(listed.length, 1, "the poisoned row drops, the clean one restores");
+  assert.equal(listed.length, 3, "the poisoned row drops, the rest restore");
   assert.equal(listed[0].id, "clean-3b");
   assert.equal(listed[0].label, "plain label", "a clean label restores as-is");
+  const named = listed.find((m) => m.id === "named-7b");
+  assert.equal(
+    named.name,
+    "poison[31med",
+    "a dirty name strips to inert text — the escape's control character is gone",
+  );
+  const numbered = listed.find((m) => m.id === "numbered-7b");
+  assert.equal(
+    numbered.name,
+    "numbered-7b",
+    "a non-string name falls back to the clean id — pi's picker calls name.trim()",
+  );
+  assert.equal(
+    numbered.label,
+    undefined,
+    "a non-string label reads as absent, the fetch path's rule",
+  );
   assert.ok(
     !JSON.stringify(listed).includes("\u001b"),
     "no control character survives the restore",
   );
-  console.log("ok 33 — a store an older extension poisoned restores clean");
+  console.log(
+    "ok 33 — a store an older extension poisoned restores clean: id, name, and label",
+  );
 }
 
 hall.close();

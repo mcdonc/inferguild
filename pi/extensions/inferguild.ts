@@ -305,13 +305,17 @@ function causeDetail(err: unknown): string {
 
 /** The transport failure the member reads: the error's own
  * message, with the deepest cause appended when it adds a reason
- * the message does not already carry. */
+ * the message does not already carry. Control characters are
+ * stripped so even a message built from error text cannot paint
+ * a terminal. */
 function transportFailure(err: unknown): string {
   const reason = err instanceof Error ? err.message : String(err);
   const detail = causeDetail(err);
-  return detail && !reason.includes(detail)
-    ? `the hall did not answer: ${reason} (${detail})`
-    : `the hall did not answer: ${reason}`;
+  const text =
+    detail && !reason.includes(detail)
+      ? `the hall did not answer: ${reason} (${detail})`
+      : `the hall did not answer: ${reason}`;
+  return stripControl(text);
 }
 
 /** The hall's served set, or null when the refresh was cancelled:
@@ -854,16 +858,26 @@ export default function (pi: ExtensionAPI) {
       if (!("reasoning" in model)) continue; // not a chat model
       // The store is downstream of the wire, and a snapshot an
       // older extension persisted can carry what the wire sent
-      // raw — an id with a terminal escape, a label with one.
-      // The picker renders both as raw text, so the restore
+      // raw — an id with a terminal escape, a label or name with
+      // one. The picker renders all three as raw text (the row,
+      // the label, and the Model Name line), so the restore
       // re-applies the fetch path's rules to what it
       // republishes: a row whose id carries a control character
-      // is garbage and drops, the label strips clean.
+      // is garbage and drops; the label strips, a non-string
+      // label reads as absent (the fetch path's own rule); the
+      // name strips, and a non-string name falls back to the
+      // clean id — pi's picker calls name.trim() on the selected
+      // row, so a non-string name there is a crash, not a
+      // display nit.
       if (typeof model.id !== "string" || model.id === "") continue;
       if (stripControl(model.id) !== model.id) continue;
+      const name =
+        typeof model.name === "string" && model.name !== ""
+          ? stripControl(model.name)
+          : model.id;
       restored.push({
         id: model.id,
-        name: model.name,
+        name,
         input: model.input,
         // A snapshot persisted before #223 carries the old
         // face-value groat cost. Zero it on restore, so an
@@ -878,8 +892,7 @@ export default function (pi: ExtensionAPI) {
         // field the engine reads.
         compat: { maxTokensField: "max_tokens" },
         rank: model.rank,
-        label:
-          typeof model.label === "string" ? stripControl(model.label) : model.label,
+        label: typeof model.label === "string" ? stripControl(model.label) : undefined,
         api: "openai-completions",
         provider: PROVIDER_ID,
         baseUrl: baseUrl ?? model.baseUrl,
