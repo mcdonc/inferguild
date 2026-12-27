@@ -46,7 +46,7 @@ func NewSessions(led *ledger.Store) *Sessions {
 // MaxSessionsPerMember caps one member's live sessions: five
 // browsers is every device a member plausibly reads the board
 // from, and the cap is what keeps a scripted login loop from
-// growing the table — every mint above the cap evicts the oldest
+// growing the table — every mint above the cap evicts the stalest
 // session, so the member is never locked out and the table never
 // grows past the cap per member. The node-token quota's own
 // shape (#437's answer to it).
@@ -58,7 +58,7 @@ const MaxSessionsPerMember = 5
 // unbounded-growth risk), refuses a disabled member (the disable
 // sweep and the mint then agree, closing the sweep-mint race the
 // same way the token issue refuses the club's account), evicts
-// the oldest rows above the cap, and inserts.
+// stalest rows above the cap, and inserts.
 func (s *Sessions) Mint(
 	ctx context.Context, member string,
 ) (string, error) {
@@ -81,7 +81,7 @@ func (s *Sessions) Mint(
 		if err != nil {
 			return err
 		}
-		// At the cap the insert would pass it: evict the oldest
+		// At the cap the insert would pass it: evict the stalest
 		// surplus (count - cap + 1) first, so the cap holds after
 		// the insert too.
 		if n >= int64(MaxSessionsPerMember) {

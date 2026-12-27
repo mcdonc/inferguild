@@ -318,7 +318,7 @@ DELETE FROM sessions WHERE expires <= ?;
 SELECT COUNT(*) FROM sessions WHERE member = ?;
 
 -- name: OldestSessionsForMember :many
-SELECT id_hash FROM sessions WHERE member = ? ORDER BY issued LIMIT ?;
+SELECT id_hash FROM sessions WHERE member = ? ORDER BY expires, issued LIMIT ?;
 
 -- name: DeleteNodeTokensByMember :execrows
 DELETE FROM node_tokens WHERE member = ?;

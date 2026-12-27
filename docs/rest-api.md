@@ -104,8 +104,8 @@ everywhere else.
 
 The cookie reads the board page and nothing else. No member act
 answers it. One member holds at most five live sessions. A sixth
-login retires the oldest, so a member is never locked out of the
-board by a browser he no longer has. `POST /logout` ends the
+login retires the session read longest ago, so a browser he no
+longer has never locks a member out. `POST /logout` ends the
 session it names, and the member disable kills a member's
 sessions with the other credentials.
 

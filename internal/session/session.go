@@ -63,15 +63,13 @@ type Store interface {
 
 // Mint mints a session ID and its storage hash without touching a
 // store: the ledger-backed store mints through it and inserts the
-// hash in the same transaction as the mint's member-event row.
+// hash in the same transaction as everything the mint touches.
 func Mint(member string) (id, hashHex string, err error) {
 	return generate(member)
 }
 
 // Fingerprint is a session ID's storage form: SHA-256, hex — the
-// value the sessions table keys its rows by, and the value the
-// mint and revoke events record as their detail, so an operator
-// can match an event to the row it speaks of. No salt, the member
+// value the sessions table keys its rows by. No salt, the member
 // token's own rule: the IDs are 256 bits of CSPRNG output.
 func Fingerprint(presented string) string {
 	sum := sha256.Sum256([]byte(presented))
