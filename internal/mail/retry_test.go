@@ -44,6 +44,43 @@ func (s *scriptedSender) callCount() int {
 	return s.calls
 }
 
+// cancelOnFirstSender answers with a temporary refusal and cancels
+// the captured ctx on its first call — a shutdown landing while the
+// first attempt is in flight, so the loop reaches the backoff wait
+// with the ctx already done.
+type cancelOnFirstSender struct {
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (s *cancelOnFirstSender) Send(_, _, _ string) error {
+	s.calls++
+	s.cancel()
+	return softReject
+}
+
+func TestSendWithRetryCancelledInterruptsBackoff(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := &cancelOnFirstSender{cancel: cancel}
+	// The backoff is long enough that a loop ignoring the ctx would
+	// answer with the budget sentence after another attempt, not the
+	// cancellation; the select must cut the wait short instead.
+	err := SendWithRetry(ctx, s, "cy@example.com", "your invitation",
+		"body", RetryCfg{
+			Budget:     2 * time.Second,
+			Backoff:    1 * time.Second,
+			MaxBackoff: 1 * time.Second,
+		})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v; want the cancellation wrapped", err)
+	}
+	if s.calls != 1 {
+		t.Fatalf("%d attempts; want exactly one — the wait was cut short",
+			s.calls)
+	}
+}
+
 var fastRetry = RetryCfg{
 	Budget:     500 * time.Millisecond,
 	Backoff:    10 * time.Millisecond,

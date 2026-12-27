@@ -116,6 +116,39 @@ func TestSweepMovesSurplusIntoTheBox(t *testing.T) {
 	}
 }
 
+// TestSweepCancelledContextWritesNothing drives the store-level path
+// the daemon's cancellable sweep context rides: a cancelled context
+// must reach the query, so the sweep fails and writes nothing. A
+// future edit that re-roots the sweep at context.Background() would
+// let the sweep succeed here and fail this test.
+func TestSweepCancelledContextWritesNothing(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	for _, m := range []string{"alice", "dev"} {
+		if err := s.EnsureMember(ctx, m); err != nil {
+			t.Fatalf("EnsureMember %s: %v", m, err)
+		}
+	}
+	earn(t, s, "alice", 50)
+	dead, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err := s.Sweep(dead, ledger.SweepOpts{
+		Day: dailyBucket, Interval: "24h0m0s", SliceBP: 1000,
+		KeepBack: 0, Now: sweepNow,
+	})
+	if err == nil {
+		t.Fatal("the cancelled sweep succeeded; the ctx reached no query")
+	}
+	if logs, _ := s.SweepLogs(ctx); len(logs) != 0 {
+		t.Errorf("sweep log rows = %d, want 0 — the cancelled sweep wrote",
+			len(logs))
+	}
+	if bal, _ := s.Balance(ctx, "alice"); bal != 50 {
+		t.Errorf("alice balance = %d, want 50 — the cancelled sweep wrote",
+			bal)
+	}
+}
+
 func TestSweepDedupsTheDay(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
