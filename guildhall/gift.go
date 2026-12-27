@@ -20,16 +20,14 @@ import (
 
 func runGift(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 3 {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	from, to, amount := args[0], args[1], args[2]
 	ledgerPath, _ := cmd.Flags().GetString("ledger")
 	note, _ := cmd.Flags().GetString("note")
 	floorDefault, _ := cmd.Flags().GetInt64("floor")
 	if ledgerPath == "" {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	groats, err := strconv.ParseInt(amount, 10, 64)
 	if err != nil || groats <= 0 {

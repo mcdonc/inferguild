@@ -13,7 +13,6 @@
 package main
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
@@ -47,8 +46,7 @@ func catalogHandler(cat *catalog.Service) http.Handler {
 			// it — the raw wire prints [], not null.
 			body.Models = []protocol.ModelEntry{}
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		writeJSON(w, http.StatusOK, map[string]any{
 			"catalog_version": version,
 			"signature":       signature,
 			"catalog":         body,

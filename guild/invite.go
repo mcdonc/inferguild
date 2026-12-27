@@ -26,12 +26,11 @@ import (
 
 func newInviteCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:          "invite",
-		Short:        "the two-member attestation flow (#117)",
-		GroupID:      memberGroup,
-		Args:         refuseUnknown,
-		RunE:         parentUsage,
-		SilenceUsage: false,
+		Use:     "invite",
+		Short:   "the two-member attestation flow (#117)",
+		GroupID: memberGroup,
+		Args:    refuseUnknown,
+		RunE:    parentUsage,
 	}
 	cmd.AddCommand(
 		newInviteDraftCmd(),

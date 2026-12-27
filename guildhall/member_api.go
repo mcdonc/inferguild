@@ -389,11 +389,7 @@ func (s *memberSurface) grantRedeemed(
 			http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(redeemReply{Member: name, Token: tok})
+	writeJSON(w, http.StatusCreated, redeemReply{Member: name, Token: tok})
 }
 
 // ---------------------------------------------------------------- nodes
@@ -457,11 +453,7 @@ func (s *memberSurface) nodeMintHandler(
 		return
 	}
 	s.log.Info("node minted", "node_id", nodeID, "member", member)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(map[string]string{
+	writeJSON(w, http.StatusCreated, map[string]string{
 		"member": member, "node_id": nodeID, "token": token,
 	})
 }
@@ -513,10 +505,7 @@ func (s *memberSurface) nodeListHandler(
 			NodeID: i.NodeID, Issued: i.Issued, LastSeen: i.LastSeen,
 		})
 	}
-	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(nodeListReply{
+	writeJSON(w, http.StatusOK, nodeListReply{
 		Member: member, Nodes: nodes,
 		Quota: credstore.MaxNodeTokensPerMember,
 	})
@@ -577,10 +566,8 @@ func (s *memberSurface) nodeRevokeHandler(
 		s.log.Info("node revoke raced a concurrent revoke; answering "+
 			"the same success", "member", member, "node", id)
 	}
-	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(map[string]string{"status": "revoked", "node_id": id})
+	writeJSON(w, http.StatusOK,
+		map[string]string{"status": "revoked", "node_id": id})
 }
 
 // ---------------------------------------------------------------- address
@@ -621,10 +608,8 @@ func (s *memberSurface) addressHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(map[string]string{"member": member, "address": addr})
+	writeJSON(w, http.StatusOK,
+		map[string]string{"member": member, "address": addr})
 }
 
 // ---------------------------------------------------------------- tab
@@ -773,10 +758,7 @@ func (s *memberSurface) tabHandler(
 		evs = append(evs, tabEvent{TS: e.TS, Kind: e.Kind, Detail: e.Detail})
 	}
 	badges := s.badgesFor(req.Context(), member)
-	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(tabReply{
+	writeJSON(w, http.StatusOK, tabReply{
 		Member: member, Balance: bal, Floor: floor, Earnings: earn,
 		Address:     addr,
 		Invitations: badges,

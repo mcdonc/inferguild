@@ -66,9 +66,16 @@ func wrapPlain(
 }
 
 func parentUsage(cmd *cobra.Command, args []string) error {
-	_ = cmd.Usage()
-	exitCode = 2
+	exitCode = usageErr(cmd)
 	return nil
+}
+
+// usageErr prints the command's usage and returns the exit code for
+// a usage refusal: a wrong argument count or a missing required
+// flag.
+func usageErr(cmd *cobra.Command) int {
+	_ = cmd.Usage()
+	return 2
 }
 
 func visibleSubcommands(cmd *cobra.Command) []string {
@@ -611,8 +618,7 @@ func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 // root is a deliberate act, not a re-run.
 func runCatalogKeygen(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) > 0 {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	out, _ := cmd.Flags().GetString("output")
 	pub, err := catalog.GenerateKey(out)
@@ -639,14 +645,12 @@ func runCatalogKeygen(cmd *cobra.Command, log *slog.Logger, args []string) int {
 // ledger's tables.
 func runTokenIssue(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) > 0 {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	member, _ := cmd.Flags().GetString("member")
 	ledgerPath, _ := cmd.Flags().GetString("ledger")
 	if member == "" || ledgerPath == "" {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	store, err := ledger.Open(cmd.Context(), ledgerPath)
 	if err != nil {

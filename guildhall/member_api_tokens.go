@@ -7,7 +7,6 @@ package main
 // stay in member_api.go.
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -52,11 +51,7 @@ func (s *memberSurface) tokenIssueHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(map[string]string{
+	writeJSON(w, http.StatusCreated, map[string]string{
 		"member": member, "label": label, "token": tok,
 	})
 }
@@ -126,10 +121,7 @@ func (s *memberSurface) tokenRevokeHandler(
 			return
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(map[string]string{"status": "revoked"})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
 }
 
 func (s *memberSurface) memberTokenIssueHandler(
@@ -177,11 +169,7 @@ func (s *memberSurface) memberTokenIssueHandler(
 	}
 	s.log.Info("founder minted an API key",
 		"founder", founder, "member", name, "label", label)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(map[string]string{
+	writeJSON(w, http.StatusCreated, map[string]string{
 		"member": name, "label": label, "token": tok,
 	})
 }
@@ -231,10 +219,7 @@ func (s *memberSurface) memberTokenRevokeHandler(
 	}
 	s.log.Info("founder revoked API keys",
 		"founder", founder, "member", name, "label", label, "revoked", n)
-	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(map[string]any{
+	writeJSON(w, http.StatusOK, map[string]any{
 		"status": "revoked", "revoked": n, "member": name, "label": label,
 	})
 }

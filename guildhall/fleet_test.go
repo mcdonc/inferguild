@@ -127,8 +127,8 @@ func TestFleetHandlerEmpty(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/fleet", nil))
 	body := rec.Body.String()
-	if !strings.Contains(body, `"nodes":[]`) ||
-		!strings.Contains(body, `"catalog":[]`) {
+	if !strings.Contains(body, `"nodes": []`) ||
+		!strings.Contains(body, `"catalog": []`) {
 		t.Fatalf("empty fleet = %q, want empty lists", body)
 	}
 }
