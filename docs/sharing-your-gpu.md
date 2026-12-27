@@ -77,6 +77,13 @@ Declare what your engine loads.
 
 Ollama cannot attach today.
 
+A weights directory that holds two containers of one format (an
+old model's weights left beside the new one) needs the `file`
+fact: the bare name of the container the engine loads, inside the
+path. Without it the lane refuses, since which one the engine
+loads is not guessable. `setup write` and `setup check` take the
+same `--file` flag.
+
 ### Let the daemon find the facts
 
 The `guild setup` verbs find the facts for you:

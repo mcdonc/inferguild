@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/mcdonc/inferguild/guild/internal/engine"
+	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/internal/atomicfile"
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/protocol"
@@ -68,6 +69,7 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 	id, _ := cmd.Flags().GetString("id")
 	container, _ := cmd.Flags().GetString("container")
 	path, _ := cmd.Flags().GetString("path")
+	file, _ := cmd.Flags().GetString("file")
 	quant, _ := cmd.Flags().GetString("quant")
 	context, _ := cmd.Flags().GetInt("context")
 	engineURL, _ := cmd.Flags().GetString("engine-url")
@@ -85,6 +87,8 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 		id:         id,
 		container:  container,
 		path:       path,
+		file:       file,
+		measure:    true, // setup write refuses what the lane would (#421)
 		quant:      quant,
 		context:    context,
 		engineURL:  engineURL,
@@ -104,10 +108,15 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 
 // writeInput carries the flags writeConfig resolves.
 type writeInput struct {
-	id, container, path, quant string
-	context                    int
-	engineURL, identity        string
-	state, enginePath          string
+	id, container, path, file, quant string
+	// measure runs the proposal lane's set detection on the
+	// written facts — setup write's contract (#421). Attach
+	// shares writeConfig without it: its tests pin disk-less
+	// writes, and its callers arbitrate the disk separately.
+	measure             bool
+	context             int
+	engineURL, identity string
+	state, enginePath   string
 }
 
 // writeConfig is write's whole logic on one input, so tests can
@@ -155,6 +164,21 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 		res.CatalogCheck = verdict.kind
 		res.Warnings = append(res.Warnings, verdict.warnings...)
 	} else {
+		// The measurement the proposal lane will run (#421):
+		// an uncataloged id is drafted from the directory alone,
+		// so a directory holding two containers of the format, or
+		// none, refuses here, not in the daemon journal at boot.
+		// A cataloged id's set is the entry's, and compareSet
+		// arbitrates it instead.
+		if in.measure {
+			if _, err := propose.ContainerFilesNamed(
+				spec.Container, spec.Path, spec.File,
+			); err != nil {
+				return nil, fmt.Errorf(
+					"model %s: the container does not measure: %w",
+					in.id, err)
+			}
+		}
 		noteCatalog(pc, linked, in.id, res)
 	}
 	mergeSpec(cfg, spec, existingIdx, in.id)
@@ -323,6 +347,9 @@ func applyFacts(in writeInput, spec *engine.ModelSpec) error {
 	}
 	if in.path != "" {
 		spec.Path = in.path
+	}
+	if in.file != "" {
+		spec.File = in.file
 	}
 	if in.quant != "" {
 		spec.Quant = in.quant

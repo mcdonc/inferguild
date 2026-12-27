@@ -159,6 +159,40 @@ func TestGGUFAmbiguityRefuses(t *testing.T) {
 	}
 }
 
+func TestNamedFileResolvesAmbiguity(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "old-model.rad", "old-weights")
+	writeFile(t, dir, "new-model.rad", "new-weights")
+	l := lane("m", "rad", dir)
+	l.File = "new-model.rad"
+	s := &sent{}
+	p := newProposer(t, []Lane{l},
+		map[string]protocol.ModelEntry{}, s)
+	p.scan()
+	if len(s.frames) != 1 {
+		t.Fatalf("sent %d proposals, want 1", len(s.frames))
+	}
+	if len(s.frames[0].Files) != 1 ||
+		s.frames[0].Files[0].Name != "new-model.rad" {
+		t.Fatalf("draft measured the wrong file: %+v",
+			s.frames[0].Files)
+	}
+}
+
+func TestNamedFileMustBeACandidate(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "a.rad", "one")
+	writeFile(t, dir, "b.rad", "two")
+	for _, file := range []string{"missing.rad", "a.gguf", "sub/a.rad"} {
+		if _, err := ContainerFilesNamed("rad", dir, file); err == nil {
+			t.Errorf("--file %q accepted, want a refusal", file)
+		}
+	}
+	if _, err := ContainerFilesNamed("rad", dir, "b.rad"); err != nil {
+		t.Errorf("--file b.rad refused: %v", err)
+	}
+}
+
 func TestSafetensorsSet(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "model.safetensors.index.json",

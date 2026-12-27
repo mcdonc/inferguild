@@ -243,6 +243,37 @@ func TestSetupWriteRefusesHalfHashLane(t *testing.T) {
 	}
 }
 
+func TestSetupWriteRefusesAmbiguousContainerDir(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir := t.TempDir()
+	for _, name := range []string{"old.gguf", "new.gguf"} {
+		if err := os.WriteFile(
+			filepath.Join(dir, name), []byte("weights"), 0o644,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.measure = true
+	}))
+	if err == nil || !strings.Contains(err.Error(), "--file") {
+		t.Fatalf("err: %v", err)
+	}
+	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.file = "new.gguf"
+		in.measure = true
+	}))
+	if res.HashLane != true {
+		t.Fatalf("named-file write lost the hash lane: %+v", res)
+	}
+	if cfg := bootCheck(t, cfgPath); cfg.Models[0].File != "new.gguf" {
+		t.Fatalf("written file fact: %+v", cfg.Models[0])
+	}
+}
+
 func TestSetupWriteRefusesDeclaredRung(t *testing.T) {
 
 	state := t.TempDir()

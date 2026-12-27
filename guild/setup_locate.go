@@ -325,6 +325,7 @@ type setupCheckResult struct {
 func runSetupCheck(cmd *cobra.Command, args []string) int {
 	container, _ := cmd.Flags().GetString("container")
 	path, _ := cmd.Flags().GetString("path")
+	file, _ := cmd.Flags().GetString("file")
 	switch {
 	case path == "":
 		setupNote("check needs --path")
@@ -334,7 +335,7 @@ func runSetupCheck(cmd *cobra.Command, args []string) int {
 			"(gguf, rad, safetensors, exl2, exl3, nvfp4)")
 		return 2
 	}
-	res, err := checkSet(container, path)
+	res, err := checkSet(container, path, file)
 	if err != nil {
 		setupPrint(struct {
 			Error string `json:"error"`
@@ -345,8 +346,8 @@ func runSetupCheck(cmd *cobra.Command, args []string) int {
 	return 0
 }
 
-func checkSet(container, path string) (*setupCheckResult, error) {
-	names, err := propose.ContainerFiles(container, path)
+func checkSet(container, path, file string) (*setupCheckResult, error) {
+	names, err := propose.ContainerFilesNamed(container, path, file)
 	if err == nil && len(names) > 0 {
 		return factResult(path, container, names)
 	}
@@ -355,7 +356,7 @@ func checkSet(container, path string) (*setupCheckResult, error) {
 		return nil, serr
 	}
 	if ok {
-		names, derr := propose.ContainerFiles(container, snap)
+		names, derr := propose.ContainerFilesNamed(container, snap, file)
 		if derr != nil || len(names) == 0 {
 			return nil, fmt.Errorf(
 				"%s in %s: %v", container, snap, derr)
