@@ -11,7 +11,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/mcdonc/inferguild/guild/internal/creds"
 	"github.com/mcdonc/inferguild/guild/internal/dial"
@@ -58,15 +57,11 @@ func resolveIdentity(stateDir string) (dial.Credentials, error) {
 	// probe keeps that loudness without the mode enforcement — a
 	// dir the daemon cannot write into fails here, naming the fix,
 	// instead of degrading (no socket, no persisted catalog) and
-	// retrying a hello forever. posixWOK is POSIX's write-access
-	// mode: Go 1.27 dropped syscall's mode constants, and the value
-	// is fixed by the interface (faccessat/at-fdcwd semantics), not
-	// the platform.
-	const posixWOK = 0x2
-	if err := syscall.Access(stateDir, posixWOK); err != nil {
-		return nil, fmt.Errorf("state dir: %s: not writable "+
-			"by this user (%w) — chown it to the daemon's user, "+
-			"or run `guild attach` as them", stateDir, err)
+	// retrying a hello forever. probeWritable is the platform seam
+	// (writable_unix.go, writable_windows.go): access(2) with W_OK
+	// where POSIX has it, a create-and-remove probe elsewhere.
+	if err := probeWritable(stateDir); err != nil {
+		return nil, fmt.Errorf("state dir: %s: %w", stateDir, err)
 	}
 	ident, err := creds.Open(filepath.Join(stateDir, "node.json"))
 	if err != nil {

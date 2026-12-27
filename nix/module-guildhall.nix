@@ -387,9 +387,10 @@ in
       type = lib.types.nullOr lib.types.path;
       default = null;
       description = ''
-        The staged release dir (#54, #168): guild bundles per
-        platform, the version stamp, the checksum index, the pinned
-        public key. Serves /release/&#60;file&#62;.
+        The staged release dir (#54, #168, #418): guild and
+        guildhall bundles per platform, the version stamp, the
+        checksum index, the pinned public key. Serves
+        /release/&#60;file&#62;.
         A Nix store path works because the channel is read-only.
         The flake's `releaseSet` output is the no-staging shape:
         the set builds from the same pin as the daemon, and a lock

@@ -7,8 +7,8 @@ Helping is optional. You might never do it.
 
 ## What you need
 
-- A Linux machine, or an Apple Silicon Mac. An Intel Mac cannot
-  serve.
+- A Linux machine, an Apple Silicon Mac, or a Windows machine. An
+  Intel Mac cannot serve.
 - An AI server you already run. vLLM, Radiance, and llama-server
   work. Ollama cannot attach today.
 - The `guild` binary. [Getting an invite](getting-an-invite.md)

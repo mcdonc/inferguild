@@ -158,6 +158,11 @@ daemon as a LaunchDaemon. Intel Macs are refused at the door. The
 guild's engines build for aarch64-darwin only, so attach on Intel
 would be a second unsupported shape to package and test.
 
+Windows machines download from the same release set (#418): the
+Windows tarball holds `guild.exe`. The verbs are the same, and the
+engine a Windows member runs is theirs, as on every platform. The
+recipe's step 1 carries the PowerShell fetch.
+
 The advertisement carries the engine's identity (#83): the family
 is the label's first word; the version prefers the engine's own
 answer to `/version`, falling back to the label's version half when
@@ -301,18 +306,20 @@ so no runner builds one (#110).
 
 ## The release channel
 
-The guildhall's `--release-dir` serves the daemon set: one tarball
-per platform, `guild.version`, the pinned public half, and the
-SHA256SUMS checksum index. The installer downloads the artifacts
-and verifies the checksums before installing anything. The channel
+The guildhall's `--release-dir` serves the release set: one `guild`
+and one `guildhall` tarball per platform (#418), `guild.version`,
+the pinned public half, and the SHA256SUMS checksum index. The
+platforms are linux amd64/arm64, darwin arm64 (#107), and windows
+amd64/arm64 (#418). The installer downloads the artifacts and
+verifies the checksums before installing anything. The channel
 reads its dir and never writes one. A Nix store path therefore
 serves as well as a mutable directory.
 
 On NixOS the set is built, not staged (#168). The flake's
-`releaseSet` output builds guild for every served platform from the
-same source as the daemon, tars it, stamps the version, and writes
-the checksums. A guildhall host points `releaseDir` at that store
-path:
+`releaseSet` output builds guild and guildhall for every served
+platform from the same source as the daemon, tars them, stamps the
+version, and writes the checksums. A guildhall host points
+`releaseDir` at that store path:
 
 ```nix
 services.guildhall.releaseDir =

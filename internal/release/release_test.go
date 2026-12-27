@@ -211,7 +211,19 @@ func TestOpenServesTheVerifiedSet(t *testing.T) {
 }
 
 func TestManifestAdvertisesTheBundleSet(t *testing.T) {
-	f := stageSet(t, nil)
+	// #418: a windows tarball in the set must advertise as a
+	// windows platform — the platform matrix grew, and the parse
+	// is what turns a staged name into a manifest entry.
+	f := stageSet(t, func(files map[string][]byte) {
+		files["guild-windows-amd64.tar.gz"] = tarGz(
+			t,
+			tarEntry{
+				name: "guild.exe",
+				mode: 0o755,
+				body: "#!/bin/sh\n",
+			},
+		)
+	})
 	ch, err := openWith(t, f)
 	if err != nil {
 		t.Fatalf("open: %v", err)
@@ -229,9 +241,9 @@ func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 	if man.Guild.Version != "v0.1.0-3-gf0a2f63" {
 		t.Errorf("daemon version = %q", man.Guild.Version)
 	}
-	if len(man.Guild.Platforms) != 2 {
+	if len(man.Guild.Platforms) != 3 {
 		t.Fatalf(
-			"platforms = %d, want 2 (amd64, arm64)",
+			"platforms = %d, want 3 (linux amd64/arm64, windows amd64)",
 			len(man.Guild.Platforms),
 		)
 	}
@@ -239,6 +251,11 @@ func TestManifestAdvertisesTheBundleSet(t *testing.T) {
 	if p0.OS != "linux" || p0.Arch != "amd64" ||
 		p0.File != "guild-linux-amd64.tar.gz" {
 		t.Errorf("platform[0] = %+v", p0)
+	}
+	pWin := man.Guild.Platforms[2]
+	if pWin.OS != "windows" || pWin.Arch != "amd64" ||
+		pWin.File != "guild-windows-amd64.tar.gz" {
+		t.Errorf("platform[2] = %+v, want the windows bundle", pWin)
 	}
 	sums, err := os.ReadFile(filepath.Join(f.dir, "SHA256SUMS"))
 	if err != nil {

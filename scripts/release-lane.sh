@@ -40,17 +40,25 @@ echo "release-lane: building the stamped binaries" >&2
 go build -ldflags "-X main.version=$version" -o "$tmp/guildhall" ./guildhall
 go build -ldflags "-X main.version=$version" -o "$tmp/daemon" ./guild
 
-echo "release-lane: staging the release set (daemon per platform)" >&2
+echo "release-lane: staging the release set (both binaries per platform)" >&2
 rel="$tmp/release"
 mkdir -p "$rel"
-for platform in linux/amd64 linux/arm64 darwin/arm64; do
+for platform in \
+  linux/amd64 linux/arm64 darwin/arm64 windows/amd64 windows/arm64; do
   goos=${platform%/*}
   goarch=${platform#*/}
+  # Windows tarballs carry a .exe; the others stay bare — the same
+  # shape the workflow's build step packs.
+  ext=""
+  [ "$goos" = windows ] && ext=".exe"
   pack="$tmp/pack-$goos-$goarch"
   mkdir -p "$pack"
-  CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
-    go build -trimpath -ldflags "-X main.version=$version" -o "$pack/guild" ./guild
-  tar czf "$rel/guild-$goos-$goarch.tar.gz" -C "$pack" guild
+  for cmd in guild guildhall; do
+    CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
+      go build -trimpath -ldflags "-X main.version=$version" \
+      -o "$pack/$cmd$ext" ./$cmd
+    tar czf "$rel/$cmd-$goos-$goarch.tar.gz" -C "$pack" "$cmd$ext"
+  done
 done
 printf '%s\n' "$version" > "$rel/guild.version"
 
@@ -87,11 +95,11 @@ for f in "$rel"/*; do
 done
 ( cd "$dl" && sha256sum -c SHA256SUMS > /dev/null ) || fail "served artifacts do not match the sums"
 
-echo "release-lane: the manifest advertises the staged daemon set" >&2
+echo "release-lane: the manifest advertises the staged set" >&2
 curl -fsSL "http://$addr/release/manifest.json" | jq -e \
   --arg v "$version" \
   '.guild.version == $v
-   and (.guild.platforms | map(.os + "/" + .arch) | sort) == ["darwin/arm64", "linux/amd64", "linux/arm64"]
+   and (.guild.platforms | map(.os + "/" + .arch) | sort) == ["darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64", "windows/arm64"]
    and .engines == null' \
   > /dev/null || fail "manifest does not advertise the staged set"
 
@@ -114,9 +122,11 @@ echo "release-lane: the recipe's own fetch step runs as written (pass and tamper
 # against a tampered tarball, where it must refuse and extract
 # nothing. This is the execution pin the substring tests cannot
 # be (#243 round 4: the round-3 blocker shipped because nothing
-# ran the shell).
+# ran the shell). The capture stops at any heading (`^#`, not
+# `^## [0-9]`): step 1 carries a Windows subsection with a
+# PowerShell block the lane's sh cannot run.
 curl -fsSL "http://$addr/guild-recipe" -o "$tmp/recipe.md"   || fail "the hall serves no recipe"
-awk '/^## 1\./{on=1;next} /^## [0-9]/{on=0} on && /^    /{sub(/^    /,""); print}' \
+awk '/^## 1\./{on=1;next} /^#/{on=0} on && /^    /{sub(/^    /,""); print}' \
   "$tmp/recipe.md" > "$tmp/step1.sh"
 grep -q "sha256sum" "$tmp/step1.sh" \
   || fail "step 1's block lost its checksum step: $(cat "$tmp/step1.sh")"
@@ -143,8 +153,10 @@ echo "release-lane: JOINING.md's own fetch block runs as written (pass and tampe
 # extract the fence holding the checksum step, strip the attach
 # (tested below on its own), substitute the hall, and run it: a
 # good set extracts the binary; a tampered one extracts nothing
-# and never reaches the then-branch's commands.
-awk '/^```/{if(f&&buf~/SHA256SUMS/)printf "%s",buf; f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
+# and never reaches the then-branch's commands. First fence only:
+# the Windows fence below it also mentions the sums file, and
+# the lane's sh cannot run it.
+awk '/^```/{if(f&&buf~/SHA256SUMS/&&!done){printf "%s",buf; done=1} f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
   JOINING.md > "$tmp/joining-block.sh"
 grep -q "sha256sum" "$tmp/joining-block.sh" \
   || fail "JOINING's block lost its checksum step"
@@ -187,7 +199,7 @@ echo "release-lane: docs/getting-an-invite.md's fences run as written (#404)" >&
 # is also pinned char-for-char against the front page's served
 # line (origin substituted): signup_test.go pins the joined
 # page's line, and nothing else holds the docs copy to it.
-awk '/^```/{if(f&&buf~/tar -xz guild/)printf "%s",buf; f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
+awk '/^```/{if(f&&buf~/tar -xz guild/&&!done){printf "%s",buf; done=1} f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
   docs/getting-an-invite.md > "$tmp/docs-oneliner"
 grep -q "release/guild-" "$tmp/docs-oneliner" \
   || fail "the docs one-liner lost its fetch: $(cat "$tmp/docs-oneliner")"
@@ -206,7 +218,9 @@ sed "s|http://$addr|https://guildhall.example|" "$tmp/served-oneliner" \
 diff -u "$tmp/served-oneliner-docs" "$tmp/docs-oneliner" \
   || fail "the docs one-liner and the served line drifted"
 
-awk '/^```/{if(f&&buf~/SHA256SUMS/)printf "%s",buf; f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
+# First fence only: the Windows fence below also mentions the
+# sums file, and the lane cannot run PowerShell.
+awk '/^```/{if(f&&buf~/SHA256SUMS/&&!done){printf "%s",buf; done=1} f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
   docs/getting-an-invite.md > "$tmp/docs-block.sh"
 grep -q "sha256sum" "$tmp/docs-block.sh" \
   || fail "the docs fence lost its checksum step"
