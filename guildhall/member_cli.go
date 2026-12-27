@@ -22,15 +22,13 @@ import (
 
 func runMemberElevate(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 1 {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	name := args[0]
 	store, _ := cmd.Flags().GetString("ledger")
 	reason, _ := cmd.Flags().GetString("reason")
 	if store == "" || reason == "" {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	ctx := cmd.Context()
 	s, err := ledger.Open(ctx, store)
@@ -56,13 +54,11 @@ func runMemberElevate(cmd *cobra.Command, log *slog.Logger, args []string) int {
 
 func runMemberList(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) > 0 {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	store, _ := cmd.Flags().GetString("ledger")
 	if store == "" {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	ctx := cmd.Context()
 	s, err := ledger.Open(ctx, store)
@@ -108,15 +104,13 @@ func runMemberSweepOptOut(
 		verb = "opt-in"
 	}
 	if len(args) != 1 {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	name := args[0]
 	store, _ := cmd.Flags().GetString("ledger")
 	reason, _ := cmd.Flags().GetString("reason")
 	if store == "" || reason == "" {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	ctx := cmd.Context()
 	s, err := ledger.Open(ctx, store)
@@ -148,15 +142,13 @@ func runMemberSweepOptOut(
 
 func runMemberDrawCap(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 2 {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	name, capStr := args[0], args[1]
 	store, _ := cmd.Flags().GetString("ledger")
 	reason, _ := cmd.Flags().GetString("reason")
 	if drawCapRefuses(name, capStr, store, reason) {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	cap, err := strconv.ParseInt(capStr, 10, 64)
 	if err != nil {
@@ -196,14 +188,12 @@ func drawCapRefuses(
 
 func runMemberDisable(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 1 {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	name := args[0]
 	ledgerPath, _ := cmd.Flags().GetString("ledger")
 	if ledgerPath == "" {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	ctx := cmd.Context()
 	store, err := ledger.Open(ctx, ledgerPath)

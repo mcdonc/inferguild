@@ -20,7 +20,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -278,8 +277,7 @@ func runSweep(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	keepBack, _ := cmd.Flags().GetInt64("keepback")
 	if !validateSweepFlags(args, ledgerPath, interval, sliceBP,
 		keepBack) {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	// The day is resolved before the ledger opens: a bad --day must
 	// not leave a created-and-migrated store file behind on a
@@ -399,8 +397,7 @@ func sweepLogHandler(led *ledger.Store) http.Handler {
 		if out == nil {
 			out = []string{}
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		writeJSON(w, http.StatusOK, map[string]any{
 			"sweeps":   rows,
 			"opt_outs": out,
 		})

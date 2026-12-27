@@ -31,12 +31,11 @@ import (
 
 func newSetupCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:          "setup",
-		Short:        "the guided intake's local verbs",
-		GroupID:      servingGroup,
-		Args:         refuseUnknown,
-		RunE:         parentUsage,
-		SilenceUsage: false,
+		Use:     "setup",
+		Short:   "the guided intake's local verbs",
+		GroupID: servingGroup,
+		Args:    refuseUnknown,
+		RunE:    parentUsage,
 	}
 	cmd.AddCommand(
 		newSetupProbeCmd(),

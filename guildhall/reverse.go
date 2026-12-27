@@ -19,14 +19,12 @@ import (
 
 func runReverse(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 1 {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	job := args[0]
 	ledgerPath, _ := cmd.Flags().GetString("ledger")
 	if ledgerPath == "" {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	ctx := cmd.Context()
 	s, err := ledger.Open(ctx, ledgerPath)

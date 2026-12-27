@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -157,8 +156,7 @@ func leaderboardHandler(
 			}
 			out = append(out, row)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		writeJSON(w, http.StatusOK, map[string]any{
 			"window_days":             int(ledger.LeaderboardWindow / (24 * time.Hour)),
 			"reliability_window_days": int(reliability.Window / (24 * time.Hour)),
 			"ranked":                  out,
@@ -169,13 +167,11 @@ func leaderboardHandler(
 
 func runLeaderboard(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) > 0 {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	ledgerPath, _ := cmd.Flags().GetString("ledger")
 	if ledgerPath == "" {
-		_ = cmd.Usage()
-		return 2
+		return usageErr(cmd)
 	}
 	ctx := cmd.Context()
 	s, err := ledger.Open(ctx, ledgerPath)

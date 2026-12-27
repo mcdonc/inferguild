@@ -763,6 +763,11 @@ func nextTier(tier string) string {
 	return "t5"
 }
 
+// writeJSON sends body as indented JSON under the given status.
+// Every guildhall JSON response goes through here, so the content
+// type is set in one place and the encode error is handled once.
+// A failed encode means the client is already gone; there is nothing
+// left to report.
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

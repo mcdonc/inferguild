@@ -7,7 +7,6 @@ package main
 // invitation feature grows.
 
 import (
-	"encoding/json"
 	"net/http"
 	"time"
 
@@ -41,10 +40,7 @@ func (s *inviteSurface) listHandler(
 	for i := range inv {
 		out = append(out, newAttestation(&inv[i], s))
 	}
-	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(out)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *inviteSurface) pendingHandler(
@@ -66,10 +62,7 @@ func (s *inviteSurface) pendingHandler(
 	for i := range inv {
 		out = append(out, newAttestation(&inv[i], s))
 	}
-	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(out)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *inviteSurface) getHandler(
@@ -151,11 +144,7 @@ func (s *inviteSurface) serveAttestation(
 	status int,
 	inv *ledger.Invitation,
 ) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	_ = enc.Encode(newAttestation(inv, s))
+	writeJSON(w, status, newAttestation(inv, s))
 }
 
 func expiresOf(inv *ledger.Invitation) time.Time {
