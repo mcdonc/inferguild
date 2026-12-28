@@ -64,3 +64,11 @@ internal/ledger/backup.go:/s\.Close\(\); err != nil/
 dev/ledgercheck/main.go:/conservation:/
 dev/ledgercheck/main.go:/journal replay/
 dev/ledgercheck/main.go:/ReplayBalances/
+# The token file stores: the write lock's own directory write
+# precedes the store's save, so no filesystem fault reaches the save
+# alone; crypto/rand never fails; and the entries are strings, so
+# the encode cannot.
+internal/membertoken/membertoken.go:/membertoken: mint:/
+internal/membertoken/membertoken.go:/membertoken: encode/
+internal/membertoken/membertoken.go:/membertoken: write/
+internal/membertoken/membertoken.go:/serr := save\(path/
