@@ -253,7 +253,7 @@ func TestRedeemRefusesBrokenWrites(t *testing.T) {
 	installFault(t, s,
 		"INSERT INTO member_tokens (token_hash, member, issued) "+
 			"VALUES ('h_dee', 'dee', 'x')")
-	if _, _, _, err := s.DisableMember(ctx, "dee"); err != nil {
+	if _, _, _, _, err := s.DisableMember(ctx, "dee"); err != nil {
 		t.Fatalf("disable dee: %v", err)
 	}
 	installFault(t, s,
@@ -288,23 +288,23 @@ func TestDisableRefusesBrokenWrites(t *testing.T) {
 
 	s := seedWide(t)
 	installFault(t, s, refuseDelete("member_tokens", "token delete"))
-	_, _, _, err := s.DisableMember(ctx, "cy")
+	_, _, _, _, err := s.DisableMember(ctx, "cy")
 	mustErr(t, "disable token delete", err, "disable cy")
 
 	s = seedWide(t)
 	seedKeys(t, s, "cy")
 	installFault(t, s, refuseDelete("api_keys", "key delete"))
-	_, _, _, err = s.DisableMember(ctx, "cy")
+	_, _, _, _, err = s.DisableMember(ctx, "cy")
 	mustErr(t, "disable key delete", err, "disable cy")
 
 	s = seedWide(t)
 	installFault(t, s, refuseDelete("node_tokens", "node delete"))
-	_, _, _, err = s.DisableMember(ctx, "brin")
+	_, _, _, _, err = s.DisableMember(ctx, "brin")
 	mustErr(t, "disable node delete", err, "disable brin")
 
 	s = seedWide(t)
 	installFault(t, s, refuseUpdate("members", "mark"))
-	_, _, _, err = s.DisableMember(ctx, "cy")
+	_, _, _, _, err = s.DisableMember(ctx, "cy")
 	mustErr(t, "disable mark", err, "mark cy disabled")
 }
 
