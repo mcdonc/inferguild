@@ -92,7 +92,10 @@ func WithClock(now func() time.Time) Option {
 }
 
 // applyConfig folds opts into a config, defaulting the clock to
-// time.Now so the store's field is never nil.
+// time.Now so the store's field is never nil. Ledger can default
+// because a zero Store is unusable anyway; apikey and membertoken
+// keep the nil fallback at issue time so a zero-value Map still
+// issues.
 func applyConfig(opts []Option) config {
 	var c config
 	for _, opt := range opts {
