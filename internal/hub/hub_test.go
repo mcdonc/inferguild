@@ -224,17 +224,6 @@ func testHello(nodeID, token string) *protocol.Hello {
 	}
 }
 
-func rawHello(v any, nodeID, token string) []byte {
-	return mustJSON(map[string]any{
-		"v": v, "type": protocol.TypeHello, "mid": "m_c1",
-		"ts":      time.Now().UTC().Format(time.RFC3339Nano),
-		"node_id": nodeID, "token": token,
-		"daemon": map[string]any{
-			"name": "daemon", "version": "test", "engine": "e", "os": "linux",
-		},
-	})
-}
-
 func testCapacity(state string) *protocol.Capacity {
 	return &protocol.Capacity{
 		Envelope: protocol.Envelope{

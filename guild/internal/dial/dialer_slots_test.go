@@ -116,14 +116,6 @@ func slotsReport(n int) (map[string]int, map[string]string) {
 		map[string]string{"mock-1": "e1"}
 }
 
-// jobStartModelFrame is jobStartFrame with the model named — the
-// per-endpoint suite dispatches two models.
-func jobStartModelFrame(jobID, model string) *protocol.JobStart {
-	j := jobStartFrame(jobID)
-	j.Model = model
-	return j
-}
-
 // TestJobStartRejectedWhenOverloaded pins §7's daemon half (#381):
 // the third job.start against a two-slot gate is refused with
 // reason "overloaded" — the gateway's reroute signal — while the

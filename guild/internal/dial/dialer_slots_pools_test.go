@@ -12,6 +12,14 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
+// jobStartModelFrame is jobStartFrame with the model named — the
+// per-endpoint suite dispatches two models.
+func jobStartModelFrame(jobID, model string) *protocol.JobStart {
+	j := jobStartFrame(jobID)
+	j.Model = model
+	return j
+}
+
 // TestOverloadGatePoolsPerEndpoint pins #403's daemon half: the
 // admission pools are keyed per endpoint, so a burst that spends
 // the 2-slot endpoint's budget is refused there while the 3-slot
