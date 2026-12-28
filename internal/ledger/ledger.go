@@ -374,6 +374,18 @@ var schemaV17SQL string
 //go:embed schema_v18.sql
 var schemaV18SQL string
 
+// schemaV19SQL is migration v19 (#437): the browser session — the
+// board's login mints one and the cookie carries its ID. The row
+// holds the ID's SHA-256 hash, never the ID, the member tokens'
+// own storage story. The member disable sweeps the member's rows
+// with the other credentials; an expired row dies at the next
+// lookup, and a lookup slides the expiry forward (rolling, thirty
+// days). Frozen at release like every migration text; schema.sql
+// is the current shape this composes into.
+//
+//go:embed schema_v19.sql
+var schemaV19SQL string
+
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
 // owner-mail daily cap, persisted so a restart loses nothing.
@@ -417,7 +429,7 @@ var migrations = []string{
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
 	schemaV10SQL, schemaV11SQL, schemaV12SQL, schemaV13SQL,
 	schemaV14SQL, schemaV15SQL, schemaV16SQL, schemaV17SQL,
-	schemaV18SQL,
+	schemaV18SQL, schemaV19SQL,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
@@ -688,23 +700,23 @@ func redeemGate(
 	return nil
 }
 
-// DisableMember sweeps one member's credentials across the three
+// DisableMember sweeps one member's credentials across the four
 // credential tables in one transaction (#232): member tokens, API
-// keys, linked nodes — and leaves the disabled mark on the member
-// row (#280), so the guild's size cap reads the member as freed.
-// A disable that sweeps nothing leaves the mark as it stood: the
-// name is unknown here or the member is already disabled, and the
-// refusal is the caller's. The counts are the rows each sweep
-// removed; a zero is a normal answer for a member without that
-// kind.
+// keys, linked nodes, browser sessions (#437) — and leaves the
+// disabled mark on the member row (#280), so the guild's size cap
+// reads the member as freed. A disable that sweeps nothing leaves
+// the mark as it stood: the name is unknown here or the member is
+// already disabled, and the refusal is the caller's. The counts
+// are the rows each sweep removed; a zero is a normal answer for a
+// member without that kind.
 func (s *Store) DisableMember(
 	ctx context.Context, member string,
-) (int, int, int, error) {
+) (int, int, int, int, error) {
 	if member == "" {
-		return 0, 0, 0, fmt.Errorf(
+		return 0, 0, 0, 0, fmt.Errorf(
 			"ledger: disable needs a member, not an empty string")
 	}
-	var mt, ak, nt int64
+	var mt, ak, nt, st int64
 	err := s.WithTx(ctx, func(q *queries.Queries) error {
 		var err error
 		if mt, err = q.DeleteMemberTokensByMember(ctx, member); err != nil {
@@ -716,9 +728,12 @@ func (s *Store) DisableMember(
 		if nt, err = q.DeleteNodeTokensByMember(ctx, member); err != nil {
 			return err
 		}
+		if st, err = q.DeleteSessionsByMember(ctx, member); err != nil {
+			return err
+		}
 		// The mark rides the sweep's transaction: the credentials
 		// gone and the slot freed are one act, not two.
-		if mt+ak+nt > 0 {
+		if mt+ak+nt+st > 0 {
 			if _, err := q.SetMemberDisabled(ctx,
 				queries.SetMemberDisabledParams{
 					Disabled: formatTS(time.Now()), Name: member,
@@ -729,9 +744,9 @@ func (s *Store) DisableMember(
 		return nil
 	})
 	if err != nil {
-		return 0, 0, 0, fmt.Errorf("ledger: disable %s: %w", member, err)
+		return 0, 0, 0, 0, fmt.Errorf("ledger: disable %s: %w", member, err)
 	}
-	return int(mt), int(ak), int(nt), nil
+	return int(mt), int(ak), int(nt), int(st), nil
 }
 
 // Members lists the member names in creation order.

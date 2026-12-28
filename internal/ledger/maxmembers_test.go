@@ -32,14 +32,14 @@ func TestMemberCountPinsTheCount(t *testing.T) {
 		` (token_hash, member, issued) VALUES ('h1', 'cy', 'now')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
+	if _, _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
 		t.Fatalf("DisableMember(cy): %v", err)
 	}
 	if n, err := s.MemberCount(ctx); err != nil || n != 2 {
 		t.Fatalf("MemberCount after the disable = %d, %v; want 2", n, err)
 	}
 
-	if _, _, _, err := s.DisableMember(ctx, "ada"); err != nil {
+	if _, _, _, _, err := s.DisableMember(ctx, "ada"); err != nil {
 		t.Fatalf("DisableMember(ada): %v", err)
 	}
 	if n, err := s.MemberCount(ctx); err != nil || n != 2 {
@@ -56,7 +56,7 @@ func TestAdmitGrowthPinsTheGrowthQuestion(t *testing.T) {
 		` (token_hash, member, issued) VALUES ('h1', 'ada', 'now')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.DisableMember(ctx, "ada"); err != nil {
+	if _, _, _, _, err := s.DisableMember(ctx, "ada"); err != nil {
 		t.Fatalf("DisableMember(ada): %v", err)
 	}
 	for name, want := range map[string]bool{
@@ -84,7 +84,7 @@ func TestGrantRedeemedClearsTheMark(t *testing.T) {
 		` (token_hash, member, issued) VALUES ('h1', 'cy', 'now')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
+	if _, _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
 		t.Fatalf("DisableMember(cy): %v", err)
 	}
 	if grows, err := s.AdmitGrowth(ctx, "cy"); err != nil || !grows {
@@ -103,7 +103,7 @@ func TestGrantRedeemedClearsTheMark(t *testing.T) {
 			n, err)
 	}
 
-	if _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
+	if _, _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
 		t.Fatalf("second DisableMember(cy): %v", err)
 	}
 	err := s.GrantRedeemed(ctx, id, "cy", "hash_two", 0)
@@ -133,7 +133,7 @@ func TestMigrationV18Composes(t *testing.T) {
 		` (token_hash, member, issued) VALUES ('h1', 'ada', 'now')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := s.DisableMember(ctx, "ada"); err != nil {
+	if _, _, _, _, err := s.DisableMember(ctx, "ada"); err != nil {
 		t.Fatalf("DisableMember(ada): %v", err)
 	}
 	var marked string
@@ -206,7 +206,7 @@ func TestGrantRedeemedRefusesAtTheCap(t *testing.T) {
 	}
 	// The refused code stays live: a slot opens and the same mint
 	// lands through it.
-	if _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
+	if _, _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
 		t.Fatalf("DisableMember(cy): %v", err)
 	}
 	if err := s.GrantRedeemed(ctx, id2, "dee", "hash_dee", 3); err != nil {

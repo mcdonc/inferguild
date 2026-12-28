@@ -668,13 +668,16 @@ object storage streamed into prompts (phase-2 optional, execution-free).
 Every member-facing act follows one charter (#130): **every credential
 maps to a scope, and scope is decided at the endpoint, not in the
 caller.** The tier's browser half is retracted (#158): the pages are
-out of the tree, and the `guild` command (#157) is how a member acts.
-This charter governs every surface that remains. The static front
-page stays the only public lens (#115, #158), and it shows the honest
-pulse and nothing more. The invitation keeps one public door of its
-own (#120): the signup page redeems the code in a browser, beside
-the rules. The scope table names that redemption the one capability
-mail carries.
+out of the tree, and the `guild` command (#157) is how a member
+acts. #437 returns one page, the board: a member pastes the token
+once in a browser, the session cookie reads the board, and no other
+member surface keeps an authenticated page. The CLI stays the
+surface for every member act. This charter governs every surface
+that remains. The static front page stays the only public lens
+(#115, #158), and it shows the honest pulse and nothing more. The
+invitation keeps one public door of its own (#120): the signup page
+redeems the code in a browser, beside the rules. The scope table
+names that redemption the one capability mail carries.
 
 The scope table:
 
@@ -685,10 +688,13 @@ The scope table:
 | Member token | That member's own facts and acts (#157): links, address, API keys, the tab |
 | Node token | One beadle's hub session (#20), plus the bound member's account reads on the status route |
 | API key (#133) | One labeled app's `/v1` calls. Scoped, revocable alone |
+| Session cookie (#437) | One member's browser reads the board page. HttpOnly, Secure, SameSite=Strict; rolling thirty-day expiry; revocable alone |
 
-The member tier's credential set is the invite code, the member token,
-the node token, and the API key. The set is closed. No fifth
-credential, ever.
+The member tier's credential set is the invite code, the member
+token, the node token, the API key, and the session cookie. The
+set is closed. #437's session is the one deliberate addition since
+the charter's own rule — a new decision with its own issue — and
+the rule stands: the next credential needs the same.
 
 The shape of every member act is **verb → Bearer endpoint →
 self-scoped handler → ledger row**. The credential varies with the
@@ -728,7 +734,9 @@ Four invariants hold across the tier:
 
 The refusal posture every surface inherits is one fixed 401, no
 oracle (#158). Refusal is the fixed status and the CLI's honest text.
-The browser refusal pages die with the pages (#158).
+The browser refusal pages die with the pages (#158). The board's
+login keeps the posture: a bad paste gets the same sentence, and
+the page it answered on is the only browser shape a refusal takes.
 
 The charter refuses these outright:
 

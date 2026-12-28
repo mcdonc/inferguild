@@ -17,6 +17,12 @@ The club has one board. `guild leaderboard` reads it:
 guild leaderboard
 ```
 
+A browser reads it too. Open the hall's `/leaderboard` in a
+browser and the hall asks for your member token once. A good
+paste logs the browser in, and a session cookie carries the login
+from there on. The token itself never reaches the browser again.
+The log-out button on the board page ends the session.
+
 The board ranks members on **groats released**. That is everything
 that left a member's balance for the guild without buying
 inference. Sweeps count. Gifts count. The window is rolling, ninety

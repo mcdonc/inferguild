@@ -1,0 +1,17 @@
+{{define "title"}}log in — {{.Name}}{{end}}
+{{define "content"}}<h1>log in to {{.Name}}</h1>
+<p>The board is the members' read. Paste your member token once:
+the hall mints a browser session and the cookie carries it from
+here on. The token itself never reaches the browser again.</p>
+<form method="post" action="{{.Base}}/login">
+<label>member token <input type="password" name="token"
+autocomplete="off" required></label>
+<button type="submit">log in</button>
+</form>
+<p>A bad paste answers with the hall's one refusal sentence, the
+same one everywhere. The session lasts thirty days from each
+visit, and the log-out button on the board page ends it now.</p>
+<p>The session cookie needs a secure origin: the hall's HTTPS
+address, or a loopback one in Chrome and Firefox. A plain-HTTP
+hall keeps the CLI, which needs no cookie.</p>
+{{end}}

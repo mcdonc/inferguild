@@ -104,7 +104,7 @@ func TestStoreRefusesADeadContext(t *testing.T) {
 			return err
 		}},
 		{"disable member", func() error {
-			_, _, _, err := s.DisableMember(dead, "cy")
+			_, _, _, _, err := s.DisableMember(dead, "cy")
 			return err
 		}},
 		{"draft invitation", func() error {
@@ -437,7 +437,7 @@ func TestStoreRefusesBrokenArguments(t *testing.T) {
 			return err
 		}, "growth needs a member"},
 		{"disable empty", func() error {
-			_, _, _, err := s.DisableMember(ctx, "")
+			_, _, _, _, err := s.DisableMember(ctx, "")
 			return err
 		}, "disable needs a member"},
 		{"cosign empty", func() error {

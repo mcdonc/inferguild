@@ -303,7 +303,7 @@ func TestQueriesWriteThroughTheStore(t *testing.T) {
 	}); err != nil {
 		t.Errorf("ElevateMember: %v", err)
 	}
-	if _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
+	if _, _, _, _, err := s.DisableMember(ctx, "cy"); err != nil {
 		t.Errorf("DisableMember: %v", err)
 	}
 }

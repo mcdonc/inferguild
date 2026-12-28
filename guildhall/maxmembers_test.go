@@ -153,9 +153,9 @@ func TestMaxMembersRedeemRefusedAtCap(t *testing.T) {
 		t.Fatalf("the refused code changed: %+v, %v", back, err)
 	}
 
-	mt, ak, nt, err := led.DisableMember(ctx, "ada")
-	if err != nil || mt+ak+nt == 0 {
-		t.Fatalf("DisableMember(ada): %d %d %d, %v", mt, ak, nt, err)
+	mt, ak, nt, st, err := led.DisableMember(ctx, "ada")
+	if err != nil || mt+ak+nt+st == 0 {
+		t.Fatalf("DisableMember(ada): %d %d %d %d, %v", mt, ak, nt, st, err)
 	}
 	sc, body = memberDo(t, srv, "", "POST",
 		"/invite/"+inv.Code+"/redeem", `{"name":"cy"}`)
@@ -170,7 +170,7 @@ func TestMaxMembersRedeemRefusedAtCap(t *testing.T) {
 func TestMaxMembersReEnableAtFullRefused(t *testing.T) {
 	ctx := context.Background()
 	srv, led, _ := capHall(t, 2, "bob", "ada")
-	if _, _, _, err := led.DisableMember(ctx, "ada"); err != nil {
+	if _, _, _, _, err := led.DisableMember(ctx, "ada"); err != nil {
 		t.Fatalf("DisableMember(ada): %v", err)
 	}
 	if n, err := led.MemberCount(ctx); err != nil || n != 2 {
@@ -185,7 +185,7 @@ func TestMaxMembersReEnableAtFullRefused(t *testing.T) {
 		t.Fatalf("re-enable at the full guild: %d %s", sc, body)
 	}
 
-	if _, _, _, err := led.DisableMember(ctx, "bob"); err != nil {
+	if _, _, _, _, err := led.DisableMember(ctx, "bob"); err != nil {
 		t.Fatalf("DisableMember(bob): %v", err)
 	}
 	sc, body = memberDo(t, srv, "", "POST",

@@ -327,6 +327,13 @@ CREATE TABLE IF NOT EXISTS credstore_seeds (
     seeded TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS sessions (
+    id_hash TEXT PRIMARY KEY,
+    member  TEXT NOT NULL,
+    issued  TEXT NOT NULL,
+    expires TEXT NOT NULL
+);
+
 -- The sweep's tables (#265): the public sweep log and the opt-out
 -- state. The sweep_log row is the interval's proof — one row per
 -- swept interval, the day's primary key the dedup that makes "each

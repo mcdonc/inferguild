@@ -151,6 +151,13 @@ type NodeToken struct {
 	Issued string
 }
 
+type Session struct {
+	IDHash  string
+	Member  string
+	Issued  string
+	Expires string
+}
+
 type SweepLog struct {
 	Day      string
 	Ts       string

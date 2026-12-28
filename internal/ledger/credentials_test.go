@@ -117,19 +117,19 @@ func TestDisableMemberSweepsAll(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mt, ak, nt, err := s.DisableMember(ctx, "cy")
+	mt, ak, nt, st, err := s.DisableMember(ctx, "cy")
 	if err != nil {
 		t.Fatalf("DisableMember: %v", err)
 	}
-	if mt != 1 || ak != 1 || nt != 1 {
-		t.Fatalf("counts = %d %d %d; want 1 1 1", mt, ak, nt)
+	if mt != 1 || ak != 1 || nt != 1 || st != 0 {
+		t.Fatalf("counts = %d %d %d %d; want 1 1 1 0", mt, ak, nt, st)
 	}
 
-	mt, ak, nt, err = s.DisableMember(ctx, "cy")
+	mt, ak, nt, st, err = s.DisableMember(ctx, "cy")
 	if err != nil {
 		t.Fatalf("second DisableMember: %v", err)
 	}
-	if mt != 0 || ak != 0 || nt != 0 {
-		t.Fatalf("second counts = %d %d %d; want 0 0 0", mt, ak, nt)
+	if mt != 0 || ak != 0 || nt != 0 || st != 0 {
+		t.Fatalf("second counts = %d %d %d %d; want 0 0 0 0", mt, ak, nt, st)
 	}
 }
