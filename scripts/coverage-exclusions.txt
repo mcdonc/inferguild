@@ -182,3 +182,11 @@ internal/relay/render.go:/\\"relay error/
 # to re-pin a node this request just refused — the race the arm's
 # own comment names; the reroute drops the pin directly.
 internal/relay/router.go:/forfeited the session for now/
+# invites: the code mint's rand never fails, and the token mint's
+# rand never fails — the same platform rule the other mints carry.
+guildhall/invites.go:/code, err := invite\.NewCode\(\)/
+guildhall/invites.go:/tok, hashHex, err := membertoken\.Mint\(name\)/
+# invites: the member count's failure cannot follow the facts read
+# that just succeeded on the same table — the count is COUNT(*)
+# over it, and only the table's absence fails either.
+guildhall/invites.go:/members, err := s\.led\.MemberCount\(ctx\)/
