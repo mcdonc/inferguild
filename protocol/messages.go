@@ -386,17 +386,22 @@ var knownRequestFields = map[string]bool{
 const maxTokensAlias = "max_completion_tokens"
 
 // UnmarshalJSON decodes the known fields and captures the rest.
+// The split runs before the typed decode on purpose: a body that is
+// not a JSON object fails in the split, a bad value in a known field
+// fails in the decode, and every branch stays reachable. The split's
+// map accepts any object, so the decode is the only place a well-
+// formed object can still fail.
 func (r *ChatRequest) UnmarshalJSON(b []byte) error {
+	unknown, err := splitUnknown(b, knownRequestFields)
+	if err != nil {
+		return err
+	}
 	type plain ChatRequest // no methods: no recursion
 	var p plain
 	if err := json.Unmarshal(b, &p); err != nil {
 		return err
 	}
 	*r = ChatRequest(p)
-	unknown, err := splitUnknown(b, knownRequestFields)
-	if err != nil {
-		return err
-	}
 	absorbMaxTokensAlias(r, unknown)
 	// Absorption can empty the map; absent and empty must still
 	// compare equal (splitUnknown's own rule), so an emptied map
@@ -432,17 +437,20 @@ type ChatMessage struct {
 var knownMessageFields = map[string]bool{"role": true, "content": true}
 
 // UnmarshalJSON decodes the known fields and captures the rest.
+// The split runs first for the same reason ChatRequest's does: a
+// non-object body fails there, a bad value here, and both branches
+// stay reachable.
 func (m *ChatMessage) UnmarshalJSON(b []byte) error {
+	unknown, err := splitUnknown(b, knownMessageFields)
+	if err != nil {
+		return err
+	}
 	type plain ChatMessage
 	var p plain
 	if err := json.Unmarshal(b, &p); err != nil {
 		return err
 	}
 	*m = ChatMessage(p)
-	unknown, err := splitUnknown(b, knownMessageFields)
-	if err != nil {
-		return err
-	}
 	m.unknown = unknown
 	return nil
 }
