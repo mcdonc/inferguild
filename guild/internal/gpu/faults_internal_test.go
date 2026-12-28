@@ -2,6 +2,8 @@ package gpu
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -166,5 +168,23 @@ func TestNvidiaQueryGarbage(t *testing.T) {
 	}
 	if total, free := p.vram(); total != 0 || free != 0 {
 		t.Fatalf("vram after garbage: %d/%d", total, free)
+	}
+}
+
+// osReadFile against a real file: the success shape the probe's
+// source reads through, and the error a missing file answers. The
+// probe itself runs against whatever the machine holds, so these
+// direct calls are what keep both shapes covered everywhere.
+func TestOsReadFileShapes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mem_info_vram_total")
+	if err := os.WriteFile(path, []byte("26843545600"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := osReadFile(path)
+	if err != nil || got != "26843545600" {
+		t.Fatalf("osReadFile = %q, %v", got, err)
+	}
+	if _, err := osReadFile("/nonexistent-gpu-node"); err == nil {
+		t.Error("missing node read succeeded")
 	}
 }

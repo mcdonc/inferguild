@@ -218,6 +218,16 @@ func TestSetupLocateFindsHFHubWeights(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
+	// A sibling directory that does not match the id: the scan
+	// loop skips it. Every other directory under this root matches,
+	// so without this the skip would only run on a machine holding
+	// stray model roots — never on a bare runner.
+	other := filepath.Join(
+		filepath.Dir(snap), "..", "..", "models--other--zzz",
+	)
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	code, out, _ := execGuild(t, "setup", "locate", "--id", id)
 	if code != 0 {
 		t.Fatalf("exit %d", code)
