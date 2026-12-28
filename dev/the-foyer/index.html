@@ -949,6 +949,11 @@ browser to see it.</p>
 <p>The club has one board. <code>guild leaderboard</code> reads it:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>guild<span class="w"> </span>leaderboard
 </span></code></pre></div>
+<p>A browser reads it too. Open the hall's <code>/leaderboard</code> in a
+browser and the hall asks for your member token once. A good
+paste logs the browser in, and a session cookie carries the login
+from there on. The token itself never reaches the browser again.
+The log-out button on the board page ends the session.</p>
 <p>The board ranks members on <strong>groats released</strong>. That is everything
 that left a member's balance for the guild without buying
 inference. Sweeps count. Gifts count. The window is rolling, ninety

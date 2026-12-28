@@ -758,6 +758,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-boards-browser-half" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The board's browser half
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#status-codes" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -961,6 +972,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-boards-browser-half" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The board's browser half
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#status-codes" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1014,7 +1036,9 @@ operator who wants to see what the CLI sends.</p>
   Never in a parameter.</li>
 <li>Every member route reads the member from the token. No route
   takes a member name.</li>
-<li>No member route renders HTML. The answer is JSON.</li>
+<li>No member route renders HTML. The answer is JSON. The one
+  exception is the board page (#437): the member token answers
+  JSON, and the session cookie answers the HTML page.</li>
 <li>A bad or missing token is the same 401 everywhere.</li>
 <li>A route whose store is missing answers 503 and says which one.</li>
 </ul>
@@ -1110,6 +1134,14 @@ invite routes need the code itself.</p>
 <td>the guild's one board</td>
 </tr>
 <tr>
+<td><code>POST /login</code></td>
+<td>the board's browser login. Takes the member token.</td>
+</tr>
+<tr>
+<td><code>POST /logout</code></td>
+<td>end the browser session the cookie carries</td>
+</tr>
+<tr>
 <td><code>GET /invitations</code></td>
 <td>the attestation chain</td>
 </tr>
@@ -1186,6 +1218,30 @@ different:</p>
 </table>
 <p>A member token never travels to a node. That is why this route is
 separate from the tab.</p>
+<h2 id="the-boards-browser-half">The board's browser half<a class="headerlink" href="#the-boards-browser-half" title="Permanent link">&para;</a></h2>
+<p><code>GET /leaderboard</code> answers two clients. The CLI sends its member
+token and gets the JSON board. A browser gets HTML.</p>
+<p>A browser with no session sees the login page. The form posts the
+member token to <code>POST /login</code>. A good token mints a browser
+session, and the reply sets the cookie that carries it. The cookie
+is <code>HttpOnly</code>, <code>Secure</code>, and <code>SameSite=Strict</code>, and the window
+rolls: each visit renews it, so it lasts thirty days from the last
+visit, never from login alone. The member token never enters a
+cookie and is never logged. A bad token gets the same 401 as
+everywhere else.</p>
+<p>The cookie reads the board page and nothing else. No member act
+answers it. One member holds at most five live sessions. A sixth
+login retires the session read longest ago, so a browser he no
+longer has never locks a member out. <code>POST /logout</code> ends the
+session it names, and the member disable kills a member's
+sessions with the other credentials.</p>
+<p>The login form must come from the hall's own origin: the host the
+request hit, or the origin the link base names — a prefix-keeping
+proxy that rewrites Host is the latter shape and works. The cookie
+needs a secure origin: the hall's HTTPS address, or a loopback one
+in Chrome and Firefox. Safari refuses Secure cookies on loopback,
+and a plain-HTTP hall cannot serve the browser login at all — the
+CLI needs no cookie and keeps working.</p>
 <h2 id="status-codes">Status codes<a class="headerlink" href="#status-codes" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>201</strong> on a mint. The token or key is in this reply and nowhere
