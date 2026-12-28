@@ -148,3 +148,142 @@ func TestUnopenableStoreFails(t *testing.T) {
 		t.Fatal("a garbage store passed the check")
 	}
 }
+
+// TestFindingsErrorRenders pins both shapes of the collected
+// verdict: the quiet one reads "consistent", and a loud one counts
+// itself.
+func TestFindingsErrorRenders(t *testing.T) {
+	quiet := &findings{}
+	if got := quiet.Error(); got != "ledgercheck: consistent" {
+		t.Fatalf("quiet Error = %q", got)
+	}
+	if quiet.err() != nil {
+		t.Fatalf("quiet err = %v, want nil", quiet.err())
+	}
+	loud := &findings{}
+	loud.add("first")
+	loud.add("second")
+	if loud.err() == nil {
+		t.Fatal("loud err = nil, want the findings")
+	}
+	if got := loud.Error(); !strings.Contains(got, "2") {
+		t.Fatalf("loud Error = %q, want the count", got)
+	}
+}
+
+// rawInsert plants a row the store's own API would refuse, the
+// fault the referee exists to catch.
+func rawInsert(t *testing.T, path, sql string) {
+	t.Helper()
+	s, err := ledger.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.DB().Exec(sql); err != nil {
+		t.Fatalf("plant %q: %v", sql, err)
+	}
+}
+
+// TestUnreadableJournalFails pins the read's own refusal: a REAL
+// groats row the scan cannot take answers "does not read", not a
+// crash.
+func TestUnreadableJournalFails(t *testing.T) {
+	path := seed(t)
+	appendEntry(t, path, ledger.Entry{
+		Debit: "alice", Credit: "bob", Groats: 5, Kind: "gift",
+	})
+	rawInsert(t, path,
+		"INSERT INTO journal (ts, debit, credit, groats, kind) "+
+			"VALUES ('2026-06-07', 'alice', 'bob', 5.5, 'gift')")
+	err := check(context.Background(), path)
+	if err == nil {
+		t.Fatal("an unreadable journal passed the check")
+	}
+	if !strings.Contains(err.Error(), "journal does not read") {
+		t.Fatalf("refusal %q does not name the journal read", err)
+	}
+}
+
+// TestUnreadableMeteredRowFails pins the pairing's error side: a
+// spend whose metering row exists but cannot read is a finding,
+// the same sentence as the absent row.
+func TestUnreadableMeteredRowFails(t *testing.T) {
+	path := seed(t)
+	appendEntry(t, path, ledger.Entry{
+		Debit: "alice", Credit: "alice", Groats: 1, Kind: "spend", Job: "j_c",
+	})
+	rawInsert(t, path,
+		"INSERT INTO metered_jobs (job, member, node, model, prompt, "+
+			"output, node_prompt, node_output, node_cached, created, "+
+			"sharpened, token) "+
+			"VALUES ('j_c', 'alice', 'n_1', 'm', 'NaN', 1, NULL, NULL, "+
+			"NULL, 'x', 0, '')")
+	err := check(context.Background(), path)
+	if err == nil {
+		t.Fatal("an unreadable metered row passed the check")
+	}
+	var fs *findings
+	if !errors.As(err, &fs) {
+		t.Fatalf("check returned %T, want *findings", err)
+	}
+	if len(fs.list) != 1 || !strings.Contains(fs.list[0], "no metering row") {
+		t.Fatalf("findings %v, want the spend-pairing one", fs.list)
+	}
+}
+
+// TestOverflowingBalanceFails pins the projection's error side:
+// entries the fold sums without trouble, but whose SQL sum crosses
+// the integer ceiling, are a finding on the member's Balance read.
+func TestOverflowingBalanceFails(t *testing.T) {
+	path := seed(t)
+	for i := 0; i < 2; i++ {
+		appendEntry(t, path, ledger.Entry{
+			Debit: "alice", Credit: "bob", Groats: 6_000_000_000_000_000_000,
+			Kind: "gift",
+		})
+	}
+	err := check(context.Background(), path)
+	if err == nil {
+		t.Fatal("an overflowing balance passed the check")
+	}
+	var fs *findings
+	if !errors.As(err, &fs) {
+		t.Fatalf("check returned %T, want *findings", err)
+	}
+	found := false
+	for _, f := range fs.list {
+		if strings.Contains(f, "Balance") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("findings %v, want the Balance read's overflow", fs.list)
+	}
+}
+
+// TestVoidedBurnFoldsOnce pins the void rule: a burned entry's
+// credit leg never lands, and the burned total counts it — the
+// quiet path, with the burn in the summary.
+func TestVoidedBurnFoldsOnce(t *testing.T) {
+	path := seed(t)
+	appendEntry(t, path, ledger.Entry{
+		Debit: "alice", Credit: "alice", Groats: 5, Kind: "spend",
+		Job: "j_v", Voided: true,
+	})
+	s, err := ledger.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InsertMetered(context.Background(), ledger.Metered{
+		Job: "j_v", Member: "alice", Node: "n_1", Model: "mock-8b-q4",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := check(context.Background(), path); err != nil {
+		t.Fatalf("a voided burn failed the check: %v", err)
+	}
+}

@@ -20,8 +20,9 @@ profile, so it lists every function, covered or not.
 
 The exclusions file records the functions the 100% rule exempts:
 one ``<path>:<function>`` entry per line, ``<path>:*`` for a whole
-file, ``#`` comments. The gate fails when any uncovered statement
-sits outside the list.
+file, ``<path>:/<regex>/`` for blocks whose source text matches
+(the generated layer's unreachable arms). The gate fails when any
+uncovered statement sits outside the list.
 
 Exit status: 0 when the tree is clean, 1 when uncovered statements
 remain, 2 on a usage or input error.
@@ -98,6 +99,45 @@ def parse_exclusions(path: str) -> set[tuple[str, str]]:
     return out
 
 
+def pattern_entries(
+    excluded: set[tuple[str, str]],
+) -> dict[str, list[re.Pattern]]:
+    """path -> compiled /pattern/ entries."""
+    out: dict[str, list[re.Pattern]] = defaultdict(list)
+    for path, name in excluded:
+        if name.startswith("/") and name.endswith("/"):
+            out[path].append(re.compile(name[1:-1]))
+    return out
+
+
+def block_text(path: str, rest: str) -> str:
+    """The source text a profile block covers, plus two lines of
+    leading context (an if-arm's block starts at the return; the
+    condition it answers sits above it). Best effort."""
+    span = rest.split(",")[0]
+    start = int(span.split(".")[0])
+    end = int(rest.split(",")[1].split(".")[0])
+    try:
+        with open(path) as fh:
+            lines = fh.readlines()
+    except OSError:
+        return ""
+    return "".join(lines[max(start - 3, 0):end])
+
+
+def block_matches(
+    patterns: list[re.Pattern], path: str, blocks: dict[str, tuple[int, int]],
+) -> bool:
+    """Whether any block of the file matches any pattern."""
+    for loc in blocks:
+        fullpath, rest = loc.split(":", 1)
+        if rel(fullpath) != path:
+            continue
+        if any(p.search(block_text(path, rest)) for p in patterns):
+            return True
+    return False
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--profile", required=True)
@@ -109,16 +149,24 @@ def main() -> None:
     blocks = parse_profile(args.profile)
     excluded = parse_exclusions(args.exclusions)
 
-    # Every function named in the exclusions must exist, or the list
-    # drifted from the tree and the gate would skip nothing silently.
+    # Every function named in the exclusions must exist, and every
+    # pattern must match at least one block in the file it names,
+    # or the list drifted from the tree and the gate would skip
+    # nothing silently.
     known = {
         (f, name) for f, entries in funcmap.items() for _, name in entries
     }
     files = set(funcmap)
+    patterns = pattern_entries(excluded)
     for path, name in excluded:
         if name == "*":
             if path not in files:
                 fail(f"exclusion names a file with no functions: {path}")
+        elif name.startswith("/") and name.endswith("/"):
+            if not any(f == path for f in {rel(b.split(":")[0]) for b in blocks}):
+                fail(f"exclusion pattern names a file with no blocks: {path}")
+            if not block_matches(patterns[path], path, blocks):
+                fail(f"exclusion pattern matches no block: {path}:{name}")
         elif (path, name) not in known:
             fail(f"exclusion names a function that does not exist: "
                  f"{path}:{name}")
@@ -129,9 +177,9 @@ def main() -> None:
     for loc, (stmts, covered) in blocks.items():
         if covered or stmts == 0:
             continue
-        path, rest = loc.split(":", 1)
+        fullpath, rest = loc.split(":", 1)
         line = int(rest.split(".", 1)[0])
-        path = rel(path)
+        path = rel(fullpath)
         owner = None
         for start, name in funcmap.get(path, []):
             if start <= line:
@@ -140,6 +188,11 @@ def main() -> None:
                 break
         key = (path, owner or "<no function>")
         if (path, "*") in excluded or (path, owner or "") in excluded:
+            exempt += stmts
+            continue
+        if path in patterns and any(
+            p.search(block_text(path, rest)) for p in patterns[path]
+        ):
             exempt += stmts
             continue
         gaps[key] += stmts

@@ -36,6 +36,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -147,32 +148,41 @@ func queryPragma(
 
 func verifyPragmas(ctx context.Context, db *sql.DB) error {
 	var mode string
-	if err := queryPragma(ctx, db, "PRAGMA journal_mode", &mode); err != nil {
-		return fmt.Errorf("read journal_mode: %w", err)
+	var bt, fk, rt int
+	reads := []struct {
+		pragma string
+		dest   any
+		want   string
+		got    func() string
+	}{
+		{
+			"PRAGMA journal_mode", &mode, "wal",
+			func() string { return mode },
+		},
+		{
+			"PRAGMA busy_timeout", &bt, busyTimeout.String(),
+			func() string {
+				return (time.Duration(bt) * time.Millisecond).String()
+			},
+		},
+		{
+			"PRAGMA foreign_keys", &fk, "1",
+			func() string { return strconv.Itoa(fk) },
+		},
+		{
+			"PRAGMA recursive_triggers", &rt, "1",
+			func() string { return strconv.Itoa(rt) },
+		},
 	}
-	if !strings.EqualFold(mode, "wal") {
-		return fmt.Errorf("journal_mode is %q, want wal", mode)
-	}
-	var bt int
-	if err := queryPragma(ctx, db, "PRAGMA busy_timeout", &bt); err != nil {
-		return fmt.Errorf("read busy_timeout: %w", err)
-	}
-	if got := time.Duration(bt) * time.Millisecond; got != busyTimeout {
-		return fmt.Errorf("busy_timeout is %s, want %s", got, busyTimeout)
-	}
-	var fk int
-	if err := queryPragma(ctx, db, "PRAGMA foreign_keys", &fk); err != nil {
-		return fmt.Errorf("read foreign_keys: %w", err)
-	}
-	if fk != 1 {
-		return fmt.Errorf("foreign_keys is %d, want 1", fk)
-	}
-	var rt int
-	if err := queryPragma(ctx, db, "PRAGMA recursive_triggers", &rt); err != nil {
-		return fmt.Errorf("read recursive_triggers: %w", err)
-	}
-	if rt != 1 {
-		return fmt.Errorf("recursive_triggers is %d, want 1", rt)
+	for _, check := range reads {
+		if err := queryPragma(ctx, db, check.pragma, check.dest); err != nil {
+			return fmt.Errorf("read %s: %w", strings.TrimPrefix(
+				check.pragma, "PRAGMA "), err)
+		}
+		if got := check.got(); !strings.EqualFold(got, check.want) {
+			return fmt.Errorf("%s is %s, want %s", strings.TrimPrefix(
+				check.pragma, "PRAGMA "), got, check.want)
+		}
 	}
 	return nil
 }
