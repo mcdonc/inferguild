@@ -105,7 +105,7 @@ internal/catalog/service.go:/TierOf\(s\.cur/
 internal/catalog/service.go:/c\.Models == nil/
 # mockengine: the SSE chunk is a struct of strings and ints, so its
 # marshal cannot fail.
-internal/mockengine/mockengine.go:/writeSSE.*json\.Marshal/
+internal/mockengine/mockengine.go:/json\.Marshal\(v\)/
 # tripwire: Go's IsPrivate already answers the unique-local range,
 # so the isULA arm behind it stays silent.
 internal/tripwire/tripwire.go:/isULA\(addr\.As16\(\)\)/
@@ -136,3 +136,26 @@ internal/hub/hub.go:/h\.closed {\n\t\treturn false/
 # account: the earnings sum reads a subset of the rows the balance
 # reads; any journal fault it can hit fails the balance first.
 internal/account/account.go:/account: earnings/
+# challenge: the per-token guard refuses NaN and Inf deltas before
+# the mean can average them into NaN — the comment on the guard
+# says defense in depth.
+internal/challenge/compare.go:/does not average/
+# challenge: the set id's rand never fails, and the load validates
+# every variant before the store holds them — the rotation's own
+# comment says the unsignable-variant arm cannot fire.
+internal/challenge/store.go:/mint set id/
+internal/challenge/store.go:/newSetID/
+internal/challenge/store.go:/the old set stands/
+# challenge runner: the probe outcome's floats are engine JSON,
+# which carries no NaN — the marshal cannot fail. (The NaN probe
+# test pins the request-side encoder.)
+guild/internal/challenge/challenge.go:/marshal probe outcome/
+# challenge store: the load's own validate runs before the sign,
+# so the sign arms behind Open and signSet cannot fire for a
+# document the loader accepted.
+internal/challenge/store.go:/challenges: model %q/
+internal/challenge/store.go:/catalog\.SignChallenge/
+# challenge runner: which side of the aborted request reports the
+# canceled context — the Do or the body read — is a race between
+# two goroutines; the abandonment carries either way.
+guild/internal/challenge/challenge.go:/cap, err := readCapture\(resp\)/

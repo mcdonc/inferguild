@@ -219,3 +219,35 @@ func TestRotateSingleVariantChangesOnlyTheID(t *testing.T) {
 		t.Fatalf("the rotated set does not verify: %v", err)
 	}
 }
+
+func TestOpenRefusesBrokenFiles(t *testing.T) {
+	priv, _ := testKey(t)
+	dir := t.TempDir()
+
+	if _, err := Open(StoreConfig{
+		Path: filepath.Join(dir, "gone.json"), Key: priv,
+	}); err == nil {
+		t.Error("a missing challenge file opened")
+	}
+
+	garbage := filepath.Join(dir, "garbage.json")
+	if err := os.WriteFile(garbage, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(StoreConfig{Path: garbage, Key: priv}); err == nil {
+		t.Error("a garbage challenge file opened")
+	}
+}
+
+func TestOpenRefusesAnUnsignableSet(t *testing.T) {
+	priv, _ := testKey(t)
+	d := fixtureDoc()
+	// A probe the signature's validation refuses: an id the set's
+	// own discipline requires.
+	d.Models[0].Variants[0][0].ID = ""
+	if _, err := Open(StoreConfig{
+		Path: writeFixture(t, d), Key: priv,
+	}); err == nil {
+		t.Error("an unsignable set opened")
+	}
+}

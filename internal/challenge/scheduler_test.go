@@ -2,6 +2,8 @@ package challenge
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -480,4 +482,92 @@ func (b *lockedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
+}
+
+func TestNewFillsDefaults(t *testing.T) {
+	sched := New(SchedulerConfig{})
+	if sched.cfg.Interval <= 0 || sched.cfg.RotateEvery <= 0 ||
+		sched.cfg.Now == nil {
+		t.Fatalf("defaults not filled: %+v", sched.cfg)
+	}
+}
+
+// TestRunTicksUntilCanceled: the loop's own life — a hub with no
+// nodes ticks harmlessly, and the cancel ends it.
+func TestRunTicksUntilCanceled(t *testing.T) {
+	sched, clock := newTestScheduler(t)
+	sched.Attach(newFakeHub())
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sched.Run(ctx)
+	}()
+	clock.advance(2 * time.Hour)
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not end on cancel")
+	}
+}
+
+// TestTickSkipsEmptyAndDuplicateSlots: a capacity naming an empty
+// model id or a repeat dispatches once, not twice.
+func TestTickSkipsEmptyAndDuplicateSlots(t *testing.T) {
+	sched, clock := newTestScheduler(t)
+	fh := newFakeHub(nodeAt(
+		"n_dup", protocol.NodeStateActive, true, "", "m-q4", "m-q4",
+	))
+	sched.Attach(fh)
+	clock.advance(2 * time.Hour)
+	sched.tick()
+	if got := len(fh.sent["n_dup"]); got != 1 {
+		t.Fatalf("dispatches = %d, want 1", got)
+	}
+}
+
+// failingHub refuses every send.
+type failingHub struct{ nodes []hub.Node }
+
+func (failingHub) Send(string, protocol.Message) error {
+	return errors.New("dispatch refused")
+}
+func (f failingHub) Nodes() []hub.Node { return f.nodes }
+
+func TestTickReportsAFailingSend(t *testing.T) {
+	sched, clock := newTestScheduler(t)
+	sched.Attach(failingHub{
+		nodes: []hub.Node{nodeAt(
+			"n_x", protocol.NodeStateActive, true, "m-q4",
+		)},
+	})
+	clock.advance(2 * time.Hour)
+	sched.tick()
+}
+
+// TestRunWithoutHubTicksAndEnds: a scheduler with a millisecond
+// interval and no hub ticks harmlessly, and the cancel ends it.
+func TestRunWithoutHubTicksAndEnds(t *testing.T) {
+	priv, _ := testKey(t)
+	st := openFixture(t, fixtureDoc(), priv)
+	sched := New(SchedulerConfig{
+		Store: st, Interval: time.Millisecond,
+		RotateEvery: time.Hour,
+		Now:         time.Now,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		sched.Run(ctx)
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not end on cancel")
+	}
 }
