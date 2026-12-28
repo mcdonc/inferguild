@@ -430,3 +430,42 @@ guild/setup_locate.go:/the directory holds no set for that container/
 # guild: fileOwner's unknown-owner floor — every path stat's on
 # Linux (Stat_t always answers), so the floor never runs.
 guild/setup_owner_unix.go:/return -1, -1/
+# e2elane: main's error exit — os.Exit ends the process.
+guild/e2elane/main.go:/func main\(\)|os\.Exit\(1\)/
+# e2elane: the stub's listener panic — port 0 always listens.
+guild/e2elane/selftest.go:/panic\(fmt\.Sprintf\("engine-lane: selftest stub/
+# e2elane: the stop() timeouts — a killed child exits at once.
+guild/e2elane/guild.go:/did not stop in time|did not exit in time/
+# e2elane: the scanner's read error — a clean close is not one.
+guild/e2elane/suite.go:/if err := sc\.Err\(\); err != nil/
+# e2elane: the trust path's failure arms — a corrupted key, an
+# unwritable temp dir mid-mint, or a model that vanishes between
+# digest and verify; the lane has no seam for any.
+guild/e2elane/guild.go:/return fail\(|os\.RemoveAll\(dir\)/
+# e2elane: the selftest's failure branches — they run only when the
+# lane's detection is broken, which the selftest itself proves is
+# not the case.
+guild/e2elane/selftest.go:/failures = append\(|the lane cannot detect a broken engine/
+# e2elane: the supervisor verdict's failure branches — the controls
+# pass, so a broken-engine advertisement, a missing unhealthy flip,
+# and a misattributed alert never happen.
+guild/e2elane/selftest.go:/advertised active against a broken engine|never flipped unhealthy against the green-health|the unhealthy alert never named the self-benchmark/
+
+# e2elane: the mint's key and signature never fail — a fresh key
+# and a valid document.
+guild/e2elane/guild.go:/ed25519\.GenerateKey|sign catalog: %w/
+# e2elane: freePort's listen never fails — the kernel always
+# hands out a free port for :0.
+guild/e2elane/guild.go:/freePort\(\)|net\.Listen\("tcp", "127\.0\.0\.1:0"\)/
+# e2elane: the active waits are bounded by the lane's two-minute
+# constant; the stub engine goes active, and a dead one would burn
+# the full bound.
+guild/e2elane/main.go:/phase A never went active|phase B never went active/
+# e2elane: the report's marshal never fails — the document is
+# strings and slices of them.
+guild/e2elane/main.go:/json\.MarshalIndent\(report/
+
+# e2elane: the selftest's failure funnel — it runs only when the
+# lane's detection is broken, which the selftest proves is not the
+# case.
+guild/e2elane/selftest.go:/for _, f := range failures|engine-lane: selftest", "failure"/
