@@ -99,24 +99,7 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
     runs-on: ubuntu-latest
     steps:
-      # Actions pinned by commit SHA (tags are movable); the tag is kept
-      # as a comment for readability. Review finding #3.
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-
-      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
-        with:
-          name: devenv
-
-      # CI's devenv CLI is pinned to the rev recorded in devenv.lock,
-      # derived mechanically so the pin rides with the lock (devenv
-      # update moves it automatically — no hand-maintained invariant).
-      # This makes CI reproducible; dev machines may run a different
-      # CLI version — the *shell* (lock-pinned) is what's identical.
-      - name: Install devenv
-        shell: bash
-        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
+      - uses: ./.github/actions/devenv-setup
 
       - name: Build the devenv shell, run git hooks and enterTest
         run: devenv test
@@ -259,207 +242,62 @@ jobs:
       - name: Check the flake (the modules' eval checks)
         run: nix flake check
 
-  # The mock lane (issue #57): the e2e harness's hermetic half, as
-  # its own job — real guildhall, real daemon, real supervisor around
-  # the fake llama-server, pinned to the dial → chat → meter cycle's
-  # protocol facts. The path gate skips it for docs-only diffs.
-  # release.yml runs the same lane again at the commit it signs
-  # (both lanes green on exactly the artifacts being signed).
-  mock-lane:
+  # The end-to-end lanes as one matrix job (issue #431): every lane
+  # is the same shape — the shared devenv setup, then a single
+  # `devenv shell -- <lane>` — so the eight near-identical jobs
+  # collapse into one. The check names become `lane (mock-lane)` and
+  # so on; no branch-protection required check referenced the old
+  # names. The path gate skips the whole job for docs-only diffs and
+  # fails open like the other compute jobs. Each lane's full story
+  # lives in its scripts/*-lane.sh header.
+  lane:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
     runs-on: ubuntu-latest
+    strategy:
+      # One red lane must not cancel the others: each lane pins a
+      # different contract, and a failure in one says nothing about
+      # the rest.
+      fail-fast: false
+      matrix:
+        lane:
+          # The mock lane (#57): the real binaries around a fake
+          # engine, pinned to the dial → chat → meter cycle.
+          # release.yml re-runs it at the commit it signs.
+          - mock-lane
+          # The token lane (#133): the API-key cut's HTTP contract —
+          # /v1 answers the API key and refuses everything else.
+          - token-lane
+          # The pi lane (#376): the pi extension's contract test
+          # against a pinned pi from npm.
+          - pi-lane
+          # The consumer journey (#157): invite → guild join →
+          # guild issue → the minted token answering 200 on /v1.
+          - guild-lane
+          # The no-chat journey (#120): signup page, member token,
+          # API key answering 200 on /v1.
+          - signup-lane
+          # The absence doorbell (#122): holds and dead-node mails,
+          # the dead-dial ring, the return reset.
+          - absence-lane
+          # The chaos lane (#371): random kills under live traffic,
+          # the ledger checked afterwards. The seed is pinned in the
+          # run step below so CI stays deterministic.
+          - chaos-lane
+          # The release channel (#54): the release set staged,
+          # signed, served, and installed end to end. The script is
+          # release-lane; the matrix entry keeps the job's name.
+          - release-channel
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/devenv-setup
 
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-
-      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
-        with:
-          name: devenv
-
-      - name: Install devenv
-        shell: bash
-        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
-
-      - name: Run the mock lane (dial → chat → meter, pinned)
-        run: devenv shell -- mock-lane
-
-  # The token lane (#133): the API-key cut's HTTP contract —
-  # /v1 answers an API key, refuses the member token and every
-  # unkeyed request with the same 401, a revoke kills that token
-  # alone, and the member token keeps opening the account page. The
-  # path gate skips it for docs-only diffs.
-  token-lane:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-
-      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
-        with:
-          name: devenv
-
-      - name: Install devenv
-        shell: bash
-        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
-
-      - name: Run the token lane (API key in, member token out)
-        run: devenv shell -- token-lane
-
-  # The pi lane (#376): the pi extension's contract test. The
-  # extension is TypeScript that pi loads, so the lane installs a
-  # pinned pi from npm and drives the extension through pi's own
-  # jiti loader and compat Models runtime against a stub hall —
-  # registration, /login, the catalog snapshot, and one chat
-  # request end to end. The path gate skips it for docs-only
-  # diffs.
-  pi-lane:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-
-      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
-        with:
-          name: devenv
-
-      - name: Install devenv
-        shell: bash
-        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
-
-      - name: Run the pi lane (extension contract against a pinned pi)
-        run: devenv shell -- pi-lane
-
-  # The consumer journey's end-to-end lane (issue #157): invite →
-  # guild join (token shown once) → guild issue → the minted
-  # token answering 200 on /v1.
-  guild-lane:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-
-      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
-        with:
-          name: devenv
-
-      - name: Install devenv
-        shell: bash
-        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
-
-      - name: Run the guild lane (invite, join, token, /v1)
-        run: devenv shell -- guild-lane
-
-  # The no-chat journey's end-to-end lane (issue #120): invite →
-  # the signup page (rules, form, token shown once) → the minted
-  # member token opening the account page and the member's own machine
-  # → the API key answering 200 on /v1. The browser leg rides
-  # curl; no founder act after the draft.
-  signup-lane:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-
-      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
-        with:
-          name: devenv
-
-      - name: Install devenv
-        shell: bash
-        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
-
-      - name: Run the signup lane (invite, page, key, self-approval, /v1)
-        run: devenv shell -- signup-lane
-
-  # The absence doorbell's end-to-end lane (issue #122): a scratch
-  # SMTP relay, holds in seconds, and the four live proofs —
-  # presence and pause mail nobody, a dead dial rings the owner and
-  # the founder exactly once, the return resets, and the slot that
-  # vanishes while the node stays up rings its own line.
-  absence-lane:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-
-      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
-        with:
-          name: devenv
-
-      - name: Install devenv
-        shell: bash
-        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
-
-      - name: Run the absence lane (doorbell rings, anti-nag holds)
-        run: devenv shell -- absence-lane
-
-  # The chaos lane (issue #371): the same stack the lanes pin,
-  # killed at random points under live traffic. Each round
-  # SIGKILLs the guildhall, the daemon, the engine, or the mail
-  # sink, restarts it, and gates on the stack serving again; the
-  # run ends with dev/ledgercheck proving the store the kills left
-  # behind opens and holds every invariant. A fixed seed keeps CI
-  # deterministic; pass SEED/ROUNDS to run a different shakedown.
-  chaos-lane:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-
-      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
-        with:
-          name: devenv
-
-      - name: Install devenv
-        shell: bash
-        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
-
-      - name: Run the chaos lane (random kills, ledger consistency)
-        run: devenv shell -- chaos-lane
-        env:
-          SEED: "1234"
-
-  # The release channel's end-to-end lane (issue #54): binaries
-  # built, a release set staged and signed the way CI signs it, the
-  # guildhall serving it, the installer running, and the installed
-  # daemon dialing and being approved. The acceptance's "runs end to
-  # end, installs, and the daemon dials — pinned in CI".
-  release-channel:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
-
-      - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
-        with:
-          name: devenv
-
-      - name: Install devenv
-        shell: bash
-        run: nix profile add "github:cachix/devenv/$(jq -r '.nodes.devenv.locked.rev' devenv.lock)"
-
-      - name: Run the release-channel lane (install + dial, end to end)
-        run: devenv shell -- release-lane
+      # Two of the lanes are not name-for-name: the release channel
+      # runs the release-lane script, and the chaos lane pins its
+      # seed (pass SEED/ROUNDS to run a different shakedown).
+      - name: Run the ${{ matrix.lane }}
+        run: |
+          lane='${{ matrix.lane }}'
+          script="$lane"
+          if [ "$lane" = release-channel ]; then script=release-lane; fi
+          if [ "$lane" = chaos-lane ]; then export SEED=1234; fi
+          devenv shell -- "$script"
