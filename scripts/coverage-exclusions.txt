@@ -72,3 +72,7 @@ internal/membertoken/membertoken.go:/membertoken: mint:/
 internal/membertoken/membertoken.go:/membertoken: encode/
 internal/membertoken/membertoken.go:/membertoken: write/
 internal/membertoken/membertoken.go:/serr := save\(path/
+internal/apikey/apikey.go:/serr := save\(path/
+internal/apikey/apikey.go:/apikey: mint:/
+internal/apikey/apikey.go:/apikey: encode/
+internal/apikey/apikey.go:/apikey: write/
