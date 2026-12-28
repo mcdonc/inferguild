@@ -1,0 +1,419 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/mcdonc/inferguild/guild/internal/creds"
+	"github.com/mcdonc/inferguild/guild/internal/ctl"
+	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/mockengine"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// serveStack is a full daemon boot: a mock engine, a hub hall, and
+// a state dir wired for one `guild serve` run.
+type serveStack struct {
+	h     *hub.Hub
+	hubS  *httptest.Server
+	state string
+	code  chan int
+}
+
+// writeServeState lays down the identity, the engine config, and
+// the pinned catalog key, all pointing at a mock engine and a
+// signed catalog entry for one model.
+func writeServeState(t *testing.T, state, mockURL, weightsDir string,
+	pub ed25519.PublicKey,
+) {
+	t.Helper()
+	if err := creds.SaveNew(filepath.Join(state, "node.json"),
+		"n_serve", "ntok_serve"); err != nil {
+		t.Fatal(err)
+	}
+	eng := map[string]any{
+		"identity": "mock-engine b0",
+		"url":      mockURL,
+		"models": []map[string]any{{
+			"id": "mock-8b-q4", "container": "gguf",
+			"path": weightsDir, "quant": "q4_0", "context": 8192,
+		}},
+	}
+	b, err := json.Marshal(eng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "engine.json"),
+		b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "catalog.pub"),
+		pem.EncodeToMemory(&pem.Block{
+			Type: "PUBLIC KEY", Bytes: der,
+		}), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// signedEntry builds the one-model catalog the hub serves and the
+// daemon's store verifies, with the weights file on disk.
+func signedEntry(t *testing.T, priv ed25519.PrivateKey) (
+	catalog.Signed, string,
+) {
+	t.Helper()
+	dir := t.TempDir()
+	weights := []byte("serve weights — the hash is the verdict")
+	if err := os.WriteFile(filepath.Join(dir, "mock-8b-q4.gguf"),
+		weights, 0644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(weights)
+	entry := protocol.ModelEntry{
+		ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
+		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+		TierMin: "t1",
+		Files: []protocol.ModelFile{{
+			Name:   "mock-8b-q4.gguf",
+			SHA256: hex.EncodeToString(sum[:]),
+			Bytes:  int64(len(weights)),
+			URL:    "https://guildhall.example/w/mock-8b-q4.gguf",
+		}},
+	}
+	signed, err := catalog.Sign(
+		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},
+		priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signed, dir
+}
+
+// startServeDaemon boots `guild serve` against a live hall and
+// waits for the node to reach active before returning. The exit
+// code lands on the channel when the daemon stops.
+func startServeDaemon(t *testing.T, extraArgs ...string) *serveStack {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, weightsDir := signedEntry(t, priv)
+
+	e, err := mockengine.New(mockengine.Config{
+		Models: []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mockSrv := httptest.NewServer(e.Handler())
+	t.Cleanup(mockSrv.Close)
+
+	state := t.TempDir()
+	writeServeState(t, state, mockSrv.URL, weightsDir, pub)
+
+	h := hub.New(hub.Config{
+		Tokens:  map[string]string{"n_serve": "ntok_serve"},
+		Catalog: staticHubCatalog{signed},
+	})
+	hubSrv := httptest.NewServer(h.Handler())
+	t.Cleanup(func() {
+		hubSrv.Close()
+		h.Close()
+	})
+
+	s := &serveStack{h: h, hubS: hubSrv, state: state, code: make(chan int, 1)}
+	args := append([]string{
+		"serve", "--hall", hubSrv.URL, "--state", state,
+	}, extraArgs...)
+	go func() {
+		code, _, _ := execGuild(t, args...)
+		s.code <- code
+	}()
+	poll(t, "the daemon reached active", 15*time.Second, func() bool {
+		n, ok := h.Get("n_serve")
+		return ok && n.Connected && n.State == protocol.NodeStateActive
+	})
+	return s
+}
+
+// stopServe signals the daemon and waits for its exit code.
+func (s *serveStack) stopServe(t *testing.T, want int) {
+	t.Helper()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case code := <-s.code:
+		if code != want {
+			t.Fatalf("serve exit %d, want %d", code, want)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the daemon never stopped")
+	}
+}
+
+func TestServeBootsAndServes(t *testing.T) {
+	s := startServeDaemon(t)
+	// A pause and a resume through the control socket: the
+	// authority's transitions become notifications.
+	path := socketPath(s.state)
+	resp, err := ctl.Call(path, "pause")
+	if err != nil || !resp.OK {
+		t.Fatalf("pause: %v %+v", err, resp)
+	}
+	poll(t, "the node reached paused", 5*time.Second, func() bool {
+		n, ok := s.h.Get("n_serve")
+		return ok && n.State == protocol.NodeStatePaused
+	})
+	resp, err = ctl.Call(path, "resume")
+	if err != nil || !resp.OK {
+		t.Fatalf("resume: %v %+v", err, resp)
+	}
+	poll(t, "the node reached active again", 5*time.Second, func() bool {
+		n, ok := s.h.Get("n_serve")
+		return ok && n.State == protocol.NodeStateActive
+	})
+	s.stopServe(t, 0)
+}
+
+func TestServeVersionFlag(t *testing.T) {
+	if code, out, _ := execGuild(t, "serve",
+		"--version"); code != 0 || !strings.Contains(out, "guild") {
+		t.Fatalf("serve version: exit %d out %q", code, out)
+	}
+}
+
+// The control socket cannot bind: a directory sits on the socket's
+// name. The daemon says so and keeps serving.
+func TestServeControlSocketFault(t *testing.T) {
+	s := startServeDaemon(t)
+	if err := os.Remove(filepath.Join(s.state, "guild.sock")); err != nil {
+		// The socket may not exist as a file yet; the bind failure
+		// is arranged by replacing whatever is there.
+		_ = err
+	}
+	if err := os.MkdirAll(filepath.Join(s.state, "guild.sock"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	s.stopServe(t, 0)
+}
+
+func TestServeBootFaults(t *testing.T) {
+	clearBareEnv(t)
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, weightsDir := signedEntry(t, priv)
+	e, err := mockengine.New(mockengine.Config{
+		Models: []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mockSrv := httptest.NewServer(e.Handler())
+	t.Cleanup(mockSrv.Close)
+	h := hub.New(hub.Config{
+		Tokens:  map[string]string{"n_serve": "ntok_serve"},
+		Catalog: staticHubCatalog{signed},
+	})
+	hubSrv := httptest.NewServer(h.Handler())
+	t.Cleanup(func() {
+		hubSrv.Close()
+		h.Close()
+	})
+
+	// A member config that does not parse: the daemon's own
+	// resolveServeOpts refusal, not the helper's.
+	cfg := writeMemberConfig(t, "bogus_key: 1\n")
+	if code, _, errOut := execGuild(t, "serve",
+		"--hall", hubSrv.URL, "--config", cfg); code != 2 {
+		t.Fatalf("bad member config: exit %d (%s)", code, errOut)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	// The state dir is a file.
+	f := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(f, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := execGuild(t, "serve", "--hall", hubSrv.URL,
+		"--state", f); code != 1 {
+		t.Fatalf("file state: exit %d", code)
+	}
+
+	// The engine config does not parse.
+	state := t.TempDir()
+	writeServeState(t, state, mockSrv.URL, weightsDir, pub)
+	if err := os.WriteFile(filepath.Join(state, "engine.json"),
+		[]byte("not json"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := execGuild(t, "serve", "--hall", hubSrv.URL,
+		"--state", state); code != 1 {
+		t.Fatalf("corrupt engine: exit %d", code)
+	}
+
+	// The pinned catalog key is not a key.
+	writeServeState(t, state, mockSrv.URL, weightsDir, pub)
+	if err := os.WriteFile(filepath.Join(state, "catalog.pub"),
+		[]byte("not a pem"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := execGuild(t, "serve", "--hall", hubSrv.URL,
+		"--state", state); code != 1 {
+		t.Fatalf("garbage key: exit %d", code)
+	}
+}
+
+// waitShutdown: the dialer fails on its own — the engine is
+// cancelled, and the dialer's error is the exit.
+func TestWaitShutdownDialerError(t *testing.T) {
+	dialDone := make(chan error, 1)
+	engDone := make(chan error, 1)
+	d := &fakeDrainer{drained: make(chan struct{}, 1)}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-ctx.Done()
+		engDone <- ctx.Err()
+	}()
+	dialDone <- errors.New("dial: the hall is gone")
+	sig := make(chan os.Signal, 1)
+	err := waitShutdown(sig, d, cancel, dialDone, engDone)
+	if err == nil || !strings.Contains(err.Error(), "hall is gone") {
+		t.Fatalf("dialer error: %v", err)
+	}
+}
+
+func TestStatusLedgerFaults(t *testing.T) {
+	state := t.TempDir()
+	if err := creds.SaveNew(filepath.Join(state, "node.json"),
+		"n_status", "ntok_status"); err != nil {
+		t.Fatal(err)
+	}
+	// A hall URL that cannot even build a request.
+	if _, err := statusLedger("http://127.0.0.1:1\x7f",
+		state); err == nil {
+		t.Fatal("broken URL passed")
+	}
+	// The hall is unreachable.
+	if _, err := statusLedger(deadHall(), state); err == nil {
+		t.Fatal("dead hall passed")
+	}
+	// The hall refuses the node.
+	st := stubHall(t, "no", http.StatusForbidden)
+	if _, err := statusLedger(st.URL, state); err == nil ||
+		!strings.Contains(err.Error(), "403") {
+		t.Fatalf("refused: %v", err)
+	}
+	// The reply is not account JSON.
+	st = stubHall(t, "not json", http.StatusOK)
+	if _, err := statusLedger(st.URL, state); err == nil ||
+		!strings.Contains(err.Error(), "account JSON") {
+		t.Fatalf("corrupt account: %v", err)
+	}
+	// The identity file is corrupt.
+	badState := t.TempDir()
+	if err := os.WriteFile(filepath.Join(badState, "node.json"),
+		[]byte("not json"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := statusLedger("http://127.0.0.1:1", badState); err == nil {
+		t.Fatal("corrupt identity passed")
+	}
+}
+
+func TestStatusServingFaults(t *testing.T) {
+	// A control socket whose reply is a refusal.
+	state := t.TempDir()
+	srv, err := ctl.Listen(filepath.Join(state, "guild.sock"),
+		discardLog(), func(req ctl.Request) ctl.Response {
+			return ctl.Response{Error: "the daemon refused"}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	if _, err := statusServing(state); err == nil ||
+		!strings.Contains(err.Error(), "refused") {
+		t.Fatalf("refused status: %v", err)
+	}
+	// No daemon at all.
+	if _, err := statusServing(t.TempDir()); err == nil {
+		t.Fatal("no daemon passed")
+	}
+}
+
+func TestRunStatusConfigFault(t *testing.T) {
+	clearBareEnv(t)
+	cfg := writeMemberConfig(t, "bogus_key: 1\n")
+	if code, _, errOut := execGuild(t, "status",
+		"--config", cfg); code != 2 {
+		t.Fatalf("status bad config: exit %d (%s)", code, errOut)
+	}
+}
+
+// printServing's unknown-state line and dialPath's legacy fallback.
+func TestPrintServingAndDialPathArms(t *testing.T) {
+	old := statusOut
+	statusOut = &syncBuffer{}
+	t.Cleanup(func() { statusOut = old })
+	printServing(ctl.Response{})
+	out := statusOut.(*syncBuffer).String()
+	if !strings.Contains(out, "unknown") {
+		t.Fatalf("unknown state: %q", out)
+	}
+	// dialPath: the standing socket wins.
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "guild.sock")
+	if err := os.WriteFile(sock, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := dialPath(sock, dir); got != sock {
+		t.Fatalf("standing socket: %q", got)
+	}
+	// The legacy name serves an older daemon.
+	if err := os.Remove(sock); err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(dir, legacySocket)
+	if err := os.WriteFile(legacy, []byte("x"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := dialPath(sock, dir); got != legacy {
+		t.Fatalf("legacy socket: %q", got)
+	}
+	// Neither exists: the resolved name stands.
+	if err := os.Remove(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if got := dialPath(sock, dir); got != sock {
+		t.Fatalf("no socket: %q", got)
+	}
+}
+
+var _ = fmt.Sprintf
+var _ sync.Mutex

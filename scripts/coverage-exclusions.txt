@@ -286,3 +286,147 @@ guildhall/backup.go:/backup dir %s: %w/
 # reader accepts, the daemon never writes); the same corrupt-expiry
 # fault is covered on the redeem reader (liveRedeemable).
 guildhall/invites.go:/A corrupt row reads as unknown — the confirm lookup's/
+# dial: the job-reject send-failure arm — the reject write races the
+# hall's CloseNow on a live connection, and no deterministic
+# arrangement makes the write fail before the frame is processed.
+guild/internal/dial/session.go:/job reject send failed/
+# dial: the ping-failure-while-session-ends arm — the code's own
+# comment ("a ping that fails because the session is ending is not
+# a miss") names it defensive; arranging it needs the ping failure
+# to land exactly on the session's cancellation.
+guild/internal/dial/session.go:/if s\.ctx\.Err\(\) != nil \{\n\t\t\t\treturn/
+# dial: the gate wait's nil-idle arm — the code's own comment names
+# it unreachable with the invariant.
+guild/internal/dial/jobgate.go:/unreachable with the invariant/
+# guild: the member-token terminal arms — a controlling terminal is
+# the only way in, and the test process cannot arrange one.
+guild/hall.go:/if term\.IsTerminal\(int\(os\.Stdin\.Fd\(\)\)\)/
+guild/hall.go:/os\.Open\("\/dev\/tty"\)/
+guild/hall.go:/readSecret\(tty, "member token"\)/
+guild/hall.go:/readSecret\(tty, prompt\)/
+guild/hall.go:/no %s typed/
+guild/hall.go:/return promptKey\(\)/
+guild/hall.go:/json\.Marshal\(body\)[\s\S]*return 0, nil, err/
+# guild: attach's port-discovery note is environment-dependent —
+# which ports get tried depends on the host's listeners.
+guild/attach.go:/ports tried %v/
+# guild: attach's temp-pin IO arms — write, chmod, sync, and close
+# on a fresh temp file fail only on I/O faults the test cannot
+# arrange.
+guild/attach.go:/write the temp pin|chmod the temp pin|sync the temp pin|close the temp pin/
+# guild: the engine config's marshal arms — the document is strings
+# and slices of them; the encoder never fails on it.
+guild/setup_write.go:/engine config: %w/
+# guild: the ownership-keeping arms run only as root.
+guild/setup_write.go:/run the verbs with sudo/
+guild/setup_write.go:/os\.Chown\(path, uid, gid\)/
+# guild: the core-dump disarming is best-effort; setrlimit's error
+# arm needs a kernel the test does not have.
+guild/main.go:/core dumps not disarmed/
+# guild: the daemon's challenge-verification closure — covering it
+# needs a live dispatch through the daemon's dialer; the verifier
+# itself is covered by the catalog tests.
+guild/main.go:/catalog\.VerifyChallenge/
+# guild: the daemon's stop-with-error funnel — waitShutdown's error
+# arms need a wedged component and a ten-second bound to prove.
+guild/main.go:/the daemon stopped with an error/
+# guild: usageError is never constructed — the status ledger's
+# modes do not miscombine in phase 0.
+guild/main.go:/log\.Error\("guild: status", "err", err\)/
+guild/main.go:/func \(e \*usageError\) Error/
+# guild: shutdown's timeout nets — a wedged component plus a
+# ten-to-twenty-second bound.
+guild/shutdown.go:/firstErr != nil|shutdown timed out with %d component/
+# guild: main() itself.
+guild/cli.go:/os\.Exit\(execute\(newRootCmd\(\)\)\)/
+# guild: the revoke API-key prompt's failure arm — the prompt reads
+# a terminal, and the test process cannot arrange one that fails.
+guild/member.go:/guild: revoke", "err", err/
+# guild: the offline view's stray-argument check is a backstop —
+# cobra's refuseUnknown refuses stray arguments before RunE runs.
+guild/catalog_view.go:/catalog takes no arguments/
+# guild: the catalog render's failure arms — the catalog rides JSON,
+# and NaN cannot arrive on one.
+guild/catalog_view.go:/if err := catalogview\.Render\(catalogOut, v, asJSON\)/
+guild/catalog_queue.go:/guild: catalog list", "err", err/
+# guild: the tripwire's allow-list arm — covering it needs a parsed
+# tripwire list; the nil-list and refusal arms are covered.
+guild/engineconfig.go:/tri\.AllowHost\(host\)/
+# guild: checkSet's snapshot arms — resolving an HF-cache snapshot
+# needs a cache layout the fault tests do not build.
+guild/setup_locate.go:/container, snap, derr|the snapshot holds no file named/
+# guild: walkDirs' own error return — the callback swallows every
+# walk error, so WalkDir never returns one.
+guild/setup_locate.go:/return dirs, truncated\n\t}\n\tsort\.Strings/
+# ctl: the socket-mode chmod races the bind — a directory that
+# allows the bind but refuses the chmod does not exist.
+guild/internal/ctl/ctl.go:/socket mode: %w/
+# ctl: the accept loop's error arm — a listener that fails Accept
+# other than by closing does not exist on the test's sockets.
+guild/internal/ctl/ctl.go:/ctl accept failed/
+# ctl: the response marshal arm — the Response document is strings
+# and bools; the encoder never fails on it.
+guild/internal/ctl/ctl.go:/ctl response unmarshalable/
+# ctl: the request marshal arm — the command is a string.
+guild/internal/ctl/ctl.go:/Marshal\(Request\{Cmd: cmd\}\)/
+# ctl: the request-write arm races the daemon's close.
+guild/internal/ctl/ctl.go:/ctl: write: %w/
+# engine: the benchmark request's marshal arm — the body is a fixed
+# map of strings and an int.
+guild/internal/engine/bench.go:/max_tokens": benchTokens/
+# engine: the benchmark request's builder arm — the benchmark rides
+# the probe's endpoint, and a URL the builder refuses never reaches
+# the benchmark.
+guild/internal/engine/bench.go:/req, err := http\.NewRequestWithContext\(ctx, http\.MethodPost/
+# engine: the benchmark's elapsed-time floor — time.Since is always
+# positive.
+guild/internal/engine/bench.go:/benchmark elapsed no time/
+# engine: getJSON's nil-out arm — no caller passes a nil out.
+guild/internal/engine/engine.go:/if out == nil/
+# jobs: the request-body marshal arms — the body is the request's
+# own round-trip, and the model is a string.
+guild/internal/jobs/jobs.go:/Unmarshal\(b, &fields\)/
+guild/internal/jobs/jobs.go:/json\.Marshal\(job\.Model\)/
+# challenge: the probe-outcome marshal arm — the logprobs ride the
+# wire as JSON numbers, and NaN cannot arrive on one.
+guild/internal/challenge/challenge.go:/marshal probe outcome/
+# creds: the encode arms — the document is strings; the encoder
+# never fails on it.
+guild/internal/creds/creds.go:/creds: encode %s/
+# corelimit: the setrlimit error arms — lowering the core-dump
+# limit does not fail on the test's kernel.
+guild/corelimit_unix.go:/Rlimit\{Cur: 0, Max: 0\}/
+guild/corelimit_linux.go:/if errno != 0/
+# verify: the store's version floor and shape re-checks — catalog
+# .Validate and Sign refuse these shapes at signing time.
+guild/internal/verify/verify.go:/catalog versions start at 1/
+guild/internal/verify/verify.go:/set file %q: %w|manifest hash is not 64 hex/
+guild/internal/verify/verify.go:/catalog entry has no %s artifact files/
+# verify: hashUnchanged's stat arm — the file's existence is
+# checked lines above; what remains is an I/O race.
+guild/internal/verify/verify.go:/before, err := statStamp/
+# verify: the stamp cache's marshal arm — the document is strings
+# and integers.
+guild/internal/verify/verify_stamps.go:/stamp cache not persisted/
+# verify: the xattr fallback — a portability floor for filesystems
+# without xattr, not present on the test's.
+guild/internal/verify/stat_linux.go:/portability floor/
+# dial: the hello send arm — the write races the hall's close, and
+# no deterministic arrangement makes it fail.
+guild/internal/dial/session.go:/if err := s\.send\(hello\)/
+# guild: the persisted catalog's encode arm — the catalog document
+# is int64s and strings; the encoder never fails on it.
+guild/catalogfile.go:/catalog file: %w/
+# engine: the probe's suppression checks are constant-false by
+# design — "nothing suppresses the probe: a pause that lands while
+# the probe's HTTP is in flight changes the node's state, not its
+# facts" (pause.go). The blocks never run.
+guild/internal/engine/engine.go:/if s\.probesSuppressed\(\) \{\n\t\treturn/
+guild/internal/engine/engine.go:/A pause landed while this probe's HTTP was in flight/
+# guild: checkSet's last refusal — ContainerFilesNamed errors on an
+# empty directory, so the empty-and-nil shape never reaches it.
+guild/setup_locate.go:/the directory holds no set for that container/
+
+# guild: fileOwner's unknown-owner floor — every path stat's on
+# Linux (Stat_t always answers), so the floor never runs.
+guild/setup_owner_unix.go:/return -1, -1/
