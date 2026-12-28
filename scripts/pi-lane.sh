@@ -15,16 +15,11 @@
 # always uses the pin, and a bump here is deliberate — a newer pi
 # must pass this lane before the pin moves.
 set -euo pipefail
-if [ -z "${DEVENV_ROOT:-}" ]; then
-  echo "pi-lane: run inside the devenv shell — node and npm are nix-provisioned (devenv shell -- pi-lane)" >&2
-  exit 127
-fi
+LANE_TOOLCHAIN_NOTE="node and npm are nix-provisioned"
+source "$(dirname "$0")/lib.sh"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-tmp=$(mktemp -d)
-cleanup() { rm -rf "$tmp"; }
-trap cleanup EXIT
-fail() { echo "pi-lane: FAIL: $*" >&2; exit 1; }
+scratch_dir
 
 # The pin: the extension targets this pi's extension API.
 pi_pin=1.10.0

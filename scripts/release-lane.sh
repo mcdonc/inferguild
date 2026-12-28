@@ -18,23 +18,13 @@
 #
 # Requires the devenv shell: the Go toolchain is nix-provisioned.
 set -euo pipefail
-if [ -z "${DEVENV_ROOT:-}" ]; then
-  echo "release-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- release-lane)" >&2
-  exit 127
-fi
+source "$(dirname "$0")/lib.sh"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-tmp=$(mktemp -d)
-cleanup() {
-	rm -rf "$tmp"
-	kill "${me:-}" "${gh:-}" "${gh2:-}" "${bd:-}" 2>/dev/null || true
-}
-trap cleanup EXIT
+scratch_dir
 
 version=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
 addr=127.0.0.1:8094
-
-fail() { echo "release-lane: FAIL: $*" >&2; exit 1; }
 
 echo "release-lane: building the stamped binaries" >&2
 go build -ldflags "-X main.version=$version" -o "$tmp/guildhall" ./guildhall

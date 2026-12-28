@@ -24,11 +24,8 @@
 #
 # Requires the devenv shell: the Go toolchain is nix-provisioned.
 set -euo pipefail
-if [ -z "${DEVENV_ROOT:-}" ]; then
-  echo "chaos-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- chaos-lane)" >&2
-  exit 127
-fi
-tmp=$(mktemp -d)
+source "$(dirname "$0")/lib.sh"
+scratch_dir
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
@@ -41,19 +38,7 @@ addr=127.0.0.1:8110
 engaddr=127.0.0.1:8111
 sinkaddr=127.0.0.1:8112
 
-go build -o "$tmp/guildhall" ./guildhall
-go build -o "$tmp/guild" ./guild
-go build -o "$tmp/mockengine" ./dev/mockengine
-go build -o "$tmp/smtpsink" ./dev/smtpsink
-go build -o "$tmp/ledgercheck" ./dev/ledgercheck
-
-cleanup() {
-  kill "${traffic:-}" "${inviter:-}" "${bd:-}" "${gh:-}" "${me:-}" "${sink:-}" \
-    2>/dev/null || true
-}
-trap cleanup EXIT
-
-fail() { echo "chaos-lane: FAIL: $*" >&2; exit 1; }
+build_binaries guildhall guild mockengine smtpsink ledgercheck
 
 # The scratch stores, the founder's token, the catalog pair — the
 # same fixtures signup-lane seeds.

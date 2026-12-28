@@ -18,21 +18,11 @@
 #
 # Requires the devenv shell: the Go toolchain is nix-provisioned.
 set -euo pipefail
-if [ -z "${DEVENV_ROOT:-}" ]; then
-  echo "mock-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- mock-lane)" >&2
-  exit 127
-fi
-tmp=$(mktemp -d)
+source "$(dirname "$0")/lib.sh"
+scratch_dir
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-go build -o "$tmp/guildhall" ./guildhall
-go build -o "$tmp/daemon" ./guild
-go build -o "$tmp/mockengine" ./dev/mockengine
-
-cleanup() { kill "${me:-}" "${gh:-}" "${bd:-}" 2>/dev/null || true; }
-trap cleanup EXIT
-
-fail() { echo "mock-lane: FAIL: $*" >&2; exit 1; }
+build_binaries guildhall daemon mockengine
 gh_addr=127.0.0.1:8096
 me_addr=127.0.0.1:8097
 

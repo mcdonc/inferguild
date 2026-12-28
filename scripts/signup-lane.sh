@@ -14,22 +14,14 @@
 # signup-lane in the devenv shell — the Go toolchain is
 # nix-provisioned and exists only there.
 set -euo pipefail
-if [ -z "${DEVENV_ROOT:-}" ]; then
-  echo "signup-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- signup-lane)" >&2
-  exit 127
-fi
+source "$(dirname "$0")/lib.sh"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-tmp=$(mktemp -d)
-cleanup() { kill "${gh:-}" "${bd:-}" "${me:-}" 2>/dev/null || true; }
-trap cleanup EXIT
-fail() { echo "signup-lane: FAIL: $*" >&2; exit 1; }
+scratch_dir
 
 addr=127.0.0.1:8098
 engaddr=127.0.0.1:8095
-go build -o "$tmp/guildhall" ./guildhall
-go build -o "$tmp/guild" ./guild
-go build -o "$tmp/mockengine" ./dev/mockengine
+build_binaries guildhall guild mockengine
 
 # The hall: authed, ledger open, the founder named so the draft
 # self-executes and mints at once. The api-keys store starts

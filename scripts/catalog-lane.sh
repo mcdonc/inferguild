@@ -7,19 +7,11 @@
 # republished without a restart. Requires the devenv shell: the
 # Go toolchain is nix-provisioned.
 set -euo pipefail
-if [ -z "${DEVENV_ROOT:-}" ]; then
-  echo "catalog-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- catalog-lane)" >&2
-  exit 127
-fi
-tmp=$(mktemp -d)
+source "$(dirname "$0")/lib.sh"
+scratch_dir
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-go build -o "$tmp/guildhall" ./guildhall
-go build -o "$tmp/daemon" ./guild
-go build -o "$tmp/mockengine" ./dev/mockengine
-
-cleanup() { kill "${me:-}" "${gh:-}" "${bd:-}" 2>/dev/null || true; }
-trap cleanup EXIT
+build_binaries guildhall daemon mockengine
 
 # 1. keygen mints the pair; a second run refuses.
 "$tmp/guildhall" catalog keygen -o "$tmp/key.pem" >"$tmp/pub.pem" 2>"$tmp/keygen.log"
