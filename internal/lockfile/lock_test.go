@@ -194,3 +194,17 @@ func TestExclusiveSurvivesCrashedWriter(t *testing.T) {
 			"writer must not wedge the store")
 	}
 }
+
+func TestLockRefusesAClosedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.lock")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o666)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := lock(f); err == nil {
+		t.Fatal("a lock on a closed file succeeded")
+	}
+}

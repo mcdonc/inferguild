@@ -126,3 +126,18 @@ func TestLoadOverlayRefusesMissingFile(t *testing.T) {
 		t.Error("LoadOverlay accepted an absent file")
 	}
 }
+
+func TestLocalHostAcceptsAUniqueLocalAddress(t *testing.T) {
+	for _, host := range []string{"fd00::1", "fc00::2"} {
+		ok, why := LocalHost(host)
+		if !ok || why != "private" {
+			t.Errorf("LocalHost(%s) = %v, %q; want private", host, ok, why)
+		}
+	}
+}
+
+func TestHostOfRefusesABrokenURL(t *testing.T) {
+	if _, ok := HostOf("http://[::1"); ok {
+		t.Fatal("a broken URL answered a host")
+	}
+}

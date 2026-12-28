@@ -427,3 +427,81 @@ func TestSendWithRetryStopsAtQuitRefusal(t *testing.T) {
 	default:
 	}
 }
+
+// scratch 4xx at RCPT: a temporary refusal the retry loop works on.
+func serveTemporarilyRefusingScratch(t *testing.T) *scratch {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	s := &scratch{ln: ln}
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			func() {
+				defer func() { _ = conn.Close() }()
+				_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+				r := bufio.NewReader(conn)
+				w := bufio.NewWriter(conn)
+				say := func(line string) {
+					_, _ = w.WriteString(line + "\r\n")
+					_ = w.Flush()
+				}
+				say("220 busy relay ready")
+				for {
+					line, err := r.ReadString('\n')
+					if err != nil {
+						return
+					}
+					cmd := strings.ToUpper(strings.TrimRight(line, "\r\n"))
+					switch {
+					case strings.HasPrefix(cmd, "EHLO"),
+						strings.HasPrefix(cmd, "HELO"):
+						say("250 OK")
+					case strings.HasPrefix(cmd, "RCPT TO:"):
+						say("451 come back later")
+					default:
+						say("250 OK")
+					}
+				}
+			}()
+		}
+	}()
+	t.Cleanup(func() { _ = ln.Close() })
+	return s
+}
+
+func TestRetryClampsAWildBackoff(t *testing.T) {
+	s := serveTemporarilyRefusingScratch(t)
+	sender := &SMTP{
+		Addr: s.ln.Addr().String(), From: "hall@guild.example",
+	}
+	send := func(cfg RetryCfg) error {
+		return SendWithRetry(
+			context.Background(), sender, "cy@example.com", "s", "b", cfg,
+		)
+	}
+	// A first wait past the cap clamps immediately.
+	err := send(RetryCfg{
+		Backoff:    1 << 62,
+		MaxBackoff: time.Millisecond,
+		Budget:     10 * time.Millisecond,
+	})
+	if err == nil || !strings.Contains(err.Error(), "retry budget") {
+		t.Fatalf("capped retry = %v, want the budget refusal", err)
+	}
+	// A wait just under the cap doubles past the integer ceiling
+	// and wraps: the doubling clamps instead.
+	err = send(RetryCfg{
+		Backoff:    1<<62 - 1,
+		MaxBackoff: 1 << 62,
+		Budget:     10 * time.Millisecond,
+	})
+	if err == nil || !strings.Contains(err.Error(), "retry budget") {
+		t.Fatalf("wrapped retry = %v, want the budget refusal", err)
+	}
+}

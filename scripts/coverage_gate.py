@@ -111,9 +111,10 @@ def pattern_entries(
 
 
 def block_text(path: str, rest: str) -> str:
-    """The source text a profile block covers, plus two lines of
-    leading context (an if-arm's block starts at the return; the
-    condition it answers sits above it). Best effort."""
+    """The source text a profile block covers, plus five lines of
+    leading context. An if-arm's block starts at the return or at
+    the if itself, and the condition it answers sits above; five
+    lines reaches the enclosing call. Best effort."""
     span = rest.split(",")[0]
     start = int(span.split(".")[0])
     end = int(rest.split(",")[1].split(".")[0])
@@ -122,7 +123,7 @@ def block_text(path: str, rest: str) -> str:
             lines = fh.readlines()
     except OSError:
         return ""
-    return "".join(lines[max(start - 3, 0):end])
+    return "".join(lines[max(start - 6, 0):end])
 
 
 def block_matches(
