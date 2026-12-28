@@ -40,11 +40,11 @@ func meteredCount(s *Store) (int64, error) {
 	return n, nil
 }
 
-func openInternal(t *testing.T) (*Store, string) {
+func openInternal(t *testing.T, opts ...Option) (*Store, string) {
 	ctx := context.Background()
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ledger.db")
-	s, err := Open(ctx, path)
+	s, err := Open(ctx, path, opts...)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}

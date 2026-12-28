@@ -69,6 +69,39 @@ type Store struct {
 	// is its enforcement. Both exist so the rule is visible in the
 	// code and true in the pool.
 	mu sync.Mutex
+	// now is the snapshot clock, injectable for tests (issue #433).
+	// Open always sets it; the zero value is not a usable store.
+	now func() time.Time
+}
+
+// Option configures a Store at construction. The one option today
+// is the snapshot clock: tests inject a fixed one through the
+// constructor instead of reassigning a package-level var (issue
+// #433), which keeps t.Parallel honest and the store unbound from
+// global state.
+type Option func(*config)
+
+// config is the resolved construction options.
+type config struct {
+	now func() time.Time
+}
+
+// WithClock sets the store's snapshot clock. The default is time.Now.
+func WithClock(now func() time.Time) Option {
+	return func(c *config) { c.now = now }
+}
+
+// applyConfig folds opts into a config, defaulting the clock to
+// time.Now so the store's field is never nil.
+func applyConfig(opts []Option) config {
+	var c config
+	for _, opt := range opts {
+		opt(&c)
+	}
+	if c.now == nil {
+		c.now = time.Now
+	}
+	return c
 }
 
 // Open creates or opens the ledger at path and brings it to the
@@ -78,7 +111,7 @@ type Store struct {
 // carries. The ctx bounds the open's own queries — the pragma reads,
 // the migrations, and the box's first write — so a boot against a
 // wedged store fails loudly instead of hanging.
-func Open(ctx context.Context, path string) (*Store, error) {
+func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
 	if path == "" {
 		return nil, fmt.Errorf("ledger: open needs a path, not an empty string")
 	}
@@ -112,7 +145,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("ledger: open %s: %w", path, err)
 	}
-	store := &Store{db: db, q: queries.New(db)}
+	store := &Store{db: db, q: queries.New(db), now: applyConfig(opts).now}
 	if err := store.migrate(ctx); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("ledger: open %s: %w", path, err)

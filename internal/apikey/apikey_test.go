@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mcdonc/inferguild/internal/apikey"
 )
@@ -434,5 +435,38 @@ func TestIsTokenPrefix(t *testing.T) {
 	}
 	if apikey.IsToken(body) {
 		t.Error("a prefix-less string is not an API key")
+	}
+}
+
+func TestIssueStampsTheInjectedClock(t *testing.T) {
+	fixed := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	path := filepath.Join(t.TempDir(), "keys.json")
+	s, err := apikey.CreateFile(
+		path, apikey.WithClock(func() time.Time { return fixed }),
+	)
+	if err != nil {
+		t.Fatalf("CreateFile: %v", err)
+	}
+	tok := issueToken(t, s, "alice", "laptop-openai")
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the store: %v", err)
+	}
+	var m map[string]struct {
+		Member string `json:"member"`
+		Label  string `json:"label"`
+		Issued string `json:"issued"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("parse the store: %v", err)
+	}
+	e, ok := m[apikey.Fingerprint(tok)]
+	if !ok {
+		t.Fatal("the issued token's hash is not in the store")
+	}
+	want := fixed.UTC().Format(time.RFC3339)
+	if e.Issued != want {
+		t.Fatalf("issued = %q; want the injected clock's %q", e.Issued, want)
 	}
 }

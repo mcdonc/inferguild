@@ -159,9 +159,9 @@ This document is the map. The territory carries the detail:
 - `scripts/*.sh`: each header opens with the story the script tells.
 - [DESIGN.md](DESIGN.md): the design, including "Nix is for makers",
   the build-side rationale.
-- [PROTOCOL.md](PROTOCOL.md), [ENGINES.md](ENGINES.md),
-  [JOINING.md](JOINING.md), and [CONCEPT.md](CONCEPT.md): the wire
-  protocol, the attach contract, the member journey, and the concept.
+- [PROTOCOL.md](PROTOCOL.md), [ENGINES.md](ENGINES.md), and
+  [JOINING.md](JOINING.md): the wire protocol, the attach contract,
+  and the member journey.
 - [AGENTS.md](AGENTS.md): the command patterns and the docs prose
   rules. Written for coding agents, but accurate for humans too.
 - [issue #1](https://github.com/mcdonc/inferguild/issues/1): the
