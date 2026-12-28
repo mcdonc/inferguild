@@ -8,20 +8,13 @@
 # a revoked token stops answering. Run: guild-lane in the devenv
 # shell — the Go toolchain is nix-provisioned and exists only there.
 set -euo pipefail
-if [ -z "${DEVENV_ROOT:-}" ]; then
-  echo "guild-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- guild-lane)" >&2
-  exit 127
-fi
+source "$(dirname "$0")/lib.sh"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-tmp=$(mktemp -d)
-cleanup() { kill "${gh:-}" 2>/dev/null || true; }
-trap cleanup EXIT
-fail() { echo "guild-lane: FAIL: $*" >&2; exit 1; }
+scratch_dir
 
 addr=127.0.0.1:8096
-go build -o "$tmp/guildhall" ./guildhall
-go build -o "$tmp/guild" ./guild
+build_binaries guildhall guild
 
 # The hall: authed (the member API rides the member tokens), the
 # ledger open — every credential lives in it (#232), the founder's
@@ -93,7 +86,6 @@ tok=$(grep -o 'sk_[0-9a-f]*' <<<"$tok_out" | head -1) \
 grep -q "$tok" "$tmp/ledger.db" && fail "the API key leaked into the ledger"
 
 # The acceptance's last link: the minted token answers 200 on /v1.
-code_of() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 vcode=$(code_of -H "Authorization: Bearer $tok" "http://$addr/v1/models")
 [ "$vcode" = "200" ] || fail "/v1/models with the minted token: $vcode, want 200"
 

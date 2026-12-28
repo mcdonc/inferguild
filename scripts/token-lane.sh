@@ -12,24 +12,17 @@
 # the child binary). Run: token-lane in the devenv shell — the Go
 # toolchain is nix-provisioned and exists only there.
 set -euo pipefail
-if [ -z "${DEVENV_ROOT:-}" ]; then
-  echo "token-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- token-lane)" >&2
-  exit 127
-fi
+source "$(dirname "$0")/lib.sh"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-tmp=$(mktemp -d)
+scratch_dir
 # Both stores must exist at boot, mode 0600 — bearer-secret files,
 # seeded empty the way the module seeds them.
 echo '{}' > "$tmp/node-tokens.json" && chmod 600 "$tmp/node-tokens.json"
 echo '{}' > "$tmp/api-keys.json" && chmod 600 "$tmp/api-keys.json"
 echo '{}' > "$tmp/member-tokens.json" && chmod 600 "$tmp/member-tokens.json"
 addr=127.0.0.1:8099
-go build -o "$tmp/guildhall" ./guildhall
-go build -o "$tmp/guild" ./guild
-cleanup() { kill "${gh:-}" 2>/dev/null || true; }
-trap cleanup EXIT
-fail() { echo "token-lane: FAIL: $*" >&2; exit 1; }
+build_binaries guildhall guild
 
 # The member token: the founder mints it unilaterally (the first
 # token creates the member-tokens file, 0600, hash-only).
@@ -62,8 +55,6 @@ reply2=$(mint phone-agent) || fail "second mint request failed"
 ak2=$(echo "$reply2" | grep -o 'sk_[0-9a-f]*') || fail "second mint printed no API key"
 [ -n "$ak" ] && [ "$ak" != "$ak2" ] || fail "mint output unusable"
 grep -q "$ak" "$tmp/ledger.db" && fail "the ledger holds the plaintext"
-
-code_of() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
 # 1. /v1 answers the API key — the Book of Rates is behind the
 # same gate, and an empty catalog is an honest empty list.

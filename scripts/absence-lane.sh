@@ -15,18 +15,10 @@
 # devenv shell — the Go toolchain is nix-provisioned and exists only
 # there.
 set -euo pipefail
-if [ -z "${DEVENV_ROOT:-}" ]; then
-  echo "absence-lane: run inside the devenv shell — the Go toolchain is nix-provisioned (devenv shell -- absence-lane)" >&2
-  exit 127
-fi
+source "$(dirname "$0")/lib.sh"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-tmp=$(mktemp -d)
-cleanup() {
-  kill "${gh:-}" "${bda:-}" "${bdb:-}" "${me:-}" "${me2:-}" "${sink:-}" 2>/dev/null || true
-}
-trap cleanup EXIT
-fail() { echo "absence-lane: FAIL: $*" >&2; exit 1; }
+scratch_dir
 
 addr=127.0.0.1:8123
 engaddr=127.0.0.1:8124
@@ -35,10 +27,7 @@ sinkaddr=127.0.0.1:8125
 maillog="$tmp/mail.log"
 : > "$maillog"
 
-go build -o "$tmp/guildhall" ./guildhall
-go build -o "$tmp/guild" ./guild
-go build -o "$tmp/mockengine" ./dev/mockengine
-go build -o "$tmp/smtpsink" ./dev/smtpsink
+build_binaries guildhall guild mockengine smtpsink
 
 owner_mails() { grep -c 'Subject: testguild: your beadle has gone quiet' "$maillog" || true; }
 founder_mails() { grep -c 'Subject: testguild: catalog model unanswerable' "$maillog" || true; }
