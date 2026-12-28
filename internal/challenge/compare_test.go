@@ -104,3 +104,34 @@ func TestNormalizeIsTheWords(t *testing.T) {
 		}
 	}
 }
+
+func TestJudgeLogprobsRefusesEmptyInputs(t *testing.T) {
+	res := &protocol.ProbeResult{Probe: "p1"}
+	ok, why := judgeLogprobs(nil, catalog.Band{}, res)
+	if ok || why != "reference carries no profile" {
+		t.Fatalf("empty reference = %v, %q", ok, why)
+	}
+	ok, why = judgeLogprobs([]float64{1, 2}, catalog.Band{
+		MinTokenRatio: 0, MaxTokenRatio: 10,
+	}, res)
+	if ok || why != "nothing to compare" {
+		t.Fatalf("empty capture = %v, %q", ok, why)
+	}
+}
+
+func TestJudgeLogprobsComparesOnlyTheOverlap(t *testing.T) {
+	res := &protocol.ProbeResult{
+		Probe: "p1",
+		Logprobs: []protocol.TokenLogprob{
+			{Logprob: 0.5}, {Logprob: 0.5}, {Logprob: 0.5},
+		},
+	}
+	// want shorter than got: the compare judges the overlap.
+	ok, why := judgeLogprobs([]float64{0.5}, catalog.Band{
+		MinTokenRatio: 0, MaxTokenRatio: 10,
+		MaxMeanDelta: 1,
+	}, res)
+	if !ok || why != "" {
+		t.Fatalf("overlap compare = %v, %q; want true", ok, why)
+	}
+}

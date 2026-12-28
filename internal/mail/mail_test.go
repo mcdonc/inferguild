@@ -25,9 +25,9 @@ type scratch struct {
 	cert     *tls.Certificate
 }
 
-func serveScratch(t *testing.T, advertiseSTARTTLS bool) *scratch {
+func serveScratch(t *testing.T) *scratch {
 	t.Helper()
-	return serveScratchOn(t, "127.0.0.1:0", advertiseSTARTTLS, nil)
+	return serveScratchOn(t, "127.0.0.1:0", false, nil)
 }
 
 func serveScratchOn(
@@ -124,7 +124,7 @@ func serveScratchOn(
 }
 
 func TestSendAgainstScratchListener(t *testing.T) {
-	s := serveScratch(t, false)
+	s := serveScratch(t)
 	sender := &SMTP{Addr: s.ln.Addr().String(), From: "hall@guild.example"}
 	body := "You are invited.\n\n  reason here\n\n  http://x/invite/inv_A\n"
 	if err := sender.Send(
@@ -364,7 +364,7 @@ func TestRenderDots(t *testing.T) {
 }
 
 func TestSendRefusesHeaderBreaks(t *testing.T) {
-	s := serveScratch(t, false)
+	s := serveScratch(t)
 	sender := &SMTP{Addr: s.ln.Addr().String(), From: "hall@guild.example"}
 	if err := sender.Send(
 		"cy@example.com\r\nBcc: x@y", "subject", "body",
@@ -412,7 +412,7 @@ func TestStripHighOrder(t *testing.T) {
 }
 
 func TestSendStripsHighOrderFromSubject(t *testing.T) {
-	s := serveScratch(t, false)
+	s := serveScratch(t)
 	sender := &SMTP{Addr: s.ln.Addr().String(), From: "hall@guild.example"}
 	if err := sender.Send(
 		"cy@example.com",
@@ -429,5 +429,132 @@ func TestSendStripsHighOrderFromSubject(t *testing.T) {
 	}
 	if !strings.Contains(s.data, "héllo — wörld body") {
 		t.Errorf("body lost its utf8:\n%s", s.data)
+	}
+}
+
+// scratchMode makes the scratch relay refuse at one stage: rcpt
+// answers 550 after the envelope's from, data answers 500 at the
+// DATA command, and drop closes the connection mid-body.
+type scratchMode string
+
+func serveFussyScratch(t *testing.T, mode scratchMode) *scratch {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	s := &scratch{ln: ln}
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+		r := bufio.NewReader(conn)
+		w := bufio.NewWriter(conn)
+		say := func(line string) {
+			_, _ = w.WriteString(line + "\r\n")
+			_ = w.Flush()
+		}
+		say("220 fussy relay ready")
+		sawData := false
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+			cmd := strings.TrimRight(line, "\r\n")
+			switch {
+			case strings.HasPrefix(strings.ToUpper(cmd), "EHLO"),
+				strings.HasPrefix(strings.ToUpper(cmd), "HELO"):
+				say("250 OK")
+			case strings.HasPrefix(strings.ToUpper(cmd), "MAIL FROM:"):
+				s.from = strings.TrimPrefix(cmd, "MAIL FROM:")
+				say("250 OK")
+			case strings.HasPrefix(strings.ToUpper(cmd), "RCPT TO:"):
+				s.to = strings.TrimPrefix(cmd, "RCPT TO:")
+				if mode == "rcpt" {
+					say("550 mailbox unavailable")
+				} else {
+					say("250 OK")
+				}
+			case strings.ToUpper(cmd) == "DATA":
+				if mode == "data" {
+					say("500 no storage")
+					continue
+				}
+				sawData = true
+				say("354 go ahead")
+				if mode == "drop" {
+					_ = conn.Close()
+					return
+				}
+			default:
+				if !sawData {
+					say("250 OK")
+					continue
+				}
+				s.data += cmd + "\n"
+			}
+		}
+	}()
+	t.Cleanup(func() { _ = ln.Close() })
+	return s
+}
+
+func TestSendRefusesAtTheEnvelopeStages(t *testing.T) {
+	for _, tc := range []struct {
+		mode scratchMode
+		want string
+	}{
+		{"rcpt", "RCPT TO"},
+		{"data", "DATA"},
+		{"drop", "write body"},
+		// A short body on a dropped connection fails at the final
+		// dot's close instead of mid-write.
+		{"drop", "end body"},
+	} {
+		s := serveFussyScratch(t, tc.mode)
+		sender := &SMTP{
+			Addr: s.ln.Addr().String(), From: "hall@guild.example",
+		}
+		// A long body fails mid-write; a short one reaches the final
+		// dot's close. Both shapes run: the last entry's short body
+		// is the one that reaches the close.
+		body := strings.Repeat("line of body\r\n", 2000)
+		if tc.want == "end body" {
+			body = "short"
+		}
+		err := sender.Send("cy@example.com", "s", body)
+		if err == nil {
+			t.Errorf("mode %s: the send succeeded", tc.mode)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("mode %s: refusal %q lacks %q", tc.mode, err, tc.want)
+		}
+	}
+}
+
+func TestSendRefusesEmptyAndMalformedSettings(t *testing.T) {
+	sender := &SMTP{From: "hall@guild.example"}
+	if err := sender.Send("", "s", "b"); err == nil {
+		t.Fatal("an empty recipient accepted")
+	}
+	relay := serveScratch(t)
+	sender = &SMTP{Addr: relay.ln.Addr().String(), From: "hall@x"}
+	sender.Addr = "no-host-no-port"
+	if err := sender.Send("cy@example.com", "s", "b"); err == nil {
+		t.Fatal("a relay without a port accepted")
+	}
+}
+
+func TestDomainFallsBackToLocalhost(t *testing.T) {
+	if got := domain("bare-address"); got != "localhost" {
+		t.Fatalf("domain(bare) = %q, want localhost", got)
+	}
+	if got := domain("a@"); got != "localhost" {
+		t.Fatalf("domain(a@) = %q, want localhost", got)
 	}
 }

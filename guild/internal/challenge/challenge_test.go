@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -507,4 +508,140 @@ func TestOversizedErrorMessageFailsItsProbe(t *testing.T) {
 			protocol.MaxFrameBytes,
 		)
 	}
+}
+
+// TestRunnerFaults pins the run's own refusals: a probe the encoder
+// refuses, a base URL the request builder refuses, an engine that
+// is unreachable, one that answers garbage, one that hangs while
+// the context dies, and a resolver that answers nothing.
+func TestRunnerFaults(t *testing.T) {
+	nan := math.NaN()
+	nanProbe := profileProbe("p_nan")
+	nanProbe.Temperature = &nan
+
+	// A NaN temperature refuses the encoder.
+	h := startHarness(t, nil)
+	res := run(t, h, dispatch("mock-8b-q4", nanProbe))
+	if res == nil || !strings.Contains(joinErrors(res), "build engine request") {
+		t.Fatalf("NaN probe result = %+v", res)
+	}
+
+	// A base URL that does not parse refuses the request builder.
+	h = startHarness(t, func(c *challenge.Config) {
+		c.Resolve = func(string) (string, bool) { return "://bad", true }
+	})
+	res = run(t, h, dispatch("mock-8b-q4", profileProbe("p1")))
+	if res == nil || !strings.Contains(joinErrors(res), "build engine request") {
+		t.Fatalf("bad URL result = %+v", res)
+	}
+
+	// A dead engine is unreachable.
+	h = startHarness(t, func(c *challenge.Config) {
+		dead := httptest.NewServer(http.NotFoundHandler())
+		dead.Close()
+		c.Resolve = func(string) (string, bool) { return dead.URL, true }
+	})
+	res = run(t, h, dispatch("mock-8b-q4", profileProbe("p1")))
+	if res == nil || !strings.Contains(joinErrors(res), "engine unreachable") {
+		t.Fatalf("dead engine result = %+v", res)
+	}
+
+	// An engine that answers garbage fails the read.
+	garbage := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("not json"))
+		},
+	))
+	t.Cleanup(garbage.Close)
+	h = startHarness(t, func(c *challenge.Config) {
+		c.Resolve = func(string) (string, bool) { return garbage.URL, true }
+	})
+	res = run(t, h, dispatch("mock-8b-q4", profileProbe("p1")))
+	if res == nil || !strings.Contains(joinErrors(res), "read engine response") {
+		t.Fatalf("garbage engine result = %+v", res)
+	}
+
+	// A hanging engine under a dying context abandons the set.
+	// The handler releases on the test's own signal too: a leaked
+	// handler would hold the server's Close forever.
+	release := make(chan struct{})
+	hang := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+			case <-release:
+			}
+		},
+	))
+	t.Cleanup(hang.Close)
+
+	// A truncated body under a dying context abandons the set too:
+	// the read fails mid-decode. Both handlers release on the same
+	// signal, closed before either server's Close waits (LIFO).
+	truncate := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"choices":[`))
+			<-release
+		},
+	))
+	t.Cleanup(truncate.Close)
+	t.Cleanup(func() { close(release) })
+	h = startHarness(t, func(c *challenge.Config) {
+		c.Resolve = func(string) (string, bool) { return hang.URL, true }
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.r.Run(ctx, dispatch("mock-8b-q4", profileProbe("p1")),
+			func(protocol.Message) {})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the canceled run did not end")
+	}
+
+	h = startHarness(t, func(c *challenge.Config) {
+		c.Resolve = func(string) (string, bool) {
+			return truncate.URL, true
+		}
+	})
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	done2 := make(chan struct{})
+	go func() {
+		defer close(done2)
+		h.r.Run(ctx2, dispatch("mock-8b-q4", profileProbe("p1")),
+			func(protocol.Message) {})
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel2()
+	select {
+	case <-done2:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the canceled truncated run did not end")
+	}
+}
+
+// TestNewFillsDefaults pins the zero-field completion.
+func TestNewFillsDefaults(t *testing.T) {
+	r := challenge.New(challenge.Config{
+		Resolve: func(string) (string, bool) { return "", false },
+	})
+	if r == nil {
+		t.Fatal("New returned nil")
+	}
+}
+
+func joinErrors(res *protocol.ChallengeResult) string {
+	var b strings.Builder
+	for _, p := range res.Probes {
+		if p.Error != "" {
+			b.WriteString(p.Error)
+			b.WriteString("; ")
+		}
+	}
+	return b.String()
 }

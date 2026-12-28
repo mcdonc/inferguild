@@ -532,3 +532,62 @@ func TestStopCountingInterruptions(t *testing.T) {
 			tot.AdvertisedMs)
 	}
 }
+
+// TestStartTwiceLoadsOnce pins the idempotence: a second Start
+// returns without re-loading the window from the store.
+func TestStartTwiceLoadsOnce(t *testing.T) {
+	store := newFakeStore()
+	clock := &fakeClock{t: base()}
+	tr := New(Config{
+		Store:      store,
+		Now:        clock.Now,
+		Window:     2 * time.Hour,
+		BucketSize: time.Hour,
+		FlushEvery: -1,
+	})
+	tr.Start()
+	defer tr.Close()
+
+	tr.Advertised("n1", "active")
+	clock.Advance(10 * time.Minute)
+	tr.Disconnected("n1")
+	tr.Flush()
+	if store.count(t) != 1 {
+		t.Fatalf("store rows = %d, want 1", store.count(t))
+	}
+
+	tr.Start()
+	if got := len(tr.Snapshot()); got != 1 {
+		t.Fatalf("snapshot after re-start = %d nodes, want 1", got)
+	}
+}
+
+// TestSnapshotSkipsAgedBucketsInMemory pins the read's own window:
+// a bucket the flush has not pruned yet is already invisible.
+func TestSnapshotSkipsAgedBucketsInMemory(t *testing.T) {
+	clock := &fakeClock{t: base()}
+	tr := New(Config{
+		Now:        clock.Now,
+		Window:     2 * time.Hour,
+		BucketSize: time.Hour,
+		FlushEvery: -1,
+	})
+	tr.Start()
+	defer tr.Close()
+
+	tr.Advertised("n1", "active")
+	clock.Advance(10 * time.Minute)
+	tr.Disconnected("n1")
+	clock.Advance(48 * time.Hour)
+	tr.Advertised("n2", "active")
+	clock.Advance(10 * time.Minute)
+	tr.Disconnected("n2")
+
+	snap := tr.Snapshot()
+	if _, ok := snap["n1"]; ok {
+		t.Error("the aged bucket is still in the snapshot")
+	}
+	if _, ok := snap["n2"]; !ok {
+		t.Error("the current bucket is missing from the snapshot")
+	}
+}

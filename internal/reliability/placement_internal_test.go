@@ -159,3 +159,13 @@ func TestPlacementWeightsReadsTheWindow(t *testing.T) {
 		t.Errorf("the flapping node is not discounted below the faithful one")
 	}
 }
+
+func TestClamp01(t *testing.T) {
+	for _, tc := range []struct{ in, want float64 }{
+		{-0.5, 0}, {1.5, 1}, {0.25, 0.25},
+	} {
+		if got := clamp01(tc.in); got != tc.want {
+			t.Errorf("clamp01(%v) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}

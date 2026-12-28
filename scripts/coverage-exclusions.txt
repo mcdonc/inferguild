@@ -1,0 +1,184 @@
+# The coverage gate's exclusion list (issue #438). One entry per
+# line, three forms:
+#
+#   <path>:<function>   one function's statements are exempt
+#   <path>:*            the whole file is exempt
+#   <path>:/<regex>/    blocks whose source text matches are exempt
+#
+# The gate refuses entries that name a function, file, or pattern the
+# tree no longer holds, so the list cannot drift silently.
+#
+# Policy: only main() bodies and structurally unreachable arms sit
+# here, each with its reason. Add nothing without recording the
+# reason in the issue.
+#
+# main() bodies: each ends in os.Exit or an accept loop no test
+# survives. The logic below main stays covered.
+guild/cli.go:main
+guildhall/cli.go:main
+guild/e2elane/main.go:main
+dev/smtpsink/main.go:main
+dev/mockengine/main.go:main
+dev/ledgercheck/main.go:main
+#
+# The sqlc-generated layer. modernc.org/sqlite materializes a
+# query's rows before they return, so rows.Close and rows.Err after
+# a successful query never report a failure. The scan arms depend
+# on the row's column mix: a TEXT-affinity column always scans into
+# a Go string, so a row of only text columns cannot fail its scan.
+# The reachable scan refusals stay pinned by the ledger's corrupt-
+# row tests.
+internal/ledger/queries/queries.sql.go:/rows\.(Scan|Close|Err)\(\)/
+#
+# The registered sqlite driver never fails at sql.Open; the failure
+# a broken file produces arrives at the pragma read instead.
+internal/ledger/ledger.go:/sql\.Open\("sqlite", dsn\)/
+# database/sql answers nil when the pool is already closed, and the
+# driver's own close never fails, so Store.Close's arm cannot fire.
+internal/ledger/ledger.go:/ledger: close:/
+# A transaction's rollback fails with ErrTxDone once the tx ended;
+# the driver reports no other rollback error, so the join arm stays
+# silent. The WithTx fault test still pins the closure's error
+# riding out.
+internal/ledger/ledger.go:/tx\.Rollback\(\)/
+# The redeem gate's member read succeeded first, and the count of a
+# readable members table cannot then fail on its own.
+internal/ledger/ledger.go:/count members:/
+# The proposals' files are plain structs of strings and ints; their
+# json.Marshal cannot fail.
+internal/ledger/proposals.go:/ledger: encode files:/
+# A fresh snapshot name under a stat-able directory answers only
+# exists or not; the nanosecond-stamped name leaves no other stat
+# error to report.
+internal/ledger/backup.go:/fs\.ErrNotExist/
+# A test cannot make a file's Sync, Close, or a store's Close fail
+# on demand; no filesystem the suite runs on reports them.
+internal/ledger/backup.go:/dst\.Sync\(\)/
+internal/ledger/backup.go:/dst\.Close\(\)/
+internal/ledger/backup.go:/s\.Close\(\); err != nil/
+# ledgercheck's cross-check arms: the tool compares the store's own
+# SQL projections against the fold, and a consistent store makes
+# them agree by construction — the data tricks that would disagree
+# fail the earlier reads the tool also runs. The arms stay as the
+# audit's alarms for a ledger bug, which is the tool's whole job.
+dev/ledgercheck/main.go:/conservation:/
+dev/ledgercheck/main.go:/journal replay/
+dev/ledgercheck/main.go:/ReplayBalances/
+# The token file stores: the write lock's own directory write
+# precedes the store's save, so no filesystem fault reaches the save
+# alone; crypto/rand never fails; and the entries are strings, so
+# the encode cannot.
+internal/membertoken/membertoken.go:/membertoken: mint:/
+internal/membertoken/membertoken.go:/membertoken: encode/
+internal/membertoken/membertoken.go:/membertoken: write/
+internal/membertoken/membertoken.go:/serr := save\(path/
+internal/apikey/apikey.go:/serr := save\(path/
+internal/apikey/apikey.go:/apikey: mint:/
+internal/apikey/apikey.go:/apikey: encode/
+internal/apikey/apikey.go:/apikey: write/
+internal/identity/identity.go:/identity: encode/
+internal/identity/identity.go:/identity: write/
+# catalog: the tier walk's tail return cannot run — the top class
+# has no ceiling, so the loop always answers. The comment on
+# SmallestTierFor says the same.
+internal/catalog/catalog.go:/return tiers\["t5"\]/
+# catalog: GenerateKey writes a file it just created in a
+# writable directory; rand, the marshals, and the writes on that
+# fresh file have no fault a test can plant.
+internal/catalog/keys.go:/GenerateKey\(rand\.Reader\)/
+internal/catalog/keys.go:/x509\.MarshalPKCS8PrivateKey\(priv\)/
+internal/catalog/keys.go:/x509\.MarshalPKIXPublicKey\(pub\)/
+internal/catalog/keys.go:/f\.Write\(privPEM\)/
+internal/catalog/keys.go:/f\.Sync\(\)/
+internal/catalog/keys.go:/err := f\.Close\(\)/
+# catalog: the service's JSON decode refuses NaN and Inf before
+# the signature's canonical encode could see them, so the sign
+# arms behind Open and Reload stay silent; the direct NaN tests
+# pin the encoder itself. Floor's tier lookup holds for any
+# validated catalog, and the publish path's copy never sees a nil
+# model list.
+internal/catalog/service.go:/Sign\(d, key\)/
+internal/catalog/service.go:/Sign\(d, s\.key\)/
+internal/catalog/service.go:/publishable\(d\.Models\)/
+internal/catalog/service.go:/canonical\(s\.cur\.Version/
+internal/catalog/service.go:/TierOf\(s\.cur/
+internal/catalog/service.go:/c\.Models == nil/
+# mockengine: the SSE chunk is a struct of strings and ints, so its
+# marshal cannot fail.
+internal/mockengine/mockengine.go:/json\.Marshal\(v\)/
+# tripwire: Go's IsPrivate already answers the unique-local range,
+# so the isULA arm behind it stays silent.
+internal/tripwire/tripwire.go:/isULA\(addr\.As16\(\)\)/
+# invite: the code mint's rand never fails.
+internal/invite/code.go:/invite: code mint/
+# web: the embedded style.css is compiled in; its absence is a
+# build fault the panic reports.
+internal/web/web.go:/embedded style\.css is missing/
+# mail: a dialed TCP connection always accepts a deadline, and the
+# message id's rand never fails.
+internal/mail/mail.go:/conn\.SetDeadline\(time\.Now\(\)\)/
+internal/mail/mail.go:/return "0"/
+# hub: the handshake's welcome and catalog-update writes go
+# back-to-back into the connection's send buffer, and the hub's own
+# messages carry no floats for the marshal to refuse. The race
+# windows between the buffered writes cannot be landed
+# deterministically.
+internal/hub/session.go:/s\.send\(welcome\)/
+internal/hub/session.go:/Catalog:        body/
+internal/hub/session.go:/b, err := protocol\.Marshal\(msg\)/
+# hub: the identity mint's rand never fails.
+internal/hub/credentials.go:/randomHex/
+internal/hub/credentials.go:/rand\.Read\(b\)/
+# hub: the close race between the isClosed pre-check and the track
+# call is a mutex window a test cannot occupy.
+internal/hub/hub.go:/conn\.CloseNow\(\)/
+internal/hub/hub.go:/h\.closed {\n\t\treturn false/
+# account: the earnings sum reads a subset of the rows the balance
+# reads; any journal fault it can hit fails the balance first.
+internal/account/account.go:/account: earnings/
+# challenge: the per-token guard refuses NaN and Inf deltas before
+# the mean can average them into NaN — the comment on the guard
+# says defense in depth.
+internal/challenge/compare.go:/does not average/
+# challenge: the set id's rand never fails, and the load validates
+# every variant before the store holds them — the rotation's own
+# comment says the unsignable-variant arm cannot fire.
+internal/challenge/store.go:/mint set id/
+internal/challenge/store.go:/newSetID/
+internal/challenge/store.go:/the old set stands/
+# challenge runner: the probe outcome's floats are engine JSON,
+# which carries no NaN — the marshal cannot fail. (The NaN probe
+# test pins the request-side encoder.)
+guild/internal/challenge/challenge.go:/marshal probe outcome/
+# challenge store: the load's own validate runs before the sign,
+# so the sign arms behind Open and signSet cannot fire for a
+# document the loader accepted.
+internal/challenge/store.go:/challenges: model %q/
+internal/challenge/store.go:/catalog\.SignChallenge/
+# challenge runner: which side of the aborted request reports the
+# canceled context — the Do or the body read — is a race between
+# two goroutines; the abandonment carries either way.
+guild/internal/challenge/challenge.go:/cap, err := readCapture\(resp\)/
+# relay: the cached-prompt clamp cannot exceed — the cached count
+# was already clamped to the node's prompt count, and floor
+# division of nonnegative terms stays under the prompt.
+internal/relay/billing.go:/if cachedPart > prompt/
+# relay: flagPlausibility's nil-ledger guard is the defensive
+# double of the caller's own — meterTerminal returns early without
+# one, before the sharpened verdict is ever judged.
+internal/relay/billing.go:/if r\.led == nil/
+# relay: unregister's already-zero arm is the invariant's own
+# loud backstop — every register counts, only unregister counts
+# down, and the code says so beside the arm.
+internal/relay/inflight.go:/in-flight count already zero/
+# relay: the snapshot-and-send race — a node dying in the window
+# between pick and dispatch — is two goroutines' timing, not a
+# deterministic test's; the remedy beside it is the reject's own.
+internal/relay/relay.go:/The pick was stale/
+# relay: the SSE error line marshals a strings-only struct; the
+# fallback arm cannot fire.
+internal/relay/render.go:/\\"relay error/
+# relay: the pin branch's excluded arm needs a concurrent request
+# to re-pin a node this request just refused — the race the arm's
+# own comment names; the reroute drops the pin directly.
+internal/relay/router.go:/forfeited the session for now/

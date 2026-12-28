@@ -129,6 +129,10 @@ func TestValidateModelProposeRefuses(t *testing.T) {
 				{Name: MarkerNVFP4, SHA256: strings.Repeat("a", 64), Bytes: 1000},
 			}
 		},
+		"safetensors without files": func(p *ModelPropose) {
+			p.Container = ContainerSafetensors
+			p.Files = nil
+		},
 	}
 	for name, breakIt := range cases {
 		p := validProposal()

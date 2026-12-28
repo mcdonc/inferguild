@@ -461,3 +461,45 @@ func TestEligibilityNeverRevokes(t *testing.T) {
 		}
 	}
 }
+
+func TestWaitEdgeInputs(t *testing.T) {
+	genesis := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if w := Wait(genesis.Add(time.Hour), genesis, 0, time.Hour); w != 0 {
+		t.Errorf("Wait(pct 0) = %v, want 0", w)
+	}
+	if w := Wait(genesis, genesis.Add(time.Hour), 50, time.Hour); w != 0 {
+		t.Errorf("Wait(join before genesis) = %v, want 0", w)
+	}
+	w := Wait(genesis.Add(time.Hour), genesis, math.Inf(1), time.Hour)
+	if w != never {
+		t.Errorf("Wait(non-finite pct) = %v, want never", w)
+	}
+}
+
+func TestRoundWords(t *testing.T) {
+	for _, tc := range []struct {
+		d    time.Duration
+		want string
+	}{
+		{30 * 24 * time.Hour, "1.0 months"},
+		{7 * 24 * time.Hour, "1.0 weeks"},
+		{26 * time.Hour, "1.1 days"},
+		{90 * time.Minute, "1.5 hours"},
+		{90 * time.Second, "1m30s"},
+	} {
+		if got := round(tc.d); got != tc.want {
+			t.Errorf("round(%v) = %q, want %q", tc.d, got, tc.want)
+		}
+	}
+}
+
+func TestGatedLifetimeBelowZero(t *testing.T) {
+	g := Guild{
+		Genesis: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		Now:     time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC),
+	}
+	m := Member{Joined: g.Genesis, GoodStanding: true}
+	if err := gated(g, m, 100, time.Hour, "draft invitations"); err == nil {
+		t.Fatal("a gated draft passed with a negative lifetime")
+	}
+}

@@ -2,6 +2,7 @@ package mockengine_test
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -384,5 +385,102 @@ func TestChatCompletionLogprobs(t *testing.T) {
 	}
 	if strings.Contains(string(b), `"logprobs"`) {
 		t.Fatalf("an unasked completion served logprobs: %s", b)
+	}
+}
+
+// deadRW is a ResponseWriter with no Flusher: the stream path must
+// refuse it with the engine_error shape, not hang.
+type deadRW struct {
+	header http.Header
+	body   bytes.Buffer
+	code   int
+}
+
+func (w *deadRW) Header() http.Header {
+	if w.header == nil {
+		w.header = http.Header{}
+	}
+	return w.header
+}
+func (w *deadRW) Write(b []byte) (int, error) { return w.body.Write(b) }
+func (w *deadRW) WriteHeader(code int)        { w.code = code }
+
+func TestStreamingRefusesANonFlushingWriter(t *testing.T) {
+	e, err := mockengine.New(mockengine.Config{
+		Models: []mockengine.Model{{ID: "m", Parallel: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &deadRW{}
+	body := `{"model":"m","stream":true,"messages":[` +
+		`{"role":"user","content":"hi"}]}`
+	r := httptest.NewRequest("POST", "/v1/chat/completions",
+		strings.NewReader(body))
+	e.Handler().ServeHTTP(w, r)
+	if w.code != http.StatusInternalServerError {
+		t.Fatalf("code = %d, want 500", w.code)
+	}
+	if !strings.Contains(w.body.String(), "streaming unsupported") {
+		t.Fatalf("body = %q", w.body.String())
+	}
+}
+
+func TestEdgeKnobs(t *testing.T) {
+	e, err := mockengine.New(mockengine.Config{
+		Models: []mockengine.Model{{ID: "m", Parallel: 2}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.SetVersion("")
+	srv := httptest.NewServer(e.Handler())
+	defer srv.Close()
+
+	// A busy count above the slot total clamps: /slots reports
+	// processing on every slot, never more.
+	e.SetSlotsBusy(9)
+	resp, err := http.Get(srv.URL + "/slots")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var slots []struct {
+		ID           int  `json:"id"`
+		IsProcessing bool `json:"is_processing"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&slots); err != nil {
+		t.Fatal(err)
+	}
+	if len(slots) != 2 {
+		t.Fatalf("slots = %d, want 2", len(slots))
+	}
+	for _, s := range slots {
+		if !s.IsProcessing {
+			t.Fatal("a clamped slot reports idle")
+		}
+	}
+
+	// A prompt under four characters still counts one token: a
+	// bare role with no content is the shortest legal shape.
+	body := `{"model":"m","messages":[{"role":"a"}]}`
+	resp2, err := http.Post(srv.URL+"/v1/chat/completions",
+		"application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp2.Body.Close()
+	r := resp2
+	var completion struct {
+		Usage struct {
+			PromptTokens int `json:"prompt_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&completion); err != nil {
+		t.Fatal(err)
+	}
+	if completion.Usage.PromptTokens != 1 {
+		t.Fatalf("prompt tokens = %d, want 1",
+			completion.Usage.PromptTokens)
 	}
 }
