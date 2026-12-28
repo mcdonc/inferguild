@@ -182,3 +182,107 @@ internal/relay/render.go:/\\"relay error/
 # to re-pin a node this request just refused — the race the arm's
 # own comment names; the reroute drops the pin directly.
 internal/relay/router.go:/forfeited the session for now/
+# invites: the code mint's rand never fails, and the token mint's
+# rand never fails — the same platform rule the other mints carry.
+guildhall/invites.go:/code, err := invite\.NewCode\(\)/
+guildhall/invites.go:/tok, hashHex, err := membertoken\.Mint\(name\)/
+# invites: the member count's failure cannot follow the facts read
+# that just succeeded on the same table — the count is COUNT(*)
+# over it, and only the table's absence fails either.
+guildhall/invites.go:/members, err := s\.led\.MemberCount\(ctx\)/
+# absence: the sweeper's drop helper never sees an empty b — every
+# caller passes a kind or a model, and the node drop is
+# DropAbsenceSeen's own call site — the arm is dead spelling.
+guildhall/absence.go:/case b == ""/
+# absence: mailOwners' empty-lines guard and perNodeLines' nil-models
+# guard both defend a mutation between the quiet verdict and the
+# mail — the same tick's rows back the verdict, and the sweeper is
+# single-threaded; no deterministic test can part the two reads.
+guildhall/absence.go:/if len\(lines\) == 0/
+guildhall/absence.go:/if models == nil/
+# guildhall: the serve loop's fatal-error funnel needs a healthy
+# listener to break in Accept — the kernel's word, not a
+# deterministic test's. Every other exit funnels through shutdown,
+# which the boot test drives with SIGTERM.
+guildhall/main.go:/serveErr = err/
+guildhall/main.go:/if serveErr != nil/
+# proposals: the already-decided arm is defensive only — every
+# decision holds decideMu and the pending() gate 404s a decided row
+# first, so DecideProposal cannot answer ErrNotPending here; the
+# arm keeps the handler correct if a second deciding surface ever
+# lands without the lock (the code's own comment).
+guildhall/proposals.go:/fresh = false/
+# proposals: the merged document's marshal cannot fail — every
+# field is a plain JSON-safe type, and both inputs validated first.
+guildhall/proposals.go:/json\.MarshalIndent\(next/
+# member API: the node revoke's raced arm needs a concurrent
+# revoke to delete the row between the ownership check and the
+# owned delete — the race the arm's own comment names; the answer
+# is the same success either way.
+guildhall/member_api.go:/raced a concurrent revoke/
+# member API: the tab's earnings read cannot fail alone — its scan
+# set (credit+kind, debit+reversal, both under voided=0) is a
+# strict subset of the balance read's, and the balance runs first
+# with the same column.
+guildhall/member_api.go:/earn, err := s.led.Earnings/
+# member API: the tab's events read cannot fail alone — the
+# address read that runs before it scans the same one table, and
+# every column is TEXT, whose conversions never fail a scan.
+guildhall/member_api.go:/events, err := s.led.Events/
+# guildhall: the members table's own reads cannot fault in place —
+# every column is NOT NULL with types that convert under the scan,
+# and the table's absence breaks the ledger's bootstrap (the
+# common-box insert) before any reader runs.
+guildhall/member_cli.go:/member list: reading members/
+guildhall/maxmembers.go:/members, err := led.MemberCount/
+guildhall/member_api_tokens.go:/s.led.MemberFacts/
+guildhall/member_api.go:/redeem refused on the hall's side/
+# guildhall: the platform's rand mints never fail — the same rule
+# every other mint carries.
+guildhall/member_api.go:/redeem failed to mint the token/
+guildhall/member_api.go:/node mint failed/
+guildhall/invites.go:/code, err := invite.NewCode\(\)/
+# guildhall: the counts scan nothing (count(*)), and the members
+# family above carries the fault story.
+guildhall/member_cli.go:/could not count the/
+# guildhall: main's exit and the token-issue mint's rand arm.
+guildhall/cli.go:/os\.Exit\(execute/
+guildhall/cli.go:/token issue: minting the token/
+# guildhall: the backup dir's stat-after-mkdir race, the
+# MkdirAll-first file refusal, and the probe's close error — the
+# kernel's word on a healthy path.
+guildhall/backup.go:/os.Stat(dir)/
+guildhall/backup.go:/is not a directory/
+guildhall/backup.go:/probe.Close()/
+# guildhall: the loader refuses an empty catalog, so the route's
+# empty-list arm cannot arise from a real file.
+guildhall/catalog_http.go:/body.Models = \[\]protocol.ModelEntry{}/
+# guildhall: shutdown's timeout arms — a loop that ignores its own
+# cancel, a listener the kernel breaks, a close the driver
+# refuses; none is a deterministic test's word.
+guildhall/shutdown.go:/the join did not stop in 5s/
+guildhall/shutdown.go:/the HTTP server did not stop cleanly/
+guildhall/shutdown.go:/the ledger close failed/
+# guildhall: the mail render's expiry parse — the only caller
+# passes the row the mint itself just formatted.
+guildhall/invites_read.go:/return time.Time{}/
+# guildhall: the signup's admit-gate error and token-mint rand —
+# the gate's reads ride the arms the earlier readers own, and the
+# mint's rand never fails.
+guildhall/invites.go:/s\.broken\(err, "admit", name\)/
+guildhall/invites.go:/s\.broken\(err, "mint the token for"/
+# guildhall: the ErrNotPending family — defensive only, the code's
+# own comment (the pending gate and decideMu make it unreachable).
+guildhall/proposals.go:/errors\.Is\(err, ledger\.ErrNotPending\)/
+# guildhall: the serve loop's fatal-error funnel — a healthy
+# listener must break in Accept, the kernel's word, and every
+# other exit funnels through shutdown, which the boot test drives.
+guildhall/main.go:/errors\.Is\(err, http\.ErrServerClosed\)/
+# guildhall: the backup dir's stat-after-mkdir race.
+guildhall/backup.go:/backup dir %s: %w/
+# guildhall: the signup closure's expiry-parse arm — a corrupt row
+# the reader still returns is refused by the closure's own earlier
+# checks in every deterministic shape (SQLite-date values the
+# reader accepts, the daemon never writes); the same corrupt-expiry
+# fault is covered on the redeem reader (liveRedeemable).
+guildhall/invites.go:/A corrupt row reads as unknown — the confirm lookup's/
