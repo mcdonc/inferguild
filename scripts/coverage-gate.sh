@@ -26,7 +26,7 @@ profile="$(mktemp)"
 funcmap="$(mktemp)"
 trap 'rm -f "$profile" "$funcmap"' EXIT
 
-go test ./... -coverpkg=./... -coverprofile="$profile"
+go test ./... -count=1 -coverpkg=./... -coverprofile="$profile"
 go tool cover -func="$profile" >"$funcmap" 2>/dev/null
 
 python3 scripts/coverage_gate.py \
