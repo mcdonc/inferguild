@@ -114,18 +114,19 @@ func Fingerprint(presented string) string { return hash(presented) }
 // file. NewMap copies m — the caller keeps its copy, the store its
 // own. The zero value is an empty store that authenticates nobody.
 type Map struct {
-	mu sync.RWMutex
-	m  map[string]entry // sha256 hex → entry
+	mu  sync.RWMutex
+	m   map[string]entry // sha256 hex → entry
+	now func() time.Time // issue clock; nil means time.Now
 }
 
 // NewMap builds a Map over a hash → {member, label} map (the shape
 // the file stores). A nil map authenticates nobody.
-func NewMap(m map[string]entry) *Map {
+func NewMap(m map[string]entry, opts ...Option) *Map {
 	out := make(map[string]entry, len(m))
 	for h, e := range m {
 		out[h] = e
 	}
-	return &Map{m: out}
+	return &Map{m: out, now: applyConfig(opts).now}
 }
 
 // Issue mints a token for member and records its hash under label.
@@ -143,7 +144,7 @@ func (s *Map) Issue(
 	if s.m == nil {
 		s.m = make(map[string]entry)
 	}
-	s.m[h] = entry{Member: member, Label: label, Issued: now()}
+	s.m[h] = entry{Member: member, Label: label, Issued: issuedBy(s.now)}
 	return tok, nil
 }
 
@@ -263,16 +264,17 @@ func (s *Map) RevokeMember(ctx context.Context, member string) (int, error) {
 type File struct {
 	path string
 	mu   sync.Mutex
+	now  func() time.Time // issue clock; nil means time.Now
 }
 
 // OpenFile opens the store at path, validating that the file exists
 // and parses — a bad tokens file fails the guildhall at startup,
 // not at the first request (membertoken.OpenFile's rule, kept here).
-func OpenFile(path string) (*File, error) {
+func OpenFile(path string, opts ...Option) (*File, error) {
 	if _, err := load(path); err != nil {
 		return nil, err
 	}
-	return &File{path: path}, nil
+	return &File{path: path, now: applyConfig(opts).now}, nil
 }
 
 // CreateFile opens the store at path, creating an empty file when
@@ -281,7 +283,7 @@ func OpenFile(path string) (*File, error) {
 // this: an authed guildhall names an existing store or fails at
 // boot (a typo'd path must not boot into a guildhall that serves
 // /v1 to nobody).
-func CreateFile(path string) (*File, error) {
+func CreateFile(path string, opts ...Option) (*File, error) {
 	// The first-ever creation takes the same lock as every other
 	// write (delta review, PR #159): an empty-store save racing a
 	// concurrent mint would wipe the winner's credential.
@@ -292,7 +294,7 @@ func CreateFile(path string) (*File, error) {
 				return serr
 			}
 		}
-		f, oerr := OpenFile(path)
+		f, oerr := OpenFile(path, opts...)
 		if oerr != nil {
 			return oerr
 		}
@@ -323,7 +325,7 @@ func (s *File) Issue(
 		if lerr != nil {
 			return lerr
 		}
-		m[h] = entry{Member: member, Label: label, Issued: now()}
+		m[h] = entry{Member: member, Label: label, Issued: issuedBy(s.now)}
 		mintErr = save(s.path, m)
 		return mintErr
 	})
@@ -499,8 +501,42 @@ func hash(presented string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// now is the issue timestamp's clock; a var for tests.
-var now = func() string { return time.Now().UTC().Format(time.RFC3339) }
+// Option configures a store at construction. The one option today
+// is the issue clock: tests inject a fixed one through the
+// constructor instead of reassigning a package-level var (issue
+// #433), which keeps t.Parallel honest and the store unbound from
+// global state.
+type Option func(*config)
+
+// config is the resolved construction options. A nil now means the
+// store falls back to time.Now at issue time.
+type config struct {
+	now func() time.Time
+}
+
+// WithClock sets the store's issue clock. The default is time.Now.
+func WithClock(now func() time.Time) Option {
+	return func(c *config) { c.now = now }
+}
+
+// applyConfig folds opts into a config.
+func applyConfig(opts []Option) config {
+	var c config
+	for _, opt := range opts {
+		opt(&c)
+	}
+	return c
+}
+
+// issuedBy formats an issue timestamp. A nil clock — the zero
+// value's — falls back to time.Now, so a Map or File that skipped
+// the constructor still issues.
+func issuedBy(now func() time.Time) string {
+	if now == nil {
+		now = time.Now
+	}
+	return now().UTC().Format(time.RFC3339)
+}
 
 func load(path string) (map[string]entry, error) {
 	b, err := os.ReadFile(path)

@@ -33,10 +33,6 @@ const (
 	snapshotLayout = "20060102T150405.000000000Z"
 )
 
-// now is the snapshot clock, a variable so tests can pin it — the
-// collision test steps the clock backwards on purpose.
-var now = time.Now
-
 func snapshotName(t time.Time) string {
 	return snapshotPrefix + t.UTC().Format(snapshotLayout) + snapshotSuffix
 }
@@ -64,7 +60,7 @@ func (s *Store) Snapshot(ctx context.Context, dir string) (string, error) {
 	if !fi.IsDir() {
 		return "", fmt.Errorf("ledger: snapshot dir %s is not a directory", dir)
 	}
-	dest := filepath.Join(dir, snapshotName(now()))
+	dest := filepath.Join(dir, snapshotName(s.now()))
 	if _, err := os.Stat(dest); err == nil {
 		return "", fmt.Errorf(
 			"ledger: snapshot %s: the name is taken (a clock stepped backwards?) — "+

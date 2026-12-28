@@ -3,7 +3,7 @@
 #
 # The docs_dir is zensical's default (docs/): the site carries the
 # documents written from scratch in docs/, while the project chapters
-# (CONCEPT, DESIGN, ENGINES, HACKING, JOINING, PROTOCOL) live at the
+# (DESIGN, ENGINES, HACKING, JOINING, PROTOCOL) live at the
 # repo root, where GitHub readers find them beside the code.
 #
 # Versioning is mike's (squidfunk's fork, which builds through

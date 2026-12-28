@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mcdonc/inferguild/internal/membertoken"
 )
@@ -308,5 +309,37 @@ func TestRevokeMemberSweep(t *testing.T) {
 	}
 	if n, err := s.RevokeMember(ctx, "alice"); err != nil || n != 0 {
 		t.Fatalf("sweep of a keyless member = %d, %v; want 0, nil", n, err)
+	}
+}
+
+func TestIssueStampsTheInjectedClock(t *testing.T) {
+	fixed := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	path := filepath.Join(t.TempDir(), "keys.json")
+	s, err := membertoken.CreateFile(
+		path, membertoken.WithClock(func() time.Time { return fixed }),
+	)
+	if err != nil {
+		t.Fatalf("CreateFile: %v", err)
+	}
+	key := issueKey(t, s, "alice")
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read the store: %v", err)
+	}
+	var m map[string]struct {
+		Member string `json:"member"`
+		Issued string `json:"issued"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatalf("parse the store: %v", err)
+	}
+	e, ok := m[membertoken.Fingerprint(key)]
+	if !ok {
+		t.Fatal("the issued key's hash is not in the store")
+	}
+	want := fixed.UTC().Format(time.RFC3339)
+	if e.Issued != want {
+		t.Fatalf("issued = %q; want the injected clock's %q", e.Issued, want)
 	}
 }

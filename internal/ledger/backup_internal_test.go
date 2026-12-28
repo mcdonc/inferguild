@@ -77,13 +77,10 @@ func TestRestoredJournalStaysAppendOnly(t *testing.T) {
 
 func TestSnapshotRefusesACollidingName(t *testing.T) {
 	ctx := context.Background()
-	s, _ := openInternal(t)
+	fixed := time.Now().UTC()
+	s, _ := openInternal(t, WithClock(func() time.Time { return fixed }))
 	dir := t.TempDir()
 
-	fixed := now().UTC()
-	old := now
-	now = func() time.Time { return fixed }
-	t.Cleanup(func() { now = old })
 	taken := filepath.Join(dir, snapshotName(fixed))
 	if err := os.WriteFile(taken, []byte("an older snapshot"), 0o600); err != nil {
 		t.Fatalf("seed the colliding file: %v", err)
@@ -135,7 +132,7 @@ func TestPruneSnapshotsSkipsForeignFiles(t *testing.T) {
 	}
 
 	dir2 := t.TempDir()
-	only := filepath.Join(dir2, snapshotName(now()))
+	only := filepath.Join(dir2, snapshotName(time.Now()))
 	if err := os.WriteFile(only, []byte("x"), 0o600); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
