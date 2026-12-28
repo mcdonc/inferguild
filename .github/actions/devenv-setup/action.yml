@@ -13,7 +13,7 @@ runs:
   using: composite
   steps:
     # Actions pinned by commit SHA (tags are movable); the tag is
-    # kept as a comment for readability. Review finding #3.
+    # kept as a comment for readability.
     - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
     - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16
