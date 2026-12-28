@@ -52,7 +52,7 @@ cleanup() {
     "${bda:-}" "${bdb:-}" "${sink:-}" "${traffic:-}" "${inviter:-}" \
     2>/dev/null || true
   if [ -n "${tmp:-}" ]; then
-    rm -rf "$tmp"
+    rm -rf "$tmp" || true
   fi
 }
 
