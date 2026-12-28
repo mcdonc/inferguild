@@ -1,17 +1,19 @@
-# The setup block every compute job shares (issue #431): checkout,
+# The nix/devenv setup block every compute job shares (issue #431):
 # nix, the devenv cachix cache, and the lock-pinned devenv CLI.
-# Every job that runs `devenv shell -- ...` starts here, so the
-# four steps live in one place instead of eight.
+# The checkout stays in the calling jobs: the runner resolves a
+# local action (`./.github/actions/...`) from the workspace before
+# any step runs, so the action cannot check out the repo it lives
+# in — the runner fails with "Can't find 'action.yml' ... Did you
+# forget to run actions/checkout before running your local action?"
+# Each caller therefore runs actions/checkout first, then this.
 name: devenv setup
-description: Checkout, install nix and the devenv cache, and the lock-pinned devenv CLI
+description: Install nix and the devenv cache, and the lock-pinned devenv CLI
 
 runs:
   using: composite
   steps:
     # Actions pinned by commit SHA (tags are movable); the tag is
     # kept as a comment for readability. Review finding #3.
-    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-
     - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
     - uses: cachix/cachix-action@3ba601ff5bbb07c7220846facfa2cd81eeee15a1 # v16

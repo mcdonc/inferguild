@@ -99,6 +99,11 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
     runs-on: ubuntu-latest
     steps:
+      # The checkout stays in the job: the runner resolves the local
+      # action from the workspace before any step runs, so the action
+      # cannot check out its own repo (see the action's header).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
       - uses: ./.github/actions/devenv-setup
 
       - name: Build the devenv shell, run git hooks and enterTest
@@ -289,6 +294,11 @@ jobs:
           # release-lane; the matrix entry keeps the job's name.
           - release-channel
     steps:
+      # The checkout stays in the job: the runner resolves the local
+      # action from the workspace before any step runs, so the action
+      # cannot check out its own repo (see the action's header).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
       - uses: ./.github/actions/devenv-setup
 
       # Two of the lanes are not name-for-name: the release channel

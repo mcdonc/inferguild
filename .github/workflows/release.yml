@@ -45,6 +45,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # The checkout stays in the job: the runner resolves the local
+      # action from the workspace before any step runs, so the action
+      # cannot check out its own repo (see the action's header).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
       - uses: ./.github/actions/devenv-setup
 
       - name: Run the mock lane (dial → chat → meter, pinned)
