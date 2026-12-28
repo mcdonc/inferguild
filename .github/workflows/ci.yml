@@ -164,6 +164,14 @@ jobs:
       - name: go test ./...
         run: devenv shell -- go test ./...
 
+      # The coverage gate (issue #438): no uncovered statement in the
+      # tree outside scripts/coverage-exclusions.txt. The gate re-runs
+      # the suite with -coverpkg=./..., so a statement another
+      # package's test exercises counts as covered. The suite above
+      # is the fast pass/fail; this step is the invariant.
+      - name: coverage gate (100% statements, #438)
+        run: devenv shell -- scripts/coverage-gate.sh
+
       # The fuzz gate (issue #291): every fuzz target runs a short,
       # fixed-time mutation pass over its committed seed corpus. The
       # suite above already runs the targets' seed corpora as unit

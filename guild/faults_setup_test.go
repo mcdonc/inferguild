@@ -737,3 +737,52 @@ var _ = errors.New
 var _ = tripwire.Default
 var _ = context.Background
 var _ = time.Second
+
+// TestSetupLocateTranslatesEnginePath: the translate branch needs
+// a container runtime holding a matching mount — the CI runner has
+// neither docker nor podman, and a dev machine's runtime holds no
+// matching container. A stand-in on PATH makes the branch
+// deterministic on both.
+func TestSetupLocateTranslatesEnginePath(t *testing.T) {
+	host := t.TempDir()
+	// A gguf in the host directory: the translated path has a
+	// candidate to show.
+	if err := os.WriteFile(
+		filepath.Join(host, "m.gguf"), []byte("weights"), 0644,
+	); err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	mounts := filepath.Join(bin, "mounts.json")
+	body := `[{"Name":"/lanegate","Mounts":[{"Type":"bind",` +
+		`"Source":"` + host + `","Destination":"/models"}]}]`
+	if err := os.WriteFile(mounts, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nif [ \"$1\" = \"ps\" ]; then echo fake1; " +
+		"else cat '" + mounts + "'; fi\n"
+	if err := os.WriteFile(
+		filepath.Join(bin, "docker"), []byte(script), 0755,
+	); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+
+	code, out, errOut := execGuild(
+		t, "setup", "locate", "--path", "/models",
+	)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	var res setupLocateResult
+	decodeInto(t, out, &res)
+	if res.TranslatedFrom != "/models" {
+		t.Fatalf("translated from %q", res.TranslatedFrom)
+	}
+	if !strings.Contains(errOut, "lanegate") {
+		t.Fatalf("note: %q", errOut)
+	}
+	if len(res.Candidates) != 1 {
+		t.Fatalf("candidates: %+v", res.Candidates)
+	}
+}

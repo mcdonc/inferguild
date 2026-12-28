@@ -28,7 +28,7 @@ dev/ledgercheck/main.go:main
 # a Go string, so a row of only text columns cannot fail its scan.
 # The reachable scan refusals stay pinned by the ledger's corrupt-
 # row tests.
-internal/ledger/queries/queries.sql.go:/rows\.(Scan|Close|Err)\(\)/
+internal/ledger/queries/queries.sql.go:/rows\.(Scan|Close|Err)\(\)|\);\ err != nil \{\n\t\t\treturn nil, err/
 #
 # The registered sqlite driver never fails at sql.Open; the failure
 # a broken file produces arrives at the pragma read instead.
@@ -469,3 +469,46 @@ guild/e2elane/main.go:/json\.MarshalIndent\(report/
 # lane's detection is broken, which the selftest proves is not the
 # case.
 guild/e2elane/selftest.go:/for _, f := range failures|engine-lane: selftest", "failure"/
+
+# guild: the masked read's success path needs a real terminal — a
+# test's pipe fails ReadPassword before the trim.
+guild/hall.go:/k := strings\.TrimSpace\(string\(b\)\)/
+# guild/internal/engine: probesSuppressedLocked is constant false —
+# the pause-during-probe window the entry check already races.
+guild/internal/engine/engine.go:/findings describe an engine/
+# guild/internal/verify: the file would have to vanish between the
+# hash and the stamp — a race no test hits.
+guild/internal/verify/verify.go:/after, err := statStamp\(/
+# internal/mail: SetDeadline on a freshly dialed conn cannot fail —
+# the failure needs the conn closed between dial and set, a race no
+# test hits deterministically.
+internal/mail/mail.go:/conn\.SetDeadline/
+# internal/release: Open's version read cannot fail — buildManifest
+# reads the same file first and refuses before Open gets there.
+internal/release/release.go:/readGuildVersion\(cfg\.Dir\)/
+# internal/release: the manifest's marshal never fails — the
+# document is strings and slices of them.
+internal/release/release.go:/json\.MarshalIndent\(man/
+# internal/release: the mapKeys stat cannot fail — checkCoverage
+# stats every sums name first and refuses a missing one.
+internal/release/release.go:/for _, name := range mapKeys\(sums\)/
+# internal/release: the empty-lists arm is unreachable — every
+# non-empty input either errors per line or adds to the sums.
+internal/release/release.go:/if len\(sums\) == 0/
+# internal/lockfile: the blocking flock on a freshly opened fd has
+# no reachable failure mode — contention waits rather than fails,
+# and a delivered signal interrupts an arbitrary thread, not
+# necessarily the waiter.
+internal/lockfile/lock.go:/if err := lock\(f\); err != nil/
+# guildhall: the spent backstop — the pre-check reads the same row,
+# so the refusal fires only when a spend commits between the check
+# and the transaction; a race no test hits deterministically.
+guildhall/member_api.go:/errors\.Is\(err, ledger\.ErrInvitationSpent\)/
+# guild: walkDirs' error return is unreachable by design — the
+# callback swallows every walk error ("unreadable: skip, keep
+# walking"), so WalkDir never answers one.
+guild/setup_locate.go:/return dirs, truncated/
+# internal/hub: the ping-fails-while-session-ends arm — the select
+# picks ctx.Done and the ticker at random when both are ready, and
+# no test can force the ticker side deterministically.
+internal/hub/session.go:/The session is ending/

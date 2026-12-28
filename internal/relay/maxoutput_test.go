@@ -2,6 +2,7 @@ package relay_test
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -50,6 +51,10 @@ func TestCapDispatchesVerbatim(t *testing.T) {
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseDigest("m-think", 1, "sha256:think")
 	waitActive(t, h, "n_a")
+	waitSlots(t, h, "n_a", []protocol.ModelSlot{{
+		ID: "m-think", SlotsFree: 1, Digest: "sha256:think",
+		Assurance: protocol.AssuranceHashVerified,
+	}})
 	jobs := serveEvents(
 		n,
 		[]string{"the answer"},
@@ -69,6 +74,7 @@ func TestCapDispatchesVerbatim(t *testing.T) {
 	if got := sentTokens(t, awaitJob(t, jobs)); got == nil || *got != 200 {
 		t.Fatalf("dispatched max_tokens %v, want the client's 200", got)
 	}
+	drainStream(t, resp)
 
 	resp = postChat(t, srv, chatBody("m-think", "again", true))
 	if resp.StatusCode != http.StatusOK {
@@ -77,6 +83,7 @@ func TestCapDispatchesVerbatim(t *testing.T) {
 	if got := sentTokens(t, awaitJob(t, jobs)); got != nil {
 		t.Fatalf("dispatched max_tokens %v, want nil — omitted stays omitted", got)
 	}
+	drainStream(t, resp)
 	resp = postChat(t, srv,
 		chatBody("m-think", "buffered", false, `"max_tokens":300`))
 	if resp.StatusCode != http.StatusOK {
@@ -106,6 +113,9 @@ func TestNoCatalogStillVerbatim(t *testing.T) {
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
+	waitSlots(t, h, "n_a", []protocol.ModelSlot{{
+		ID: "m-q4", SlotsFree: 1, Assurance: protocol.AssuranceHashVerified,
+	}})
 	jobs := serveEvents(
 		n,
 		[]string{"plain"},
@@ -135,6 +145,12 @@ func TestModelsCarriesOutputCap(t *testing.T) {
 			Assurance: protocol.AssuranceHashVerified},
 	})
 	waitActive(t, h, "n_a")
+	waitSlots(t, h, "n_a", []protocol.ModelSlot{
+		{ID: "m-think", SlotsFree: 1, Digest: "sha256:think",
+			Assurance: protocol.AssuranceHashVerified},
+		{ID: "m-plain", SlotsFree: 1, Digest: "sha256:plain",
+			Assurance: protocol.AssuranceHashVerified},
+	})
 	list := getModels(t, srv)
 	think := entryOf(t, list, "m-think")
 	if think.XGuildMaxOutputTokens != 32768 {
@@ -171,6 +187,10 @@ func TestAliasFoldsVerbatim(t *testing.T) {
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseDigest("m-think", 1, "sha256:think")
 	waitActive(t, h, "n_a")
+	waitSlots(t, h, "n_a", []protocol.ModelSlot{{
+		ID: "m-think", SlotsFree: 1, Digest: "sha256:think",
+		Assurance: protocol.AssuranceHashVerified,
+	}})
 	jobs := serveEvents(
 		n,
 		[]string{"alias answer"},
@@ -195,6 +215,7 @@ func TestAliasFoldsVerbatim(t *testing.T) {
 	if _, ok := body["max_completion_tokens"]; ok {
 		t.Fatalf("alias re-emitted beside the declared word: %v", body)
 	}
+	drainStream(t, resp)
 
 	resp = postChat(
 		t, srv,
@@ -211,6 +232,17 @@ func TestAliasFoldsVerbatim(t *testing.T) {
 	if _, ok := relayBody(t, j)["max_completion_tokens"]; ok {
 		t.Fatalf("malformed alias re-emitted beside the declared word")
 	}
+}
+
+// drainStream reads a streaming reply to its end. The stream's end
+// is the job's end: the relay frees the node's slot when the job
+// retires, so the next request routes on a free node.
+func drainStream(t *testing.T, resp *http.Response) {
+	t.Helper()
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain stream: %v", err)
+	}
+	_ = resp.Body.Close()
 }
 
 func relayBody(t *testing.T, j *protocol.JobStart) map[string]any {
