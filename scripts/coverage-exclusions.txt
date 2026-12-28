@@ -159,3 +159,26 @@ internal/challenge/store.go:/catalog\.SignChallenge/
 # canceled context — the Do or the body read — is a race between
 # two goroutines; the abandonment carries either way.
 guild/internal/challenge/challenge.go:/cap, err := readCapture\(resp\)/
+# relay: the cached-prompt clamp cannot exceed — the cached count
+# was already clamped to the node's prompt count, and floor
+# division of nonnegative terms stays under the prompt.
+internal/relay/billing.go:/if cachedPart > prompt/
+# relay: flagPlausibility's nil-ledger guard is the defensive
+# double of the caller's own — meterTerminal returns early without
+# one, before the sharpened verdict is ever judged.
+internal/relay/billing.go:/if r\.led == nil/
+# relay: unregister's already-zero arm is the invariant's own
+# loud backstop — every register counts, only unregister counts
+# down, and the code says so beside the arm.
+internal/relay/inflight.go:/in-flight count already zero/
+# relay: the snapshot-and-send race — a node dying in the window
+# between pick and dispatch — is two goroutines' timing, not a
+# deterministic test's; the remedy beside it is the reject's own.
+internal/relay/relay.go:/The pick was stale/
+# relay: the SSE error line marshals a strings-only struct; the
+# fallback arm cannot fire.
+internal/relay/render.go:/\\"relay error/
+# relay: the pin branch's excluded arm needs a concurrent request
+# to re-pin a node this request just refused — the race the arm's
+# own comment names; the reroute drops the pin directly.
+internal/relay/router.go:/forfeited the session for now/
