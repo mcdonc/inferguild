@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -22,8 +23,10 @@ import (
 )
 
 type accountStack struct {
-	srv *httptest.Server
-	led *ledger.Store
+	srv   *httptest.Server
+	led   *ledger.Store
+	nodes identity.Store
+	hub   *hub.Hub
 }
 
 func newSurface(
@@ -83,7 +86,7 @@ func startAccountStack(t *testing.T) *accountStack {
 	mux.Handle("GET /account/status", acct.StatusHandler())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return &accountStack{srv: srv, led: led}
+	return &accountStack{srv: srv, led: led, nodes: idm, hub: h}
 }
 
 func TestAccountStatusRoute(t *testing.T) {
@@ -431,4 +434,86 @@ func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
+}
+
+// TestViewRefusesBrokenStores pins the read refusals: a dead
+// context fails the first read, a dropped floors table fails the
+// floor read, a dropped invitations table fails the address read,
+// and a broken identity file fails the node list into an empty
+// answer.
+func TestViewRefusesBrokenStores(t *testing.T) {
+	ctx := context.Background()
+	stack := startAccountStack(t)
+	s := newSurface(stack.nodes, stack.led, stack.hub)
+
+	dead, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.ViewOf(dead, "alice"); err == nil {
+		t.Error("a dead context answered a view")
+	}
+
+	if _, err := stack.led.DB().Exec(
+		"PRAGMA foreign_keys=OFF; DROP TABLE floors",
+	); err != nil {
+		t.Fatalf("drop floors: %v", err)
+	}
+	if _, err := s.ViewOf(ctx, "alice"); err == nil {
+		t.Error("a dropped floors table answered a view")
+	}
+
+	stack2 := startAccountStack(t)
+	s2 := newSurface(stack2.nodes, stack2.led, stack2.hub)
+	if _, err := stack2.led.DB().Exec(
+		"PRAGMA foreign_keys=OFF; DROP TABLE invitations",
+	); err != nil {
+		t.Fatalf("drop invitations: %v", err)
+	}
+	if _, err := s2.ViewOf(ctx, "alice"); err == nil {
+		t.Error("a dropped invitations table answered a view")
+	}
+
+	stack3 := startAccountStack(t)
+	// A broken identity file lists no nodes: the view answers with
+	// an empty node list, not an error.
+	broken := filepath.Join(t.TempDir(), "tokens.json")
+	if err := os.WriteFile(broken, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	brokenStore, err := identity.OpenFile(broken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(broken, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s3 := newSurface(brokenStore, stack3.led, stack3.hub)
+	v, err := s3.ViewOf(ctx, "alice")
+	if err != nil {
+		t.Fatalf("a view with a broken identity file: %v", err)
+	}
+	if len(v.Nodes) != 0 {
+		t.Fatalf("nodes = %v, want none", v.Nodes)
+	}
+}
+
+// TestStatusRefusesNonGET: the account page answers GET only.
+func TestStatusRefusesNonGET(t *testing.T) {
+	stack := startAccountStack(t)
+	mux := http.NewServeMux()
+	mux.Handle(
+		"POST /account/status",
+		newSurface(stack.nodes, stack.led, stack.hub).StatusHandler(),
+	)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	resp, err := http.Post(
+		srv.URL+"/account/status", "text/plain", strings.NewReader("x"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("POST = %d, want 405", resp.StatusCode)
+	}
 }

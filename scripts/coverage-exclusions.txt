@@ -118,3 +118,21 @@ internal/web/web.go:/embedded style\.css is missing/
 # message id's rand never fails.
 internal/mail/mail.go:/conn\.SetDeadline\(time\.Now\(\)\)/
 internal/mail/mail.go:/return "0"/
+# hub: the handshake's welcome and catalog-update writes go
+# back-to-back into the connection's send buffer, and the hub's own
+# messages carry no floats for the marshal to refuse. The race
+# windows between the buffered writes cannot be landed
+# deterministically.
+internal/hub/session.go:/s\.send\(welcome\)/
+internal/hub/session.go:/Catalog:        body/
+internal/hub/session.go:/b, err := protocol\.Marshal\(msg\)/
+# hub: the identity mint's rand never fails.
+internal/hub/credentials.go:/randomHex/
+internal/hub/credentials.go:/rand\.Read\(b\)/
+# hub: the close race between the isClosed pre-check and the track
+# call is a mutex window a test cannot occupy.
+internal/hub/hub.go:/conn\.CloseNow\(\)/
+internal/hub/hub.go:/h\.closed {\n\t\treturn false/
+# account: the earnings sum reads a subset of the rows the balance
+# reads; any journal fault it can hit fails the balance first.
+internal/account/account.go:/account: earnings/
