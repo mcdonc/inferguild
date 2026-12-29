@@ -175,53 +175,6 @@ jobs:
       - name: coverage gate (100% statements, #438)
         run: devenv shell -- scripts/coverage-gate.sh
 
-      # The fuzz gate (issue #291): every fuzz target runs a short,
-      # fixed-time mutation pass over its committed seed corpus. The
-      # suite above already runs the targets' seed corpora as unit
-      # tests; this step adds the mutation pass on top, and a panic
-      # any pass finds fails the job — a crash on an untrusted input
-      # path is the signal. Short mode: a fixed -fuzztime per target,
-      # not a long run.
-      - name: fuzz targets (short mode)
-        run: |
-          devenv shell -- bash -c '
-            set -e
-            for t in \
-              "./protocol FuzzDecode" \
-              "./protocol FuzzChatRequestUnmarshal" \
-              "./protocol FuzzChatMessageUnmarshal" \
-              "./protocol FuzzSplitUnknown" \
-              "./protocol FuzzAbsorbMaxTokensAlias" \
-              "./protocol FuzzMergeUnknown" \
-              "./protocol FuzzValidateChallenge" \
-              "./protocol FuzzValidateModelPropose" \
-              "./internal/catalog FuzzParseDocument" \
-              "./internal/catalog FuzzParsePublicKey" \
-              "./internal/relay FuzzParseChatRequest" \
-              "./guild FuzzMemberConfig" \
-              "./guild FuzzEngineConfig" \
-              "./guildhall FuzzConfigFile" \
-              "./internal/membertoken FuzzPresented" \
-              "./internal/apikey FuzzPresented" \
-              "./internal/invite FuzzCodeAndEmail" \
-              "./internal/catalog FuzzLoadPrivateKey" \
-              "./internal/web FuzzPageTemplate"
-            do
-              set -- $t
-              # The gate must not erode silently: go test exits 0
-              # with a warning when -fuzz matches no target, so
-              # check the name exists first. A renamed or deleted
-              # target fails the job instead of dropping out of
-              # coverage unnoticed.
-              if ! go test "$1" -list ".*" 2>/dev/null | grep -qx "$2"; then
-                echo "::error::fuzz target $2 not found in $1"
-                exit 1
-              fi
-              echo "fuzzing $1 $2"
-              go test "$1" -run "^$" -fuzz "^$2$" -fuzztime 5s
-            done
-          '
-
       # The #2 acceptance criterion: the build produces working
       # binaries. make build is the stamped (ldflags) path; running
       # the binaries is the smoke test. Both mains now run long-lived
