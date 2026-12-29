@@ -1,0 +1,392 @@
+# The dependency-update workflow (issue #456): weekly, the nix
+# inputs and the Go modules move to their latest, the gate runs on
+# the result, and a PR opens only when the gate passes.
+#
+# Nothing else in the repo opens a PR when a newer version exists.
+# The Go toolchain and sqlc are pinned by devenv.lock, the build
+# packages by flake.lock, and the direct modules by go.mod, and
+# updates happen only when someone remembers to run the update
+# commands. This job is that someone.
+#
+# The shape of a run:
+#
+#   1. `nix flake update` and `devenv update` move the two locks.
+#      `go get -u ./...`, `go mod tidy`, and `sqlc generate` move
+#      the modules and regenerate the ledger's query layer.
+#   2. The tree is diffed. When nothing moved, the job ends
+#      quietly: no PR, no issue (#456's quiet rule).
+#   3. The gate runs on the updated tree: ci.yml's devenv gates
+#      (build, the windows cross-compile, vet, gofmt, the race
+#      suite, the coverage gate, the stamped build's smoke run),
+#      golangci-lint mirroring the pre-commit hook, and ci.yml's
+#      flake job. The flake half matters because `nix flake update`
+#      moves flake.lock, and the bot's PR triggers no CI of its
+#      own.
+#   4. Green: open or refresh the PR on a dated branch. Red: file
+#      or update the one blocked issue and let the run speak.
+#
+# Two constraints #456 names:
+#
+#   - The go directive must match the toolchain the nix pins.
+#     GOTOOLCHAIN=local forbids the go command from downloading a
+#     newer toolchain, so a module that needs a newer Go fails the
+#     update step and the bump waits. The locks update first, so a
+#     newer Go in nixpkgs and a module that needs it land in the
+#     same PR when both exist.
+#   - No empty PRs and no noise. The diff check guards the PR. The
+#     blocked issue is deduplicated by title: one issue, one
+#     comment per failed run, closed by the first green run.
+#
+# The PR carries no checks. GitHub does not trigger workflows for a
+# PR opened with the default GITHUB_TOKEN, so ci.yml stays silent
+# on it. The gate above ran on the head commit before the PR
+# opened, and the PR body records the verdict. Pushing any commit
+# to the branch re-triggers the normal CI, and merging runs ci.yml
+# on the push to main.
+name: deps
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly, Monday 04:23 UTC — off the top of the hour and clear
+    # of the nightly release's 03:17.
+    - cron: '23 4 * * 1'
+
+# Read-only at the workflow level; the one job grants itself the
+# three writes it needs (release.yml's principle: a workflow-level
+# write grant would hand it to every job too).
+permissions:
+  contents: read
+
+# A manual dispatch can overlap a scheduled run; queue them.
+concurrency:
+  group: deps-update
+  cancel-in-progress: false
+
+env:
+  # The nix toolchain is the only toolchain (#456's constraint):
+  # the go command never downloads a newer one. A module that needs
+  # a newer Go fails here and the bump waits for a lock that
+  # carries it.
+  GOTOOLCHAIN: local
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write # pushes the update branch
+      pull-requests: write # opens the update PR
+      issues: write # files and closes the blocked issue
+    steps:
+      # The checkout stays in the job: the runner resolves the local
+      # action from the workspace before any step runs, so the action
+      # cannot check out its own repo (see the action's header).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: ./.github/actions/devenv-setup
+
+      # The locks move first: a newer Go in nixpkgs has to be in the
+      # shell before the modules are bumped, so a module that needs
+      # it sees the toolchain that carries it. `devenv update` runs
+      # under the CLI the setup action pinned to the old lock; the
+      # shell it builds afterwards comes from the new one — the same
+      # skew a dev machine has, and harmless (the action's header
+      # carries it). sqlc generate runs too: a sqlc version bump can
+      # change the generated layer, and the regenerated files belong
+      # in the same commit.
+      - name: Update the nix inputs and the Go modules
+        run: |
+          set -euo pipefail
+          nix flake update
+          devenv update
+          devenv shell -- bash -c '
+            set -euo pipefail
+            go get -u ./...
+            go mod tidy
+            sqlc generate
+          '
+
+      # The quiet rule (#456): when nothing moved, the job ends
+      # here — every later step is gated on this output. The check
+      # is `git status --porcelain`, not `git diff`: a bump can
+      # bring untracked files (a new generated sqlc file), and
+      # diff-only would miss them and call a real change quiet.
+      - name: Check for changes
+        id: changed
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "nothing outdated — the locks and the modules are at their latest"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git status --short
+          fi
+
+      # The gate: ci.yml's devenv gates and its flake job, plus the
+      # lint that mirrors the pre-commit hook. A red gate files the
+      # blocked issue instead of opening a PR.
+      - name: Build (go build ./...)
+        if: steps.changed.outputs.changed == 'true'
+        run: devenv shell -- build
+
+      - name: go vet ./...
+        if: steps.changed.outputs.changed == 'true'
+        run: devenv shell -- go vet ./...
+
+      - name: gofmt -l (fail on diff)
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          devenv shell -- bash -c '
+            set -e
+            files="$(find . \( -name .devenv -o -name .git -o -name .worktrees \) -prune \
+              -o -name "*.go" -print0 | xargs -0 -r gofmt -l)"
+            if [ -n "$files" ]; then
+              echo "::error::gofmt found unformatted files"
+              echo "$files"
+              exit 1
+            fi
+          '
+
+      # ci.yml's windows cross-compile (#418): both binaries build
+      # for every served windows platform. The nixpkgs or Go bump
+      # can break it, and the bot's PR shows no checks — so the
+      # gate proves it here.
+      - name: Windows cross-compile (guild and guildhall)
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          devenv shell -- bash -c '
+            set -e
+            for arch in amd64 arm64; do
+              CGO_ENABLED=0 GOOS=windows GOARCH=$arch \
+                go build -trimpath ./guild ./guildhall
+            done
+          '
+
+      - name: go test ./... (race, shuffled)
+        if: steps.changed.outputs.changed == 'true'
+        run: devenv shell -- go test ./... -race -shuffle=on
+
+      - name: Coverage gate (100% statements, #438)
+        if: steps.changed.outputs.changed == 'true'
+        run: devenv shell -- scripts/coverage-gate.sh
+
+      - name: golangci-lint (config verify, then run)
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          devenv shell -- bash -c '
+            set -euo pipefail
+            golangci-lint config verify
+            golangci-lint run
+          '
+
+      # ci.yml's stamped build + smoke run: make build is the
+      # ldflags path, and both binaries answer --version. A looping
+      # main must not hang CI, so the smoke is --version only.
+      - name: make build + smoke-run the binaries
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          devenv shell -- bash -c '
+            set -e
+            make build
+            bin/guild --version
+            bin/guildhall --version
+          '
+
+      # The flake.lock half of ci.yml's flake job: the packages
+      # build and the modules' eval checks pass against the lock
+      # `nix flake update` just moved. Without this step a flake
+      # bump that breaks the build or the modules would open a
+      # green-looking PR — the bot's PR triggers no CI of its own.
+      - name: Flake builds and checks (the flake.lock surface)
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          nix build .#guildhall .#guild .#releaseSet
+          nix flake check
+
+      # Green and changed: commit the diff on a dated branch and
+      # open the PR. A same-day re-run finds the branch already on
+      # the remote and refreshes the open PR instead of opening a
+      # second one. The commit skips the git hooks: the gate above
+      # already ran what they would check.
+      - name: Open the update PR
+        id: pr
+        if: success() && steps.changed.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stamp=$(date -u +%Y-%m-%d)
+          branch="deps/weekly-$(date -u +%Y%m%d)"
+          re_run=""
+          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add -A
+
+          # The body reads the staged diff, so it lists everything
+          # the commit carries — including untracked files.
+          {
+            echo "The scheduled \`deps\` job (#456) moved the nix inputs and the"
+            echo "Go modules, ran the gate on the result, and opened this PR"
+            echo "only because it passed. The gate is the list below."
+            echo
+            echo "### What changed"
+            echo
+            echo '```'
+            git diff --cached --stat
+            echo '```'
+            if ! git diff --cached --quiet -- go.mod; then
+              echo
+              echo "Module moves in go.mod:"
+              echo
+              echo '```'
+              git diff --cached --unified=0 -- go.mod | grep -E '^[+-][^+-]' || true
+              echo '```'
+            fi
+            echo
+            echo "### Gate results"
+            echo
+            echo "The gate ran on this exact tree in the [workflow run]($run_url):"
+            echo
+            echo "- build (\`go build ./...\`) — pass"
+            echo "- \`go vet ./...\` — pass"
+            echo "- gofmt — pass"
+            echo "- windows cross-compile (guild, guildhall) — pass"
+            echo "- \`go test ./... -race -shuffle=on\` — pass"
+            echo "- coverage gate (100% statements, #438) — pass"
+            echo "- golangci-lint — pass"
+            echo "- \`make build\` + \`--version\` smoke — pass"
+            echo "- flake builds and check (the flake.lock surface) — pass"
+            echo
+            echo "### Checks on this PR"
+            echo
+            echo "GitHub does not trigger workflows for a PR opened with the"
+            echo "default \`GITHUB_TOKEN\`, so this PR shows no checks. The gate"
+            echo "above ran on the head commit before the PR opened; the lane"
+            echo "matrix is not mirrored and runs on the push to main. Push any"
+            echo "commit to this branch to re-run the normal CI."
+          } > /tmp/pr-body.md
+
+          # GitHub keeps one PR per head:base pair — a create 422s
+          # when any PR (open, closed, or merged) exists for it.
+          # Check the state before committing: merged means this
+          # week's update already landed, and the branch needs a
+          # fresh name.
+          pr_json=$(gh pr list --head "$branch" --state all --json number,state)
+          pr_number=$(printf '%s' "$pr_json" | jq -r '.[0].number // empty')
+          pr_state=$(printf '%s' "$pr_json" | jq -r '.[0].state // empty')
+          if [ "$pr_state" = "MERGED" ]; then
+            re_run=" — re-run $(date -u +%H%M%S)"
+            branch="${branch}-$(date -u +%H%M%S)"
+            git branch -m "$branch"
+            pr_number=""
+            pr_state=""
+          fi
+
+          git commit --no-verify \
+            -m "Update the nix inputs and the Go modules ($stamp)" \
+            -m "Run by the scheduled deps job (#456): nix flake update, devenv update, go get -u ./..., go mod tidy, sqlc generate. The gate passed on this tree before the branch was pushed."
+
+          # An earlier run may have left the branch on the remote.
+          # Bot commits are safe to overwrite; a human commit on the
+          # branch is not — refuse rather than discard it.
+          if git fetch origin "$branch" 2>/dev/null; then
+            # Author or committer non-bot counts as human: an amended
+            # bot commit keeps the bot author and changes the
+            # committer, and the guard must see it.
+            human=$(git log --format='%an|%cn' HEAD..FETCH_HEAD \
+              | grep -vc '^github-actions\[bot\]|github-actions\[bot\]$' || true)
+            if [ "$human" -gt 0 ]; then
+              echo "origin/$branch carries human commits — refusing to overwrite" >&2
+              exit 1
+            fi
+          fi
+          git push --force -u origin "$branch"
+
+          if [ "$pr_state" = "OPEN" ]; then
+            gh pr edit "$pr_number" --body-file /tmp/pr-body.md
+            echo "refreshed the open PR #$pr_number"
+          elif [ "$pr_state" = "CLOSED" ]; then
+            gh pr reopen "$pr_number"
+            gh pr edit "$pr_number" --body-file /tmp/pr-body.md
+            echo "reopened and refreshed PR #$pr_number"
+          else
+            pr_url=$(gh pr create --head "$branch" --base main \
+              --title "Weekly dependency update ($stamp)${re_run}" \
+              --body-file /tmp/pr-body.md)
+            pr_number=${pr_url##*/}
+            echo "opened PR #$pr_number"
+          fi
+          echo "number=$pr_number" >> "$GITHUB_OUTPUT"
+
+      # The blocked issue closes itself on the first green run —
+      # whether that run opened a PR or found nothing outdated.
+      - name: Clear the blocked issue on a green run
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLOCKED_TITLE: Weekly dependency update is blocked
+        run: |
+          set -euo pipefail
+          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          existing=$(gh issue list --state open --search '"Weekly dependency update is blocked" in:title' \
+            --json number,title \
+            --jq '[.[] | select(.title == env.BLOCKED_TITLE)] | .[0].number // empty')
+          if [ -z "$existing" ]; then
+            echo "no blocked issue is open"
+            exit 0
+          fi
+          if [ -n "${{ steps.pr.outputs.number }}" ]; then
+            note="Green run: $run_url ($(date -u +%Y-%m-%d)). The update PR is #${{ steps.pr.outputs.number }}. Closing."
+          else
+            note="Green run: $run_url ($(date -u +%Y-%m-%d)) — nothing outdated, no PR needed. Closing."
+          fi
+          gh issue close "$existing" --comment "$note"
+
+      # Red: file the blocked issue, or comment on the open one.
+      # The run link carries the failing step; the issue closes
+      # itself on the first green run above.
+      - name: File or update the blocked issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLOCKED_TITLE: Weekly dependency update is blocked
+        run: |
+          set -euo pipefail
+          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          existing=$(gh issue list --state open --search '"Weekly dependency update is blocked" in:title' \
+            --json number,title \
+            --jq '[.[] | select(.title == env.BLOCKED_TITLE)] | .[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" \
+              --body "Still failing: $run_url ($(date -u +%Y-%m-%d))."
+            exit 0
+          fi
+          {
+            if [ -n "${{ steps.pr.outputs.number }}" ]; then
+              echo "The gate passed and PR #${{ steps.pr.outputs.number }} opened,"
+              echo "but a later step of the run failed: $run_url ($(date -u +%Y-%m-%d))."
+            else
+              echo "The weekly dependency update job failed: $run_url ($(date -u +%Y-%m-%d))."
+              echo
+              echo "This run opened no PR. The run log names the failing step."
+              echo "The common shapes of failure:"
+              echo
+              echo "- a module bump needs a newer Go than the nix toolchain"
+              echo "  provides — the bump waits for a lock that carries it"
+              echo "  (#456's constraint);"
+              echo "- a gate (build, windows cross, vet, gofmt, tests,"
+              echo "  coverage, lint, smoke, flake) is red on the updated tree."
+            fi
+            echo
+            echo "The issue closes itself when a later run is green."
+          } > /tmp/blocked.md
+          # The dependencies label keeps the issue findable; the
+          # fallback covers a run where the label is missing.
+          if ! gh issue create --title "$BLOCKED_TITLE" \
+            --body-file /tmp/blocked.md --label dependencies 2>/dev/null; then
+            gh issue create --title "$BLOCKED_TITLE" --body-file /tmp/blocked.md
+          fi

@@ -21,7 +21,11 @@
   # (in this shell — same pinned version in dev and CI) is the only
   # way to change it. CI fails the build when the committed code is
   # stale, so drift cannot ship.
-  packages = [ pkgs.sqlc ];
+  #
+  # golangci-lint joins the shell's PATH for the deps workflow's
+  # lint gate (#456); the golangci-lint git hook below runs this
+  # same package.
+  packages = [ pkgs.sqlc pkgs.golangci-lint ];
 
   # The phase-0 inner loop: guildhall, guild, and a mock engine.
   # All three are live (issues #8, #12, #16, #17): the guildhall
