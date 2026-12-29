@@ -28,6 +28,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -210,18 +211,20 @@ func TestAuthedBootWithoutSeedsBoots(t *testing.T) {
 	cfg := serverCfg{addr: addr, ledgerPath: ledgerPath, auth: true}
 	done := make(chan int, 1)
 	go func() { done <- runServer(cfg) }()
-	var up bool
-	for i := 0; i < 100; i++ {
-		if _, err := http.Get("http://" + addr + "/v1/models"); err == nil {
-			up = true
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if !up {
-		t.Fatal("the authed, unseeded hall never came up — the ledger is " +
-			"the credential store, and no seed file is required")
-	}
+	testutil.Poll(
+		t,
+		"the authed, unseeded hall to come up — the ledger is "+
+			"the credential store, and no seed file is required",
+		2*time.Second,
+		func() bool {
+			resp, err := http.Get("http://" + addr + "/v1/models")
+			if err != nil {
+				return false
+			}
+			_ = resp.Body.Close()
+			return true
+		},
+	)
 
 	resp, err := http.Get("http://" + addr + "/v1/models")
 	if err != nil {

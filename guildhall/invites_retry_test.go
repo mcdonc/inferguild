@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/mail"
+	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 type greylistSender struct {
@@ -98,13 +99,8 @@ func TestInviteMailRetryDoesNotBlockTheHandler(t *testing.T) {
 	}
 	// The first attempt did fire: the send rides its own
 	// goroutine, and the loop's first knock reaches the relay.
-	deadline := time.Now().Add(5 * time.Second)
-	for grey.callCount() < 1 {
-		if time.Now().After(deadline) {
-			t.Fatal("the soft-rejecting relay was never contacted")
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testutil.Poll(t, "the soft-rejecting relay to be contacted",
+		5*time.Second, func() bool { return grey.callCount() >= 1 })
 }
 
 // TestInviteMailSuccessLineRidesTheSend pins the log line's new
@@ -129,12 +125,8 @@ func TestInviteMailSuccessLineRidesTheSend(t *testing.T) {
 	if msg.to != "<cy@example.com>" {
 		t.Fatalf("the relay accepted mail to %q", msg.to)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(sink.String(), "invite mailed") {
-		if time.Now().After(deadline) {
-			t.Fatalf("no success line after the relay accepted:\n%s",
-				sink.String())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.Poll(t, "the success line after the relay accepted",
+		5*time.Second, func() bool {
+			return strings.Contains(sink.String(), "invite mailed")
+		})
 }

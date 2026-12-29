@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
 	"github.com/mcdonc/inferguild/internal/membertoken"
+	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 // fakeSender records what the mint sent; fail makes every Send
@@ -65,17 +67,12 @@ func (f *fakeSender) snapshot() (to []string, subject, body string) {
 // a fact: the mint's send rides its own goroutine (#323).
 func (f *fakeSender) waitCalls(t *testing.T, n int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if f.callCount() >= n {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("sender took %d sends; want %d",
-				f.callCount(), n)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	testutil.Poll(
+		t,
+		fmt.Sprintf("the sender to take %d sends", n),
+		5*time.Second,
+		func() bool { return f.callCount() >= n },
+	)
 }
 
 func inviteHall(
@@ -167,32 +164,28 @@ func inviteMux(
 		if err != nil {
 			t.Fatalf("Genesis: %v", err)
 		}
-		deadline := time.Now().Add(5 * time.Second)
-		for {
-			tenured := true
-			for _, m := range members {
-				joined, _, _, err := led.MemberFacts(ctx, m)
-				if err != nil {
-					t.Fatalf("MemberFacts(%s): %v", m, err)
+		testutil.Poll(
+			t,
+			fmt.Sprintf(
+				"the fixture's members to clear the %g%% tenure gate", pct),
+			5*time.Second,
+			func() bool {
+				tenured := true
+				for _, m := range members {
+					joined, _, _, err := led.MemberFacts(ctx, m)
+					if err != nil {
+						t.Fatalf("MemberFacts(%s): %v", m, err)
+					}
+					if time.Since(joined) < invite.Threshold(
+						pct, time.Since(genesis), limits.SponsorMaxWait,
+					) {
+						tenured = false
+						break
+					}
 				}
-				if time.Since(joined) < invite.Threshold(
-					pct, time.Since(genesis), limits.SponsorMaxWait,
-				) {
-					tenured = false
-					break
-				}
-			}
-			if tenured {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf(
-					"the fixture's members never cleared the %g%% tenure gate",
-					pct,
-				)
-			}
-			time.Sleep(2 * time.Millisecond)
-		}
+				return tenured
+			},
+		)
 	}
 	isurf := &inviteSurface{
 		memberTokens: memberTokens, led: led, base: "http://hall.example",

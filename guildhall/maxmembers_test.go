@@ -18,6 +18,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 func capHall(
@@ -52,28 +53,22 @@ func capHall(
 	if err != nil {
 		t.Fatalf("Genesis: %v", err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		tenured := true
-		for _, m := range names {
-			joined, _, _, err := led.MemberFacts(ctx, m)
-			if err != nil {
-				t.Fatalf("MemberFacts(%s): %v", m, err)
+	testutil.Poll(t, "the fixture's members to clear the 10% gate",
+		5*time.Second, func() bool {
+			tenured := true
+			for _, m := range names {
+				joined, _, _, err := led.MemberFacts(ctx, m)
+				if err != nil {
+					t.Fatalf("MemberFacts(%s): %v", m, err)
+				}
+				if time.Since(joined) <
+					invite.Threshold(10, time.Since(genesis), 0) {
+					tenured = false
+					break
+				}
 			}
-			if time.Since(joined) <
-				invite.Threshold(10, time.Since(genesis), 0) {
-				tenured = false
-				break
-			}
-		}
-		if tenured {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the fixture's members never cleared the 10% gate")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+			return tenured
+		})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	isurf := &inviteSurface{
 		memberTokens: memberTokens, led: led, base: "http://hall.example",

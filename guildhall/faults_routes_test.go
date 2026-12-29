@@ -323,6 +323,8 @@ func TestFleetRouteBindsNodes(t *testing.T) {
 	if err := conn.Write(wctx, websocket.MessageText, hb); err != nil {
 		t.Fatalf("hello: %v", err)
 	}
+	// Let the hub process the hello before the token and the fleet
+	// reads land.
 	time.Sleep(200 * time.Millisecond)
 	tok := mustMemberToken(t, mt, "ada")
 	get := func() int {

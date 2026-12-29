@@ -19,6 +19,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
 	"github.com/mcdonc/inferguild/internal/membertoken"
+	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 // The invitation surface's fault arms (#443): wrong-method guards,
@@ -348,16 +349,10 @@ func TestBadgesRefuseAllUnderFaults(t *testing.T) {
 
 	// A healthy read first — waited past the tenure gate the way
 	// a real guild's age does.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if b := isurf.badgesOf(ctx, "ada"); b.CanInvite {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the fixture's member never cleared the tenure gate")
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	testutil.Poll(t, "the fixture's member to clear the tenure gate",
+		5*time.Second, func() bool {
+			return isurf.badgesOf(ctx, "ada").CanInvite
+		})
 
 	// The genesis read fails.
 	exec(t, db, "PRAGMA foreign_keys=OFF; DROP TABLE journal")

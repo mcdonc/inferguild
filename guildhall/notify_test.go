@@ -15,6 +15,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -246,13 +247,10 @@ func TestFounderMailDeadRelay(t *testing.T) {
 	intake := proposalIntakeOf(nodes, led, log, fm)
 	intake("n_daemon", laneFrame())
 
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(sink.String(), "founder notice failed") {
-		if time.Now().After(deadline) {
-			t.Fatalf("no warning line for the dead relay:\n%s", sink.String())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.Poll(t, "the warning line for the dead relay", 5*time.Second,
+		func() bool {
+			return strings.Contains(sink.String(), "founder notice failed")
+		})
 
 	p, err := led.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
 	if err != nil || p == nil {
@@ -279,17 +277,11 @@ func TestFounderMailOff(t *testing.T) {
 	var fm *founderMail
 	intake := proposalIntakeOf(nodes, led, discardLogger(), fm)
 	intake("n_daemon", laneFrame())
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		p, err := led.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
-		if err == nil && p != nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the off-shape intake never queued the draft")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.Poll(t, "the off-shape intake to queue the draft",
+		5*time.Second, func() bool {
+			p, err := led.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
+			return err == nil && p != nil
+		})
 }
 
 func TestNotifyValidate(t *testing.T) {

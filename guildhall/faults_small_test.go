@@ -17,6 +17,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -483,8 +484,14 @@ func TestBackupDirArmsAndLoopTick(t *testing.T) {
 	t.Cleanup(func() { _ = led.Close() })
 	cfg := serverCfg{backupDir: filepath.Join(dir, "bak"),
 		backupInterval: 10 * time.Millisecond}
-	cancel, done := startBackupLoop(led, cfg, discardLogger())
-	time.Sleep(80 * time.Millisecond)
+	// The backup dir was never ensured, so every snapshot fails —
+	// the loop's error line is the observable that it ticks.
+	var sink lockedBuffer
+	cancel, done := startBackupLoop(led, cfg, bufferLogger(&sink))
+	testutil.Poll(t, "the loop to tick", 5*time.Second,
+		func() bool {
+			return strings.Contains(sink.String(), "snapshot failed")
+		})
 	cancel()
 	select {
 	case <-done:

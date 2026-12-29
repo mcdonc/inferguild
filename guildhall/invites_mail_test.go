@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/mail"
+	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 func TestInviteMailLane(t *testing.T) {
@@ -145,14 +146,10 @@ func TestMailPosture(t *testing.T) {
 	if status != http.StatusCreated || !strings.Contains(body, `"code"`) {
 		t.Fatalf("dead-relay mint: %d %s", status, body)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(sink.String(), "invite mail failed") {
-		if time.Now().After(deadline) {
-			t.Fatalf("no error line for the dead relay:\n%s",
-				sink.String())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	testutil.Poll(t, "the error line for the dead relay", 5*time.Second,
+		func() bool {
+			return strings.Contains(sink.String(), "invite mail failed")
+		})
 	var att struct {
 		ID int64 `json:"id"`
 	}
