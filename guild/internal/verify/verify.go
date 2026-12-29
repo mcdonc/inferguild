@@ -132,7 +132,10 @@ type Store struct {
 	// catalogs, and the worker's stamp writes stop. The daemon
 	// closes the store when its loops stop, so a pass still
 	// running at that moment banks nothing into a state dir the
-	// daemon has left (#478).
+	// daemon has left (#478). The worker goroutine itself keeps
+	// running — Close silences it, it does not join it (#478
+	// review); a queued job is still applied in memory, it just
+	// banks no stamps.
 	closed bool
 
 	mu      sync.Mutex
@@ -258,10 +261,16 @@ func New(cfg Config) (*Store, error) {
 	return s, nil
 }
 
-// Close stops the store. It refuses new catalogs, and every stamp
-// write after the call is suppressed: a pass still in flight
-// finishes its checks and moves the in-memory sets, but banks no
-// stamps. The daemon closes the store when its loops stop, so the
+// Close stops the store's writes. It refuses catalogs that arrive
+// after the call, and every stamp write after it is suppressed: a
+// pass still in flight finishes its checks and moves the in-memory
+// sets, but banks no stamps. (A snapshot already past the gate when
+// Close lands can still be accepted and applied in memory; only its
+// stamp write is suppressed.) The worker goroutine is not joined —
+// it drains whatever is queued and then parks until the process
+// exits; Close silences it rather than stopping it, because joining
+// it would make shutdown wait out a possibly-gigabyte hash in
+// flight. The daemon closes the store when its loops stop, so the
 // last persist cannot land in a state dir the daemon has left
 // (#478) — in the tests that run the daemon in-process, that late
 // write races the temp dir's cleanup.
@@ -414,6 +423,10 @@ func (s *Store) apply(job catalogJob) {
 	s.mu.Lock()
 	superseded := job.version < s.version ||
 		(job.version == s.version && job.signature != s.signature)
+	// The accepted version is read under the same lock as the
+	// superseded check: the log line below runs after the unlock,
+	// and SetCatalog moves version under mu (#478 review).
+	accepted := s.version
 	if !superseded {
 		if !sameVerified(s.verified, verified) {
 			s.gen++
@@ -440,7 +453,7 @@ func (s *Store) apply(job catalogJob) {
 
 	if superseded {
 		s.log.Info("catalog pass superseded; results dropped",
-			"catalog_version", job.version, "accepted_version", s.version)
+			"catalog_version", job.version, "accepted_version", accepted)
 		return
 	}
 	s.log.Info("catalog verified",

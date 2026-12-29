@@ -61,8 +61,8 @@ buildGoModule {
 
     if [ "$status" != "0" ]; then
       echo "===== failing-test digest (full output: go-test-output.log) ====="
-      grep -E '^(--- FAIL|panic:|FAIL)' go-test-output.log | tail -8
-      grep -E '^    [^ ].*_test\.go:[0-9]+:' go-test-output.log | tail -12
+      grep -E '^( *--- FAIL|panic:|FAIL)' go-test-output.log | tail -8
+      grep -E '^ +[^ ].*_test\.go:[0-9]+:' go-test-output.log | tail -12
       echo "===== end of digest ====="
       exit "$status"
     fi
