@@ -230,8 +230,8 @@ func (f engineFile) hasDeclaredModel() bool {
 // required when any model is declared, and otherwise optional. When
 // present it must be whole: a name, a backend, and a memory model the
 // hub accepts (discrete or unified, internal/hub/session.go). VRAM is
-// optional — a member who states none sends zeros, mirroring the rule
-// that a VRAM field is sent only where a source measures it.
+// optional — a member who states none sends zero, the honest
+// unstated value.
 func (f engineFile) validateGPU(path string) error {
 	g := f.GPU
 	if g == nil {

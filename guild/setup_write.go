@@ -165,6 +165,15 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 		return nil, err
 	}
 	entry := catalogEntryOf(pc, linked, in.id)
+	// The byte floor's answer to the declared lane (#481): an
+	// entry that blesses bytes is a bytes contract, and a config
+	// that claims none cannot serve it. The guard runs before the
+	// prefill — the prefill would promote a sole set's container
+	// onto the spec and bury this remedy under the half-lane
+	// refusal, whose path remedy a box member cannot follow.
+	if spec.Container == "" && spec.Path == "" && entryHasBytes(entry) {
+		return nil, refuseDeclaredAgainstBytes(entry)
+	}
 	prefillFromEntry(entry, &spec, res)
 	// The lane facts refuse first: a config the daemon refuses to
 	// produce (#147) never reaches the comparison, and the declared-
@@ -598,10 +607,11 @@ func compareEntry(
 	// set, so the blessed words alone arbitrate. A file-less entry
 	// with matching words is the lane's own blessed shape — the
 	// re-attach and the idempotent re-run land here. An entry that
-	// blesses artifact sets refuses: its contract is bytes, and a
-	// lane that claims none cannot serve it.
+	// blesses bytes refuses (the write-path guard usually answers
+	// first; this branch holds the same floor): its contract is
+	// bytes, and a lane that claims none cannot serve it.
 	if spec.Container == "" {
-		if len(entry.Artifacts) > 0 {
+		if entryHasBytes(entry) {
 			return nil, refuseDeclaredAgainstBytes(entry)
 		}
 		v, werr := judgeWords(entry, spec)
@@ -609,9 +619,8 @@ func compareEntry(
 			return nil, werr
 		}
 		// The declared lane has no bytes to arbitrate a divergent
-		// quant: the entry's word governs, as it does at serve time
-		// (#147). judgeWords' quant arm warns (the hash lane's
-		// "bytes arbitrate" reasoning); here it is a refusal.
+		// quant: the entry's word governs, and checkWords refuses
+		// the same divergence at serve time (#147).
 		if entry.Quant != "" && spec.Quant != "" &&
 			!strings.EqualFold(entry.Quant, spec.Quant) {
 			return nil, fmt.Errorf(
@@ -665,22 +674,26 @@ func refuseUnblessedContainer(
 }
 
 // refuseDeclaredAgainstBytes is the declared lane's mirror of
-// refuseUnblessedContainer: the accepted entry blesses artifact
-// sets, so the byte floor (#147) stands. A declared model claims
-// no bytes, so it cannot serve an entry whose contract is bytes.
-// The member attaches with a path and hashes the set, or the
-// founder re-blesses.
+// refuseUnblessedContainer: the accepted entry is a bytes contract
+// (artifact sets, or the legacy files manifest), so the byte floor
+// (#147) stands. A declared model claims no bytes, so it cannot
+// serve an entry whose contract is bytes. The member attaches with
+// a path and hashes the set, or the founder re-blesses.
 func refuseDeclaredAgainstBytes(entry protocol.ModelEntry) error {
+	what := "a files manifest"
 	formats := make([]string, 0, len(entry.Artifacts))
 	for i := range entry.Artifacts {
 		formats = append(formats, entry.Artifacts[i].Format)
 	}
+	if len(formats) > 0 {
+		what = "artifact sets (" + strings.Join(formats, ", ") + ")"
+	}
 	return fmt.Errorf(
-		"the accepted entry for %s blesses artifact sets (%s) — the "+
+		"the accepted entry for %s blesses %s — the "+
 			"byte floor (#147) stands and the declared lane claims no "+
 			"bytes: attach the model with --path to hash the blessed "+
 			"set, or ask the founder",
-		entry.ID, strings.Join(formats, ", "))
+		entry.ID, what)
 }
 
 func judgeWords(

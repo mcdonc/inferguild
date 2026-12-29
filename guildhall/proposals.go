@@ -344,6 +344,17 @@ func (q *proposalQueue) viewOf(
 				}
 				continue
 			}
+			if (o.Container == "") != (p.Container == "") {
+				// One draft claims bytes and the other claims
+				// none (#481): they can never match, whatever the
+				// digest compare below would say about a digest
+				// one side does not carry.
+				v.Conflicts = append(v.Conflicts,
+					o.Member+" proposes the same id from the other "+
+						"lane — a draft that claims bytes and one that "+
+						"claims none cannot both bless")
+				continue
+			}
 			if od, ok := catalog.FilesDigest(o.Files); ok &&
 				!strings.EqualFold(od, digest) {
 				v.Conflicts = append(v.Conflicts,
@@ -364,12 +375,12 @@ func declaredEntryConflict(
 	e *protocol.ModelEntry,
 	p *ledger.ModelProposal,
 ) []string {
-	if len(e.Artifacts) > 0 {
+	if len(e.Artifacts) > 0 || len(e.Files) > 0 {
 		return []string{
 			"the catalog already holds " + p.Model +
-				" with an artifact set — a declared draft claims no bytes " +
-				"and cannot match it; deny it or bless it as a namespaced " +
-				"id (--as)",
+				" with a bytes contract — a declared draft claims no " +
+				"bytes and cannot match it; deny it or bless it as a " +
+				"namespaced id (--as)",
 		}
 	}
 	if e.Quant != "" && !strings.EqualFold(e.Quant, p.Quant) ||
@@ -396,7 +407,7 @@ func declaredMerge(
 	id string,
 	doc catalog.Document,
 ) (approveResult, bool) {
-	if len(e.Artifacts) == 0 &&
+	if len(e.Artifacts) == 0 && len(e.Files) == 0 &&
 		(e.Quant == "" || strings.EqualFold(e.Quant, p.Quant)) &&
 		(e.Context == 0 || e.Context == p.Context) {
 		return approveResult{
@@ -415,7 +426,7 @@ func declaredMerge(
 				"shape; the queue row is resolved",
 		}, true
 	}
-	why := "the cataloged entry blesses artifact sets and the " +
+	why := "the cataloged entry is a bytes contract and the " +
 		"proposal claims no bytes"
 	if len(e.Artifacts) == 0 {
 		why = "the cataloged entry's declared facts differ from " +

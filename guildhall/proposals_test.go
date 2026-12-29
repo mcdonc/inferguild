@@ -755,7 +755,7 @@ func TestDeclaredDraftCannotMatchArtifacts(t *testing.T) {
 		t.Fatalf("list body: %v: %s", err, body)
 	}
 	if len(views) != 1 || len(views[0].Conflicts) != 1 ||
-		!strings.Contains(views[0].Conflicts[0], "artifact set") {
+		!strings.Contains(views[0].Conflicts[0], "bytes contract") {
 		t.Fatalf("the declared draft does not see its conflict: %+v", views)
 	}
 
@@ -763,7 +763,7 @@ func TestDeclaredDraftCannotMatchArtifacts(t *testing.T) {
 		"member": "daemon", "model": "glm-4.7-flash",
 	})
 	if status != http.StatusConflict ||
-		!strings.Contains(string(body), "blesses artifact sets") {
+		!strings.Contains(string(body), "bytes contract") {
 		t.Fatalf("approve over artifacts: %d: %s", status, body)
 	}
 }
@@ -807,5 +807,32 @@ func TestDeclaredFactsDifferConflict(t *testing.T) {
 	if status != http.StatusConflict ||
 		!strings.Contains(string(body), "declared facts differ") {
 		t.Fatalf("approve over divergent facts: %d: %s", status, body)
+	}
+}
+
+// TestQueueShowsMixedLaneCollision pins the queue's answer to a
+// declared draft and a measured draft of one id (#481): one
+// claims bytes and the other claims none, and each view says so
+// — the digest compare alone cannot, with one side carrying no
+// digest.
+func TestQueueShowsMixedLaneCollision(t *testing.T) {
+	s := newSurface(t)
+	s.proposeDeclared("daemon", "qwen3-32b-q4", "q4_k_m", 32768)
+	s.propose("other", "qwen3-32b-q4", 'c', 32768, 1000)
+
+	_, body := s.listProposals()
+	var views []proposalView
+	if err := json.Unmarshal(body, &views); err != nil {
+		t.Fatalf("list body: %v: %s", err, body)
+	}
+	if len(views) != 2 {
+		t.Fatalf("queue holds %d drafts, want 2", len(views))
+	}
+	for i := range views {
+		if len(views[i].Conflicts) != 1 ||
+			!strings.Contains(views[i].Conflicts[0], "cannot both bless") {
+			t.Fatalf("draft %s does not see the lane collision: %+v",
+				views[i].Member, views[i])
+		}
 	}
 }

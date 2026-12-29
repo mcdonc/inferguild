@@ -71,11 +71,12 @@ func TestSetupWriteDeclaredRungMeasuresNothing(t *testing.T) {
 	bootCheck(t, cfgPath)
 }
 
-// declaredEntry is the blessed shape a declared draft produces:
-// the words and the policy, no artifact set (#481).
-func declaredEntry(id string) protocol.ModelEntry {
+// declaredEntry is the blessed shape a declared draft of the
+// suite's own id produces: the words and the policy, no artifact
+// set (#481).
+func declaredEntry() protocol.ModelEntry {
 	return protocol.ModelEntry{
-		ID:      id,
+		ID:      "mock-8b-q4",
 		Quant:   "q4_k_m",
 		Context: 32768,
 	}
@@ -90,7 +91,7 @@ func declaredEntry(id string) protocol.ModelEntry {
 func TestSetupWriteDeclaredRungReattachesAfterBlessing(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	persistEntry(t, state, declaredEntry("mock-8b-q4"))
+	persistEntry(t, state, declaredEntry())
 	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.container = ""
 		in.path = ""
@@ -106,16 +107,15 @@ func TestSetupWriteDeclaredRungReattachesAfterBlessing(t *testing.T) {
 
 // TestSetupWriteDeclaredRungRefusesEntryWithArtifacts pins the
 // byte floor's answer to the declared lane: an accepted entry that
-// blesses artifact sets is a bytes contract (#147), and a lane
-// that claims none cannot serve it. Two shapes reach the answer:
-// a sole set prefills the container (the half-lane refusal names
-// the fix), and several sets leave the lane declared (the
-// declared refusal names the fix).
+// blesses bytes is a bytes contract (#147), and a lane that claims
+// none cannot serve it. The guard answers before the prefill can
+// promote a sole set's container, and the files-manifest shape —
+// a hand-edited founder file, never a draft's product — answers
+// the same way (#481, #147).
 func TestSetupWriteDeclaredRungRefusesEntryWithArtifacts(t *testing.T) {
-	t.Run("a sole set prefills the container", func(t *testing.T) {
-		state := t.TempDir()
+	declaredRun := func(t *testing.T, state string) error {
+		t.Helper()
 		cfgPath := filepath.Join(state, "engine.json")
-		persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", 7))
 		_, err := writeInto(t, writeInputFor(state, cfgPath,
 			func(in *writeInput) {
 				in.container = ""
@@ -124,15 +124,19 @@ func TestSetupWriteDeclaredRungRefusesEntryWithArtifacts(t *testing.T) {
 				in.gpuBackend = "vulkan"
 				in.gpuMemoryModel = "unified"
 			}))
-		if err == nil ||
-			!strings.Contains(err.Error(), "hash lane needs container and path") {
+		return err
+	}
+	t.Run("a sole set", func(t *testing.T) {
+		state := t.TempDir()
+		persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", 7))
+		if err := declaredRun(t, state); err == nil ||
+			!strings.Contains(err.Error(), "blesses artifact sets") {
 			t.Fatalf("err: %v", err)
 		}
 	})
-	t.Run("several sets refuse the declared lane", func(t *testing.T) {
+	t.Run("several sets", func(t *testing.T) {
 		state := t.TempDir()
-		cfgPath := filepath.Join(state, "engine.json")
-		twoSets := declaredEntry("mock-8b-q4")
+		twoSets := declaredEntry()
 		twoSets.Artifacts = []protocol.ArtifactSet{
 			{Format: "gguf", Files: []protocol.ModelFile{
 				{Name: "mock-8b-q4.gguf", Bytes: 7},
@@ -142,16 +146,20 @@ func TestSetupWriteDeclaredRungRefusesEntryWithArtifacts(t *testing.T) {
 			}},
 		}
 		persistEntry(t, state, twoSets)
-		_, err := writeInto(t, writeInputFor(state, cfgPath,
-			func(in *writeInput) {
-				in.container = ""
-				in.path = ""
-				in.gpuName = "Radeon 780M"
-				in.gpuBackend = "vulkan"
-				in.gpuMemoryModel = "unified"
-			}))
-		if err == nil ||
+		if err := declaredRun(t, state); err == nil ||
 			!strings.Contains(err.Error(), "blesses artifact sets") {
+			t.Fatalf("err: %v", err)
+		}
+	})
+	t.Run("a files manifest with no artifact sets", func(t *testing.T) {
+		state := t.TempDir()
+		filesOnly := declaredEntry()
+		filesOnly.Files = []protocol.ModelFile{
+			{Name: "mock-8b-q4.gguf", Bytes: 7},
+		}
+		persistEntry(t, state, filesOnly)
+		if err := declaredRun(t, state); err == nil ||
+			!strings.Contains(err.Error(), "blesses a files manifest") {
 			t.Fatalf("err: %v", err)
 		}
 	})
@@ -163,7 +171,7 @@ func TestSetupWriteDeclaredRungRefusesEntryWithArtifacts(t *testing.T) {
 func TestSetupWriteDeclaredRungRefusesQuantDivergence(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	persistEntry(t, state, declaredEntry("mock-8b-q4"))
+	persistEntry(t, state, declaredEntry())
 	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.container = ""
 		in.path = ""
