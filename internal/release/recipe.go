@@ -220,7 +220,9 @@ box's gpu goes out in the node's advertisement, not the draft.
 An engine that demands an API key joins the same way. Name the key
 with ` + "`--engine-api-key-env <VAR>`" + `. The variable holds the key in the
 engine's launcher. The config records ` + "`$VAR`" + `, so the secret stays
-off the command line and out of the file.
+off the command line and out of the file. The config may also carry
+` + "`api_key_file`" + `, a path holding the key. Where both stand,
+` + "`api_key`" + ` wins.
 
 The probe and the context derivation do not carry the key. They
 will not reach a protected engine on their own. Read the model id

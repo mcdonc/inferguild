@@ -98,11 +98,19 @@ type ModelSpec struct {
 
 	// APIKey is the credential this model's engine process demands
 	// (#153), resolved at config load: the model's own api_key, else
-	// the config's top-level one, with $VAR interpolated. Empty means
-	// the engine takes no credential and the beadle stamps no header.
-	// It is transport detail, the same class as URL: it never enters
-	// the advertisement, the proposal, or any wire frame.
+	// its api_key_file, else the config's top-level api_key, else its
+	// top-level api_key_file. A $VAR api_key is interpolated. Empty
+	// means the engine takes no credential and the beadle stamps no
+	// header. It is transport detail, the same class as URL: it never
+	// enters the advertisement, the proposal, or any wire frame.
 	APIKey string `json:"api_key,omitempty"`
+
+	// APIKeyFile names a file holding this model's engine credential,
+	// read at config load and trimmed of surrounding whitespace. It is
+	// the file counterpart of APIKey: when both stand on the same
+	// level, api_key wins. Like APIKey it is transport detail and
+	// never goes on the wire.
+	APIKeyFile string `json:"api_key_file,omitempty"`
 
 	// Container is the hash lane (#89): the catalog artifact set's
 	// format the member's engine loads — "safetensors" (the index

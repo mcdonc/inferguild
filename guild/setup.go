@@ -277,6 +277,10 @@ var setupSchemaExample = `{
   "notes": {
     "identity": "the engine's label; first word = the family the club records",
     "url": "shared engine base URL; a model's own url overrides it (#81)",
+    "api_key": "the engine credential; a literal key or $VAR naming ` +
+	`an environment variable; a model's own api_key overrides it (#153)",
+    "api_key_file": "a file whose contents are the key, trimmed; ` +
+	`api_key wins where both stand on a level (#153)",
     "parallel": "engine concurrency when the engine speaks no /slots ` +
 	`(#82); match the running number (max-num-seqs, --parallel), never ` +
 	`the queue acceptance (#382); the daemon gates jobs on the same ` +

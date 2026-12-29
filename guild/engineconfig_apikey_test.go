@@ -1,13 +1,17 @@
 package main
 
 // The credential resolution (#153): api_key lives in the engine
-// config with the URL, resolves per model (the model's own, else the
-// top-level), and $VAR names an environment variable so the secret
-// stays in the engine's launcher. These tests pin the resolution and
-// the refusal: an unset variable is a boot refusal, not a silent
-// empty credential that would surface later as a confusing 401.
+// config with the URL, resolves per model (the model's own api_key,
+// then its api_key_file, then the top-level pair), and $VAR names an
+// environment variable so the secret stays in the engine's launcher.
+// api_key_file reads the key from a file, trimmed of whitespace. These
+// tests pin the resolution, the precedence, and the refusal: an unset
+// variable or an unreadable file is a boot refusal, not a silent empty
+// credential that would surface later as a confusing 401.
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/mcdonc/inferguild/guild/internal/engine"
@@ -100,4 +104,91 @@ func TestResolveAPIKeysNoCredential(t *testing.T) {
 				m.ID, m.APIKey)
 		}
 	}
+}
+
+func TestResolveAPIKeysFromFile(t *testing.T) {
+	dir := t.TempDir()
+	top := writeKeyFile(t, dir, "top.key", "sk-top-file\n")
+	own := writeKeyFile(t, dir, "own.key", "sk-own-file")
+	f := engineFile{
+		APIKeyFile: top,
+		Models: []engine.ModelSpec{
+			{ID: "inherits-top-file"},
+			{ID: "own-file", APIKeyFile: own},
+		},
+	}
+	got, err := f.resolveAPIKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"inherits-top-file": "sk-top-file",
+		"own-file":          "sk-own-file",
+	}
+	for _, m := range got {
+		if m.APIKey != want[m.ID] {
+			t.Errorf("model %q APIKey = %q, want %q",
+				m.ID, m.APIKey, want[m.ID])
+		}
+	}
+}
+
+func TestResolveAPIKeyPrecedence(t *testing.T) {
+	dir := t.TempDir()
+	topFile := writeKeyFile(t, dir, "top.key", "sk-top-file")
+	ownFile := writeKeyFile(t, dir, "own.key", "sk-own-file")
+	f := engineFile{
+		APIKey:     "sk-top-literal",
+		APIKeyFile: topFile,
+		Models: []engine.ModelSpec{
+			{ID: "own-key-wins", APIKey: "sk-own-lit", APIKeyFile: ownFile},
+			{ID: "own-file-wins", APIKeyFile: ownFile},
+			{ID: "inherits-top"},
+		},
+	}
+	got, err := f.resolveAPIKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"own-key-wins":  "sk-own-lit",
+		"own-file-wins": "sk-own-file",
+		"inherits-top":  "sk-top-literal",
+	}
+	for _, m := range got {
+		if m.APIKey != want[m.ID] {
+			t.Errorf("model %q APIKey = %q, want %q",
+				m.ID, m.APIKey, want[m.ID])
+		}
+	}
+}
+
+func TestResolveAPIKeysUnreadableFileRefuses(t *testing.T) {
+	f := engineFile{
+		APIKeyFile: filepath.Join(t.TempDir(), "missing.key"),
+		Models:     []engine.ModelSpec{{ID: "a"}},
+	}
+	if _, err := f.resolveAPIKeys(); err == nil {
+		t.Fatal("an unreadable api_key_file was not refused at load")
+	}
+}
+
+func TestReadAPIKeyFileTrims(t *testing.T) {
+	path := writeKeyFile(t, t.TempDir(), "k.key", "  sk-trimmed  \n")
+	got, err := readAPIKeyFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "sk-trimmed" {
+		t.Fatalf("readAPIKeyFile = %q, want %q", got, "sk-trimmed")
+	}
+}
+
+func writeKeyFile(t *testing.T, dir, name, content string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

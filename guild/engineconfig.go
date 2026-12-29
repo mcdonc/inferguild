@@ -39,12 +39,16 @@ type engineFile struct {
 	// APIKey is the top-level engine credential (#153): the key every
 	// attached model resolves to unless it names its own. It may name
 	// an environment variable ($VAR), so the secret stays in the
-	// engine's own launcher. Endpoint and credential live together,
-	// here with the URL, because auth is a property of the engine
-	// process exactly like the port is.
-	APIKey  string             `json:"api_key,omitempty"`
-	Command []string           `json:"command"` // refused: attach-only (#110)
-	Models  []engine.ModelSpec `json:"models"`
+	// engine's own launcher. APIKeyFile is its file counterpart: a
+	// path whose contents are the key, trimmed of surrounding
+	// whitespace. When both stand on the same level, api_key wins.
+	// Endpoint and credential live together, here with the URL,
+	// because auth is a property of the engine process exactly like
+	// the port is.
+	APIKey     string             `json:"api_key,omitempty"`
+	APIKeyFile string             `json:"api_key_file,omitempty"`
+	Command    []string           `json:"command"` // refused: attach-only (#110)
+	Models     []engine.ModelSpec `json:"models"`
 
 	// Parallel is attach mode's engine-level concurrency (#82): the
 	// slots_free the advertisement carries when the engine speaks no
@@ -112,22 +116,19 @@ func loadEngineConfig(path string) (engineFile, error) {
 }
 
 // resolveAPIKeys is the runtime half of #153's credential. It returns
-// the model list with each model's api_key resolved: the model's own,
-// else the top-level one, with $VAR interpolated. A value naming an
-// unset variable refuses here, at config load — the daemon cannot
-// reach an auth'd engine without the key, and a silent empty
-// credential would surface later as a confusing 401. The on-disk
-// engineFile keeps its raw values, so a config the daemon rewrites
-// (a delist, say) carries the variable name, never the secret the
-// variable holds.
+// the model list with each model's api_key resolved: the model's own
+// api_key, else its api_key_file, else the top-level api_key, else the
+// top-level api_key_file. A $VAR value is interpolated, and an unset
+// variable refuses here, at config load — the daemon cannot reach an
+// auth'd engine without the key, and a silent empty credential would
+// surface later as a confusing 401. An unreadable key file refuses the
+// same way. The on-disk engineFile keeps its raw values, so a config
+// the daemon rewrites (a delist, say) carries the variable name or the
+// file path, never the secret.
 func (f engineFile) resolveAPIKeys() ([]engine.ModelSpec, error) {
 	out := make([]engine.ModelSpec, len(f.Models))
 	for i, m := range f.Models {
-		raw := m.APIKey
-		if raw == "" {
-			raw = f.APIKey
-		}
-		key, err := interpolateAPIKey(raw)
+		key, err := f.resolveModelKey(m)
 		if err != nil {
 			return nil, fmt.Errorf("model %q: %w", m.ID, err)
 		}
@@ -135,6 +136,40 @@ func (f engineFile) resolveAPIKeys() ([]engine.ModelSpec, error) {
 		out[i] = m
 	}
 	return out, nil
+}
+
+// resolveModelKey resolves one model's credential. The sources are
+// tried in order: the model's own api_key, then its api_key_file, then
+// the top-level api_key, then the top-level api_key_file. api_key
+// overrides api_key_file at the same level, and the model's own source
+// overrides the top-level one. A set api_key_file is an explicit
+// choice of source: an empty file yields an empty key and does not
+// fall through to the next source.
+func (f engineFile) resolveModelKey(m engine.ModelSpec) (string, error) {
+	if m.APIKey != "" {
+		return interpolateAPIKey(m.APIKey)
+	}
+	if m.APIKeyFile != "" {
+		return readAPIKeyFile(m.APIKeyFile)
+	}
+	if f.APIKey != "" {
+		return interpolateAPIKey(f.APIKey)
+	}
+	if f.APIKeyFile != "" {
+		return readAPIKeyFile(f.APIKeyFile)
+	}
+	return "", nil
+}
+
+// readAPIKeyFile reads a key from the named file, trimming surrounding
+// whitespace so a trailing newline does not become part of the secret.
+// An unreadable file refuses the boot, like an unset variable.
+func readAPIKeyFile(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("api_key_file %q: %w", path, err)
+	}
+	return strings.TrimSpace(string(b)), nil
 }
 
 // interpolateAPIKey resolves one raw api_key value. $VAR is the whole

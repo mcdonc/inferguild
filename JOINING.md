@@ -277,10 +277,10 @@ change.
 One requirement sits here. The daemon speaks plain HTTP to your engine.
 An engine that demands an API key can join. Name the key with
 `--engine-api-key-env <VAR>`, where the variable holds the key in
-the engine's launcher. The daemon records `$VAR` in the attach config.
-It resolves the key at boot and stamps it on every engine call. The
-secret never enters the config or the advertisement. An engine with
-no key needs nothing.
+the engine's launcher. Or the attach config may carry `api_key_file`,
+a path whose contents are the key. The daemon resolves the key at
+boot and stamps it on every engine call. The secret never enters the
+config or the advertisement. An engine with no key needs nothing.
 
 The one-liner runs on Linux, on Apple Silicon Macs, and on
 Windows. An Intel Mac

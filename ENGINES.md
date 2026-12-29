@@ -155,14 +155,19 @@ from the advertisement, and the node goes unhealthy with it.
 An engine may demand a credential. The config carries it as
 `api_key`, the same class as the url: transport detail that stays
 on the node. A top-level `api_key` covers every model, and a model
-may name its own for a process that demands a different key. The
-value may name an environment variable, `$LLAMA_KEY`. The secret
-then stays in the engine's launcher, and the config carries the
-name. The installer records the variable with `--engine-api-key-env`.
-The daemon resolves the key at config load and stamps it as
-`Authorization: Bearer` on every engine call. A variable that names
-nothing refuses the boot. The key appears in no advertisement, no
-proposal, and no guildhall store.
+may name its own for a process that demands a different key.
+
+The key comes one of two ways. The value may name an environment
+variable, `$LLAMA_KEY`. The secret stays in the engine's launcher
+and the config carries the name. Or the config may name
+`api_key_file`, a path whose contents are the key. The daemon reads
+it at config load and trims it. Where both stand, `api_key` wins.
+
+The installer records the variable with `--engine-api-key-env`.
+The daemon stamps the resolved key as `Authorization: Bearer` on
+every engine call. A variable that names nothing, or a file that
+cannot be read, refuses the boot. The key appears in no
+advertisement, no proposal, and no guildhall store.
 
 One caveat is the member's to weigh. The engine cannot tell the
 member's own calls from guild calls. Both carry the same key. An
