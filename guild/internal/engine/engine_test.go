@@ -93,6 +93,32 @@ func testProbe(dev gpu.Device) protocol.GPUReport {
 	}
 }
 
+// TestGPUOverrideReplacesProbe pins the appliance lane (#481): when
+// the config carries a declared gpu, it is the advertisement's gpu
+// object, full stop — the probe never runs, so the host's hardware
+// classification is never advertised.
+func TestGPUOverrideReplacesProbe(t *testing.T) {
+	_, srv := startMock(t, nil)
+	cfg := urlConfig(srv.URL)
+	cfg.GPUOverride = &protocol.GPUReport{
+		Name:        "Radeon 780M",
+		Backend:     "vulkan",
+		MemoryModel: protocol.MemoryModelUnified,
+		VRAMTotalMB: 24576,
+	}
+	s := engine.New(cfg)
+	c := s.Capacity()
+	want := protocol.GPUReport{
+		Name:        "Radeon 780M",
+		Backend:     "vulkan",
+		MemoryModel: protocol.MemoryModelUnified,
+		VRAMTotalMB: 24576,
+	}
+	if c.GPU != want {
+		t.Errorf("GPU = %+v, want the override %+v", c.GPU, want)
+	}
+}
+
 // runSupervisor starts s.Run on a cancellable context and returns
 // stop, which cancels and waits for Run to exit, plus exitErr,
 // which reports Run's exit error after stop returns. Tests that do

@@ -50,6 +50,27 @@ type engineFile struct {
 	// default 10 seconds. Optional; durations are seconds because an
 	// operator writes "30", not "30000000000".
 	PauseDrainS float64 `json:"pause_drain_s"`
+
+	// GPU is the appliance lane's gpu override (#481): the member's
+	// declaration of the serving box's hardware, used for the
+	// advertisement's gpu object instead of the OS probe. It is
+	// required when any model is declared (no container and no path),
+	// and optional for a local hash-lane attach, where the OS-probed
+	// gpu object is accurate.
+	GPU *gpuOverride `json:"gpu,omitempty"`
+}
+
+// gpuOverride is the appliance lane's declared gpu (#481). The
+// member names the serving box's hardware so the ad never carries the
+// proxy box's OS-probed classification. Name, Backend, and
+// MemoryModel always go out; VRAMTotalMB goes out only where the
+// member states it, mirroring the rule that a VRAM field is sent only
+// where a source measures it.
+type gpuOverride struct {
+	Name        string `json:"name"`
+	Backend     string `json:"backend"`
+	MemoryModel string `json:"memory_model"`
+	VRAMTotalMB int    `json:"vram_total_mb"`
 }
 
 // PauseDrain is the pause effects' in-flight grace period (0 =
@@ -187,6 +208,75 @@ func (f engineFile) validateModels(path string) error {
 			return err
 		}
 	}
+	return f.validateGPU(path)
+}
+
+// hasDeclaredModel reports whether any model rides the declared
+// (appliance) lane: no container and no path (#481). A declared model
+// has no local artifact, so the advertisement's gpu object must come
+// from the member's declaration, never the OS probe over the proxy
+// box.
+func (f engineFile) hasDeclaredModel() bool {
+	for _, m := range f.Models {
+		if m.Container == "" && m.Path == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// validateGPU judges the appliance lane's gpu override (#481). It is
+// required when any model is declared, and otherwise optional. When
+// present it must be whole: a name, a backend, and a memory model the
+// hub accepts (discrete or unified, internal/hub/session.go). VRAM is
+// optional — a member who states none sends zeros, mirroring the rule
+// that a VRAM field is sent only where a source measures it.
+func (f engineFile) validateGPU(path string) error {
+	g := f.GPU
+	if g == nil {
+		if f.hasDeclaredModel() {
+			return fmt.Errorf(
+				"engine config %s: an appliance (declared) model needs a gpu "+
+					"override — name the serving box's gpu (name, backend, "+
+					"memory_model) so the ad never carries the proxy box's hardware",
+				path,
+			)
+		}
+		return nil
+	}
+	if g.Name == "" {
+		return fmt.Errorf(
+			"engine config %s: the gpu override names no name — declare the "+
+				"serving box's gpu name",
+			path,
+		)
+	}
+	if g.Backend == "" {
+		return fmt.Errorf(
+			"engine config %s: the gpu override names no backend — declare the "+
+				"serving box's gpu backend",
+			path,
+		)
+	}
+	if g.MemoryModel != protocol.MemoryModelDiscrete &&
+		g.MemoryModel != protocol.MemoryModelUnified {
+		return fmt.Errorf(
+			"engine config %s: the gpu override names memory_model %q — it must "+
+				"be %q or %q",
+			path,
+			g.MemoryModel,
+			protocol.MemoryModelDiscrete,
+			protocol.MemoryModelUnified,
+		)
+	}
+	if g.VRAMTotalMB < 0 {
+		return fmt.Errorf(
+			"engine config %s: the gpu override names a negative vram_total_mb "+
+				"%d — memory is a byte count, never negative",
+			path,
+			g.VRAMTotalMB,
+		)
+	}
 	return nil
 }
 
@@ -203,13 +293,39 @@ func (f engineFile) urlMode() bool {
 }
 
 func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
+	if m.Container == "" && m.Path == "" {
+		// The declared/appliance lane (#481): no local artifact exists,
+		// so nothing is fetched or hashed and the model advertises at
+		// the declared rung. Omission is the signal — a model entry with
+		// no container and no path is an appliance model. The declared
+		// facts (quant, context) are the claim; the gpu override carries
+		// the hardware (validateGPU).
+		if m.File != "" {
+			return fmt.Errorf(
+				"engine config %s: model %q names file %q with no path — file names "+
+					"one container inside the directory, and this entry names no "+
+					"directory",
+				path, m.ID, m.File,
+			)
+		}
+		if m.Context < 0 {
+			return fmt.Errorf(
+				"engine config %s: model %q names a negative context %d — the window "+
+					"is a token count: zero claims nothing and the entry's governs, "+
+					"a stated one is positive",
+				path,
+				m.ID,
+				m.Context,
+			)
+		}
+		return nil
+	}
 	if m.Container == "" {
 		return fmt.Errorf(
-			"engine config %s: model %q names no container — byte validation is "+
-				"the trust floor (#147): declare the container the engine loads "+
-				"(gguf, rad, safetensors, exl2, exl3, nvfp4) and the directory it "+
-				"lies in; an id alone claims weights nothing proved, and the "+
-				"declared rung is not produced at launch",
+			"engine config %s: model %q names a path without a container — the "+
+				"hash lane needs the container the engine loads (gguf, rad, "+
+				"safetensors, exl2, exl3, nvfp4); an entry with neither a container "+
+				"nor a path is the declared lane, not this one",
 			path,
 			m.ID,
 		)
@@ -352,7 +468,10 @@ func logPersist(err error) {
 func proposalLanes(f engineFile) []propose.Lane {
 	lanes := make([]propose.Lane, 0, len(f.Models))
 	for _, m := range f.Models {
-		if m.Container == "" || m.Path == "" {
+		// The declared (appliance) lane (#481) names no container
+		// and no path; the hash lane names both. A lane holding
+		// only one is skipped: a valid config never holds one.
+		if (m.Container == "") != (m.Path == "") {
 			continue
 		}
 		lanes = append(lanes, propose.Lane{

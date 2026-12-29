@@ -236,6 +236,19 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	var proposer *propose.Proposer
 
 	auth := pause.New(log)
+	// The appliance lane's declared gpu (#481): when the config
+	// carries the override, it is the advertisement's gpu object and
+	// the OS probe over the proxy box never runs. Nil for every
+	// ordinary node, where GPUProbe stays the source.
+	var gpuOverride *protocol.GPUReport
+	if engCfg.GPU != nil {
+		gpuOverride = &protocol.GPUReport{
+			Name:        engCfg.GPU.Name,
+			Backend:     engCfg.GPU.Backend,
+			MemoryModel: engCfg.GPU.MemoryModel,
+			VRAMTotalMB: engCfg.GPU.VRAMTotalMB,
+		}
+	}
 	sup := engine.New(engine.Config{
 		Identity: engCfg.Identity,
 		URL:      engCfg.URL,
@@ -244,6 +257,8 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		Parallel: engCfg.Parallel,
 		// §3's gpu object: engine device, OS label, honest VRAM
 		GPUProbe: gpu.OS,
+		// #481: the appliance lane's declared gpu, when present
+		GPUOverride: gpuOverride,
 		// #43: no verified manifest, no load, no advertisement, no job
 		Verifier: store,
 		Log:      log,

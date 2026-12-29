@@ -11,8 +11,10 @@ package release
 // the joiner's coding agent. It is a validate loop — fetch the
 // binary, probe, locate, check, attach with the four facts — with
 // the one human step marked (the member token, prompted once by
-// attach itself) and the escape hatch named (the engine's launcher
-// says where the weights were loaded from). A human runs the same
+// attach itself), the escape hatch named (the engine's launcher
+// says where the weights were loaded from), and the appliance
+// branch carried (a locked box attaches with no path and states
+// the serving box's gpu, #481). A human runs the same
 // steps typed by hand. The facts come before attach because the
 // byte floor (#147) leaves the command no other honest order: a
 // model the arguments cannot state is a draft the proposal lane
@@ -138,11 +140,12 @@ machine does not hold may be the engine's own view. A running
 container's volume mounts translate it, and the host directory
 becomes the candidate.
 
-The weights must live on this machine: the config produces the
-hash lane only (#147) — byte validation is the trust floor, and an
+The weights must live on this machine for the hash lane (#147):
+byte validation is the trust floor, and an
 id alone claims weights nothing proved. Weights on another host
-cannot attach to this machine; move the weights local or serve
-that model from the host that holds them.
+cannot feed that lane from here. Serve that model from the host
+that holds it, or attach it through the appliance lane below when
+that host is a locked box.
 
 ## 4. Check: what exactly is in that directory?
 
@@ -162,9 +165,12 @@ directory; check reports the one it verified).
       --model <id> --container <c> --path <dir> --quant <q> --context <n> \
       --hall <guildhall>
 
-Every model needs all four facts — byte validation is the trust
-floor (#147), and a draft is measurements, so a fact the arguments
-do not state is a proposal the lane never sends. Context is the
+A model with local weights needs all four facts — byte validation
+is the trust floor (#147), and a draft is measurements, so a fact
+the arguments do not state is a proposal the lane never sends. A
+model whose weights this machine cannot read attaches through the
+appliance lane below instead: no container, no path, and the
+serving box's gpu stated in their place. Context is the
 one fact that derives: omit ` + "`--context`" + ` and attach reads
 the engine's ` + "`max_model_len`" + ` where the engine states
 one. The command asks
@@ -178,6 +184,37 @@ model per run; a machine serving several runs it again per model.
 The engine URL was asked for above — when the recipe cannot find
 one, ask the member; it is their server's address.
 
+## Appliance boxes
+
+Not every engine lets this machine read its weights. An appliance
+box (an Olares One) serves models through an OpenAI-compatible
+endpoint and takes no software installs. Steps 3 and 4 do not
+apply to it: there are no local weights to locate or check. The
+daemon does not need to live on the box — run it on any machine
+that can reach the box, with ` + "`--engine-url`" + ` pointing at
+the box. The box stays untouched.
+
+    /tmp/inferguild-setup/guild attach --engine-url <box-url> \
+      --model <id> --quant <q> --context <n> \
+      --gpu-name "Radeon 780M" --gpu-backend vulkan \
+      --gpu-memory-model unified \
+      --hall <guildhall>
+
+The gpu flags are required on this lane. The daemon cannot see
+the box's hardware, and left alone it would label the node with
+the machine the daemon runs on. Name the serving box's gpu: name,
+backend, memory model (` + "`discrete`" + ` or ` + "`unified`" + `).
+Add ` + "`--gpu-vram`" + ` when the box's VRAM is known; without it
+the VRAM fields stay empty. Give the box's address without
+` + "`/v1`" + ` — the daemon appends the rest of the path itself.
+
+Everything else about step 5 holds here: the member token prompt,
+the idempotent re-run, one model per run. The model serves at the
+declared rung — the guild takes the box's word that it serves the
+model. The proposal the founder sees carries no files: quant,
+context, and the box's hardware are the whole draft, and both
+quant and context are still required.
+
 ## 6. Add or correct models
 
     guild setup write --id <id> \
@@ -186,8 +223,10 @@ one, ask the member; it is their server's address.
 Write merges the facts into engine.json through the same
 validators the daemon boots with, and compares them against the
 guild's accepted catalog entry when one exists: a word divergence
-warns, a contradiction with signed facts or files refuses. Exit 0
-means the daemon will boot this.
+warns, a contradiction with signed facts or files refuses. A
+declared (appliance) model writes the same command with no
+container and path, plus the gpu override flags the appliance
+attach used. Exit 0 means the daemon will boot this.
 ` + "`setup schema`" + ` prints the config's whole shape when a field
 is unclear. A new model reaches the daemon at its next restart —
 Linux: systemctl restart guild; macOS: launchctl

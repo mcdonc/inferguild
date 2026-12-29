@@ -20,6 +20,11 @@ import (
 // (files, artifacts, or both). Challenge material, per-rung rates,
 // and routing minimums are absent: a proposal carries none of them,
 // and a founder who wants one edits the file by hand.
+//
+// The declared (appliance) lane (#481) is the exception: a
+// proposal with no container and no files blesses into an entry
+// with no artifact set. The entry claims no bytes; the rung alone
+// is the claim, and the challenge is the byte substitute.
 func DraftEntry(
 	p *protocol.ModelPropose,
 	tier string,
@@ -27,14 +32,17 @@ func DraftEntry(
 ) protocol.ModelEntry {
 	files := make([]protocol.ModelFile, len(p.Files))
 	copy(files, p.Files)
-	return protocol.ModelEntry{
+	entry := protocol.ModelEntry{
 		ID:      p.Model,
 		Quant:   p.Quant,
 		Context: p.Context,
 		Price:   price,
 		TierMin: tier,
-		Artifacts: []protocol.ArtifactSet{
-			{Format: p.Container, Files: files},
-		},
 	}
+	if p.Container != "" {
+		entry.Artifacts = []protocol.ArtifactSet{
+			{Format: p.Container, Files: files},
+		}
+	}
+	return entry
 }

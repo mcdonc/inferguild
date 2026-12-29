@@ -251,6 +251,7 @@ type proposalView struct {
 	Node           string               `json:"node"`
 	Model          string               `json:"model"`
 	Container      string               `json:"container"`
+	Declared       bool                 `json:"declared,omitempty"`
 	Quant          string               `json:"quant"`
 	Context        int                  `json:"context"`
 	Engine         string               `json:"engine"`
@@ -299,6 +300,7 @@ func (q *proposalQueue) viewOf(
 		Node:           p.Node,
 		Model:          p.Model,
 		Container:      p.Container,
+		Declared:       p.Container == "",
 		Quant:          p.Quant,
 		Context:        p.Context,
 		Engine:         p.Engine,
@@ -453,6 +455,18 @@ func (q *proposalQueue) merge(
 	}
 	digest, _ := catalog.FilesDigest(p.Files)
 	if e := entryByID(doc, id); e != nil {
+		if p.Container == "" {
+			// A declared proposal (#481) claims no bytes, so it has
+			// nothing to match an existing entry against. The catalog
+			// already holds this id: deny it or bless it under a
+			// namespaced id.
+			http.Error(w,
+				"catalog conflict on "+id+": the catalog already holds this "+
+					"id — deny the proposal or bless it as a namespaced id "+
+					"(--as)",
+				http.StatusConflict)
+			return approveResult{}, false
+		}
 		known, ok := containerDigest(e, p.Container)
 		if ok && strings.EqualFold(known, digest) {
 			return approveResult{

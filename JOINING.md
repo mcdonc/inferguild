@@ -312,7 +312,10 @@ builds.)
 - An id offered by `--model` alone serves only a model the club's
   catalog already carries. A new model needs four facts one way or
   another: the container your engine loads, the folder that holds
-  it, the quant you are serving, and the context window. The
+  it, the quant you are serving, and the context window. A locked
+  appliance box has no folder to read, so its model states the
+  quant, the context, and the box's gpu instead (the appliance
+  lane below). The
   daemon's setup verbs collect them — see the agent recipe below.
   The daemon measures the weights where they lie, drafts the catalog
   entry itself, and sends it to the club. Nobody asks you for a
@@ -364,7 +367,8 @@ versioned with the guild it installs — the mail carries the
 pointer, never the recipe, so the steps age with the software.
 
 The recipe in short: fetch the binary, probe, locate, check,
-attach with the four facts. Each verb prints JSON and exits
+attach with the four facts. An appliance box skips locate and
+check and attaches with no path. Each verb prints JSON and exits
 nonzero on failure. A wrong path fails at intake, not days later.
 The verbs run as the user who will run the daemon. That user owns
 the state dir, and nothing needs sudo.
@@ -400,16 +404,17 @@ the state dir, and nothing needs sudo.
    with `--path`. A path this machine does not hold may be the
    engine's own view. A running container's volume mounts translate
    it, and the host directory becomes the candidate. The weights
-   must live on the machine that serves them: the config produces
-   the hash lane only, and byte validation is the trust floor. A
-   model whose weights live on another host cannot attach to this
-   machine; move the weights local, or serve that model from the
-   host that holds them.
+   must live on this machine for the hash lane: byte validation
+   is the trust floor. A model whose weights live on another host
+   serves from that host instead, or attaches through the
+   appliance lane below when that host is a box you cannot
+   install on.
 4. **Check** reads one directory and names the set:
    `/tmp/inferguild-setup/guild setup check --container
    <gguf|rad|safetensors|exl2|exl3|nvfp4> --path <dir>`. The file
    names and their byte total come back, or a structured error.
-5. **Attach** with the four facts — every model needs them all:
+5. **Attach** with the four facts — a model with local weights
+   needs them all:
    `guild attach --engine-url http://127.0.0.1:8000 --model <id>
    --container <c> --path <dir> --quant <q> --context <n>
    --hall <guildhall>`. Context is the one fact that derives: omit
@@ -429,6 +434,28 @@ the state dir, and nothing needs sudo.
    engine software. A model the catalog does not
    carry yet is drafted and sent to the founder automatically —
    quant and context are what the draft carries, so name both.
+
+An appliance box takes another lane. A locked box (an Olares One)
+serves models through an OpenAI-compatible endpoint and takes no
+installs. Skip locate and check: there are no local weights. Run
+the daemon on any machine that can reach the box, point
+`--engine-url` at it, and attach without `--container` and
+`--path`:
+
+    guild attach --engine-url http://box.local:8080 \
+      --model <id> --quant <q> --context <n> \
+      --gpu-name "Radeon 780M" --gpu-backend vulkan \
+      --gpu-memory-model unified \
+      --hall <guildhall>
+
+The gpu flags state the serving box's hardware, and this lane
+requires them: the daemon cannot see the box, and left alone it
+would label your node with the machine the daemon runs on. The
+memory model is `discrete` or `unified`. Add `--gpu-vram` when
+you know the box's VRAM. Give the box's address without `/v1`.
+The model then serves on the declared rung: the club takes the
+box's word that it serves the model, and the draft the founder
+sees carries no files.
 
 ### Either way
 

@@ -146,7 +146,10 @@ labels the advertisement's gpu object, and the OS probe covers the
 nodes that report none. The OS probe measures the daemon's own
 machine. When a remote engine reports no device of its own, the
 advertisement's gpu object carries the daemon machine's hardware,
-not the engine's. A URL that stops answering drops its own ids
+not the engine's. The appliance lane replaces that fallback with
+a stated gpu (#481): a declared model must carry the serving box's
+gpu facts, and the OS probe never labels a node that states one.
+A URL that stops answering drops its own ids
 from the advertisement, and the node goes unhealthy with it.
 
 The installer runs on Linux and on Apple Silicon Macs (#107): a Mac

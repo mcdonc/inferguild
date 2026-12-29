@@ -236,6 +236,7 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 		"guild issue --label myapp",
 		"joined your account",
 		"guild attach",
+		"An appliance box (an Olares One)",
 		"http://127.0.0.1:8080/guild-recipe",
 		"http://127.0.0.1:8080/v1",
 		"Using pi?",

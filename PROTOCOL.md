@@ -897,16 +897,19 @@ artifact: the member token. Model onboarding is in-band.
 
 ### model.propose — daemon → guildhall
 
-The daemon sends model.propose when a configured model it can hash
-in place is absent from the accepted catalog: after every accepted
-hello, and again whenever a catalog.update lands. The frame is
+The daemon sends model.propose when a configured model is absent
+from the accepted catalog: after every accepted hello, and again
+whenever a catalog.update lands. A model with local weights is
+hashed in place; a declared (appliance) model (#481) drafts from
+its stated quant and context and sends no files. The frame is
 member-authenticated — the guildhall accepts it only on a session
 that hello'd (§1), because the queue attributes the draft to the
 member the node belongs to. A daemon whose draft is already sent
 does not re-send identical bytes: the guard is the daemon's own
 process lifetime, so a hall that loses its queue (a restored
-ledger backup) sees the draft again at the daemon's next restart
-or at the next byte change.
+ledger backup) sees the draft again at the daemon's next restart,
+or when what it sent changes: bytes for a measured set, the
+stated quant and context for a declared one.
 
 ```json
 {"v": 1, "type": "model.propose", "mid": "m_30H...",
@@ -915,6 +918,15 @@ or at the next byte change.
  "engine": "llama.cpp",
  "files": [{"name": "qwen3-14b-q4.gguf",
             "sha256": "9f2c...", "bytes": 10485760000}]}
+```
+
+The declared lane sends the same frame with no container and no
+files:
+
+```json
+{"v": 1, "type": "model.propose", "mid": "m_30H...",
+ "model": "qwen3-32b-q4", "quant": "q4_k_m", "context": 32768,
+ "engine": "olares-router"}
 ```
 
 - `model`: the proposed catalog id. This id is the SKU. The
@@ -926,6 +938,7 @@ or at the next byte change.
   `qwen3-14b-q4` already carries its quant. Carry the context the
   same way.
 - `container`: one of §4's formats — gguf, rad, or safetensors.
+  Empty on the declared lane.
 - `quant`, `context`: the member's claimed serving facts. They pass
   verbatim into the drafted entry. Lies need no trust: the runtime
   gates police them (§6's plausibility ceiling, the admission
@@ -936,11 +949,17 @@ or at the next byte change.
   blessed entry signs: bare names, 64-hex hashes, real sizes, and
   a file count the format can hold (one container file for gguf
   and rad; the index plus its shards, or one bare
-  model.safetensors, for safetensors).
+  model.safetensors, for safetensors). Empty on the declared
+  lane: the model has no local artifact, and that absence is the
+  appliance provenance the founder sees.
 
-A proposal requires container and path (#89's lanes): no
-declared-only, weights-less proposals. Every blessed entry is
-therefore hash-rung eligible. The frame carries no tier and no
+A proposal with files requires container and path together (#89's
+lanes). The declared lane (#481) is the one weights-less shape:
+no container, no files, the stated quant and context only. A
+declared frame that carries files is refused. A blessed declared
+entry carries no artifact set, so the digest floor never applies
+to it: its rung is the member's declared word, and the challenge
+(§9) is what lifts it. The frame carries no tier and no
 price — those are guild policy, never member input, and the
 approval carries them, not the proposal.
 
@@ -954,15 +973,18 @@ queue ignores the type by the forward-compatibility rule.
 
 The hall holds proposals in a ledger queue, one open draft per
 member and model. A re-proposal (a corrected path, a re-measured
-set) replaces the draft in place. The queue is untrusted input
+set, a changed declared fact) replaces the draft in place. The queue is untrusted input
 rendered for a human decision: the signature stays founder-side,
 and the approval line shows exactly what is being blessed —
-member, id, container, digests, engine family. The approval
+member, id, container, digests, engine family; a declared draft
+carries `declared: true` and no container or digest. The approval
 inputs are tier and price only. The defaults derive from the
 draft's measured set: the files' byte total sets the weights'
 size, the context window adds a cache allowance on top, and a
 high-precision quant family climbs one class. The tier is the
-smallest class whose VRAM band holds the total. The price is that
+smallest class whose VRAM band holds the total. A declared draft
+totals no bytes; its suggestion reads the allowance and the quant
+family alone. The price is that
 class's column in the tier table, with the out half at twice the
 in half and a doubling for the high-precision families. No
 technical field is founder-typed. The `--tier` and `--price`

@@ -6,13 +6,15 @@
 // member-authenticated, to the hall. The founder blesses or refuses
 // it; the draft carries none of the signature's authority.
 //
-// The lane is container-shaped by construction (the issue's rule: a
-// proposal requires container + path — no declared-only,
-// weights-less proposals). Only what the daemon can measure goes on
-// the wire: names, sha256, sizes. The claimed quant and context
-// come from the member's config and ride verbatim; the runtime
-// gates police the claim, and the founder's queue renders the whole
-// draft for the human decision.
+// The hash lane is container-shaped by construction: a proposal
+// names the container and path, and only what the daemon can
+// measure goes on the wire: names, sha256, sizes. The declared
+// (appliance) lane (#481) is the exception: it names no container
+// and no path, and the draft carries the declared facts and no
+// files. The claimed quant and context come from the member's
+// config and ride verbatim; the runtime gates police the claim,
+// and the founder's queue renders the whole draft for the human
+// decision.
 //
 // The trigger is the accepted catalog: when it links, and again
 // whenever a catalog.update lands, every configured container lane
@@ -148,11 +150,15 @@ func (p *Proposer) scan() {
 			p.reportCollapse(entry, lane)
 			continue
 		}
+		if lane.Container == "" && lane.Path == "" {
+			// The declared (appliance) lane (#481): there is no local
+			// artifact, so nothing is measured. The proposal carries
+			// the declared facts and no files.
+			p.proposeDeclared(lane)
+			continue
+		}
 		if lane.Container == "" || lane.Path == "" {
-			// The issue's rule: container + path, no declared-only
-			// proposals. A lane-less model is the declared rung —
-			// its member asks the founder by hand if they want it
-			// cataloged, and the queue never carries it.
+			// A half lane is not a shape a valid config holds.
 			continue
 		}
 		if lane.Quant == "" || lane.Context <= 0 {
@@ -215,6 +221,65 @@ func (p *Proposer) scan() {
 			"files", len(files), "digest", digest,
 		)
 	}
+}
+
+// proposeDeclared drafts and sends one declared (appliance) lane's
+// proposal (#481). There is no local artifact, so nothing is
+// measured. The proposal carries the declared facts and no files.
+// The absence of files is the appliance provenance the founder sees.
+func (p *Proposer) proposeDeclared(lane *Lane) {
+	if lane.Quant == "" || lane.Context <= 0 {
+		p.log.Info(
+			"model not proposed; the claimed serving facts are missing",
+			"model", lane.ID,
+			"reason",
+			"a proposal carries quant and context verbatim (§11) — "+
+				"name quant and context in the engine config",
+		)
+		return
+	}
+	digest := declaredDigest(lane)
+	p.mu.Lock()
+	seen := p.proposed[lane.ID]
+	p.mu.Unlock()
+	if seen == digest {
+		return // the same draft is already queued or decided
+	}
+	prop := &protocol.ModelPropose{
+		Model:   lane.ID,
+		Quant:   lane.Quant,
+		Context: lane.Context,
+		Engine:  p.engine,
+	}
+	if err := protocol.ValidateModelPropose(prop); err != nil {
+		p.log.Info("model not proposed; the draft is malformed",
+			"model", lane.ID, "err", err)
+		return
+	}
+	if err := p.send(prop); err != nil {
+		// Offline, or the hall refused: the next accepted catalog
+		// re-proposes. Nothing is remembered — the guard must not
+		// swallow an unsent draft.
+		p.log.Info("model proposal not sent", "model", lane.ID, "err", err)
+		return
+	}
+	p.mu.Lock()
+	p.proposed[lane.ID] = digest
+	p.mu.Unlock()
+	p.log.Info(
+		"model proposed to the guildhall",
+		"model", lane.ID,
+		"quant", lane.Quant, "context", lane.Context,
+		"files", 0, "declared", true,
+	)
+}
+
+// declaredDigest is the declared lane's resend guard. A declared
+// proposal has no byte digest, so the guard keys on the declared
+// facts instead. When quant or context changes the digest changes,
+// and the lane proposes again.
+func declaredDigest(lane *Lane) string {
+	return fmt.Sprintf("declared:%s:%d", lane.Quant, lane.Context)
 }
 
 func (p *Proposer) reportCollapse(entry protocol.ModelEntry, lane *Lane) {

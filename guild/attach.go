@@ -39,6 +39,15 @@ import (
 
 // ---------------------------------------------------------------- attach
 
+// gpuIntake is the appliance lane's gpu override as `guild attach`
+// receives it (#481): the member's declaration of the serving box's
+// hardware. All four empty reads as "this run states no override", so
+// a standing override in the config is kept.
+type gpuIntake struct {
+	name, backend, memoryModel string
+	vramMB                     int
+}
+
 func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
@@ -62,6 +71,10 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	file, _ := cmd.Flags().GetString("file")
 	quant, _ := cmd.Flags().GetString("quant")
 	context, _ := cmd.Flags().GetInt("context")
+	gpuName, _ := cmd.Flags().GetString("gpu-name")
+	gpuBackend, _ := cmd.Flags().GetString("gpu-backend")
+	gpuMemoryModel, _ := cmd.Flags().GetString("gpu-memory-model")
+	gpuVRAM, _ := cmd.Flags().GetInt("gpu-vram")
 	hall, _ := cmd.Flags().GetString("hall")
 	if enginePath == "" {
 		enginePath = filepath.Join(state, "engine.json")
@@ -78,7 +91,12 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 
 	if code := attachConfig(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, state, enginePath); code != 0 {
+		path, file, quant, context, state, enginePath, gpuIntake{
+			name:        gpuName,
+			backend:     gpuBackend,
+			memoryModel: gpuMemoryModel,
+			vramMB:      gpuVRAM,
+		}); code != 0 {
 		return code
 	}
 	if code := attachPin(log, hall, state); code != 0 {
@@ -105,7 +123,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 func attachConfig(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, file, quant string,
-	context int, state, enginePath string,
+	context int, state, enginePath string, gpu gpuIntake,
 ) int {
 	// The trim happens once, here: both intake halves write the
 	// config's URL in the same shape — every trailing slash goes,
@@ -151,13 +169,13 @@ func attachConfig(
 		return 0
 	}
 	return attachNewModel(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, state, enginePath)
+		path, file, quant, context, state, enginePath, gpu)
 }
 
 func attachNewModel(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, file, quant string,
-	context int, state, enginePath string,
+	context int, state, enginePath string, gpu gpuIntake,
 ) int {
 	if engineURL == "" {
 		log.Error("guild: attach needs --engine-url — the guild meters an " +
@@ -173,17 +191,22 @@ func attachNewModel(
 		noteDerivedContext(&context, engineURL, model)
 	}
 	if missing := missingIntake(container, path, quant, context); missing != "" {
-		log.Error("guild: attach: a --model needs its whole intake — "+
-			"byte validation is the trust floor, #147", "missing", missing)
+		log.Error("guild: attach: a --model needs its whole intake",
+			"missing", missing)
 		_ = cmd.Usage()
 		return 2
 	}
 	res, err := writeConfig(writeInput{
 		id: model, container: container, path: path, file: file,
 		quant: quant, context: context,
-		engineURL: engineURL, identity: identity,
-		state:      state,
-		enginePath: enginePath,
+		gpuName:        gpu.name,
+		gpuBackend:     gpu.backend,
+		gpuMemoryModel: gpu.memoryModel,
+		gpuVRAM:        gpu.vramMB,
+		engineURL:      engineURL,
+		identity:       identity,
+		state:          state,
+		enginePath:     enginePath,
 	})
 	if err != nil {
 		log.Error("guild: attach", "err", err)
@@ -199,12 +222,19 @@ func attachNewModel(
 
 func missingIntake(container, path, quant string, context int) string {
 	var missing []string
-	if container == "" {
-		missing = append(missing, "--container")
+	if container != "" || path != "" {
+		// The hash lane needs container and path together.
+		if container == "" {
+			missing = append(missing, "--container")
+		}
+		if path == "" {
+			missing = append(missing, "--path")
+		}
 	}
-	if path == "" {
-		missing = append(missing, "--path")
-	}
+	// An entry with neither is the declared (appliance) lane (#481):
+	// no local artifact, so there is nothing to name here. Its gpu
+	// override is required, and validateGPU enforces it against the
+	// whole config.
 	if quant == "" {
 		missing = append(missing, "--quant")
 	}

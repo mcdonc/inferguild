@@ -130,6 +130,52 @@ func TestProposesMeasuredContainer(t *testing.T) {
 	}
 }
 
+// TestProposesDeclaredLane pins the appliance lane (#481): a lane
+// with no container and no path proposes the declared facts and no
+// files.
+func TestProposesDeclaredLane(t *testing.T) {
+	l := Lane{ID: "appliance", Quant: "q4_0", Context: 8192}
+	s := &sent{}
+	p := newProposer(t, []Lane{l}, map[string]protocol.ModelEntry{}, s)
+	p.scan()
+	if s.count() != 1 {
+		t.Fatalf("sent %d proposals, want 1", s.count())
+	}
+	d := s.snapshot()[0]
+	if d.Model != "appliance" || d.Container != "" ||
+		d.Quant != "q4_0" || d.Context != 8192 || d.Engine != "llama.cpp" {
+		t.Fatalf("draft lost its fields: %+v", d)
+	}
+	if len(d.Files) != 0 {
+		t.Fatalf("a declared draft carries %d files, want 0", len(d.Files))
+	}
+	if err := protocol.ValidateModelPropose(d); err != nil {
+		t.Fatalf("draft is not wire-clean: %v", err)
+	}
+}
+
+func TestDeclaredLaneSkipsWithoutFacts(t *testing.T) {
+	l := Lane{ID: "appliance", Context: 8192} // no quant
+	s := &sent{}
+	p := newProposer(t, []Lane{l}, map[string]protocol.ModelEntry{}, s)
+	p.scan()
+	if s.count() != 0 {
+		t.Fatal("a declared lane without quant proposed")
+	}
+}
+
+func TestNoResendOfDeclaredLane(t *testing.T) {
+	l := Lane{ID: "appliance", Quant: "q4_0", Context: 8192}
+	s := &sent{}
+	p := newProposer(t, []Lane{l}, map[string]protocol.ModelEntry{}, s)
+	p.scan()
+	p.scan()
+	if s.count() != 1 {
+		t.Fatalf("the same declared facts were sent %d times, want 1",
+			s.count())
+	}
+}
+
 func TestSkips(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "m.gguf", "weights")

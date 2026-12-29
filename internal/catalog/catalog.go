@@ -152,7 +152,9 @@ type Document struct {
 // unique, prices are non-negative integer groats, the tier is one
 // of the table's classes, and every model is content-addressed —
 // through its top-level files, through its attached containers
-// (#89), or both. A top-level file names a 64-hex sha256, a size,
+// (#89), or both. A declared (appliance) entry (#481) is the
+// exception: it names no container and carries no files. A
+// top-level file names a 64-hex sha256, a size,
 // and a source; a container set carries the same per-file contract
 // minus the URL (attached sets are hashed where they lie, never
 // fetched). The entry's minimum routing rung (#118), when set, must
@@ -435,14 +437,13 @@ func validateArtifacts(m *protocol.ModelEntry) error {
 
 func validateFiles(m *protocol.ModelEntry) error {
 	if len(m.Files) == 0 {
-		if len(m.Artifacts) > 0 {
-			return nil
-		}
-		return fmt.Errorf(
-			"catalog: model %q has no files — a manifest is content-addressed or it "+
-				"is nothing",
-			m.ID,
-		)
+		// The entry carries no top-level files. An artifacts-only
+		// entry is content-addressed through its sets
+		// (validateArtifacts judges those). A declared
+		// (appliance) entry (#481) carries no artifact at all, and
+		// the rung alone is its claim. Either way there is nothing
+		// here to validate.
+		return nil
 	}
 	for j := range m.Files {
 		if err := validateFile(m.ID, j, &m.Files[j], true); err != nil {

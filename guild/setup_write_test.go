@@ -307,19 +307,6 @@ func TestCompareSetArbitratesFile(t *testing.T) {
 	}
 }
 
-func TestSetupWriteRefusesDeclaredRung(t *testing.T) {
-
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.container = ""
-		in.path = ""
-	}))
-	if err == nil || !strings.Contains(err.Error(), "hash lane only") {
-		t.Fatalf("err: %v", err)
-	}
-}
-
 func TestSetupWriteRefusesIdentitylessFreshConfig(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")

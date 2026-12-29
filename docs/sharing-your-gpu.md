@@ -98,6 +98,46 @@ The `guild setup` verbs find the facts for you:
 
 Then attach with the four facts.
 
+## Appliance boxes
+
+Not every box lets you install software. An Olares One serves
+models through an OpenAI-compatible endpoint. It is managed only
+through its web UI. You cannot install the daemon on it.
+
+The daemon does not need to live on the box. Run it on another
+machine that can reach the box. A laptop or a Pi on the same
+network will do. Point `--engine-url` at the box. The box stays
+untouched.
+
+Attach the box's models without `--path` and `--container`. There
+are no local weights to hash. The club takes the box's word that it
+serves the model.
+
+```bash
+guild attach \
+  --engine-url http://box.local:8080 --model qwen3-32b \
+  --quant q4_k_m --context 32768 \
+  --gpu-name "Radeon 780M" --gpu-backend vulkan \
+  --gpu-memory-model unified \
+  --hall https://guildhall.example
+```
+
+The daemon cannot see the box's hardware. Left alone, it would
+label your node with the machine it runs on: the laptop's GPU, not
+the box's. So this lane makes you declare the box's GPU. The name,
+backend, and memory model always go out. Add `--gpu-vram` when you
+know the box's VRAM. Without it the VRAM fields stay empty.
+
+The memory model is `discrete` or `unified`. A box that shares one
+pool of memory between CPU and GPU is `unified`.
+
+Give the guild the box's address without `/v1`. The daemon appends
+the rest of the path itself.
+
+The model still needs the founder's blessing. The founder's queue
+shows the proposal, and it carries no files: just the declared
+facts and the box's hardware.
+
 ## Start the daemon
 
 The attach command prints the line to run. For an https hall it

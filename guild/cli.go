@@ -241,6 +241,19 @@ fresh identity even when one stands.`,
 	cmd.Flags().Int("context", 0,
 		"the context window the engine serves, tokens — derived from "+
 			"the engine when it states one and this is absent (#246)")
+	cmd.Flags().String("gpu-name", "",
+		"the serving box's gpu name — required for an appliance (declared) "+
+			"attach, when --path is omitted, so the ad never carries the proxy "+
+			"box's hardware (#481)")
+	cmd.Flags().String("gpu-backend", "",
+		"the serving box's gpu backend — part of the appliance lane's gpu "+
+			"override (#481)")
+	cmd.Flags().String("gpu-memory-model", "",
+		"the serving box's gpu memory model, discrete or unified — part of "+
+			"the appliance lane's gpu override (#481)")
+	cmd.Flags().Int("gpu-vram", 0,
+		"the serving box's gpu VRAM in MB, when known — part of the "+
+			"appliance lane's gpu override (#481)")
 	return cmd
 }
 

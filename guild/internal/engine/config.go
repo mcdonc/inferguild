@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/guild/internal/gpu"
+	"github.com/mcdonc/inferguild/protocol"
 )
 
 // Config tunes a Supervisor. Every timing is injectable so tests
@@ -57,6 +58,15 @@ type Config struct {
 	// node, and §3 says a unified node MUST send the field. The
 	// same rule the dialer applies to a missing Capacity source.
 	GPUProbe gpu.Probe
+
+	// GPUOverride is the appliance lane's declared gpu (#481). When
+	// set, it is the advertisement's gpu object, full stop: the
+	// member's declaration of the serving box's hardware replaces the
+	// OS probe, so the proxy box's classification is never advertised.
+	// It is required whenever a model rides the declared lane (no
+	// container, no path), and optional for a local hash-lane attach,
+	// where GPUProbe stays accurate. Nil for every ordinary node.
+	GPUOverride *protocol.GPUReport
 
 	// Verifier is the catalog gate (#43): no model advertises or
 	// resolves for a job without a passing check. Required (Run's

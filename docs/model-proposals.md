@@ -12,6 +12,11 @@ the weights where they lie. It drafts the entry with every
 technical fact filled in: the files, the quant, the context window,
 the tier, and the price.
 
+An appliance box has no weights to measure. Its model attaches
+through the declared lane (see sharing-your-gpu.md). The draft
+carries the stated quant, the context, and the box's gpu. It
+carries no files.
+
 The draft goes to the founder's queue. You do nothing more.
 
 ## The founder decides
@@ -35,8 +40,9 @@ it. A model not yet blessed is not in the offer.
 ## What the approval is not
 
 The approval is not a check of your machine. The daemon already
-checked the bytes in place. The approval is the founder's word
-that the entry is right.
+checked the bytes in place. On the declared lane there are no
+bytes, and the approval blesses the stated facts. Either way it
+is the founder's word that the entry is right.
 
 ## Pull your model back out
 
