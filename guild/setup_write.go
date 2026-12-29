@@ -161,7 +161,9 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	if err := applyFacts(in, &spec); err != nil {
 		return nil, err
 	}
-	applyGPUOverride(in, cfg)
+	if err := applyGPUOverride(in, cfg); err != nil {
+		return nil, err
+	}
 	entry := catalogEntryOf(pc, linked, in.id)
 	prefillFromEntry(entry, &spec, res)
 	// The lane facts refuse first: a config the daemon refuses to
@@ -377,12 +379,21 @@ func dropResolvedTo(cfg *engineFile, url string) []string {
 // config (#481). All four empty reads as "this run states no
 // override", so a standing override is kept; each stated field
 // replaces its own, so a re-run can correct one fact without restating
-// the rest. The override is validated (and required for the declared
-// lane) by validateGPU at the boot path, which runs after the merge.
-func applyGPUOverride(in writeInput, cfg *engineFile) {
+// the rest. A negative vram is refused here, at intake, where the
+// member's own typo is named — not later at the boot path's
+// validation, where it would read as a hand-edited file. The
+// override is validated (and required for the declared lane) by
+// validateGPU at the boot path, which runs after the merge.
+func applyGPUOverride(in writeInput, cfg *engineFile) error {
 	if in.gpuName == "" && in.gpuBackend == "" &&
 		in.gpuMemoryModel == "" && in.gpuVRAM == 0 {
-		return
+		return nil
+	}
+	if in.gpuVRAM < 0 {
+		return fmt.Errorf(
+			"gpu vram %d is negative — memory is a byte count, never "+
+				"negative",
+			in.gpuVRAM)
 	}
 	if cfg.GPU == nil {
 		cfg.GPU = &gpuOverride{}
@@ -399,6 +410,7 @@ func applyGPUOverride(in writeInput, cfg *engineFile) {
 	if in.gpuVRAM > 0 {
 		cfg.GPU.VRAMTotalMB = in.gpuVRAM
 	}
+	return nil
 }
 
 func applyFacts(in writeInput, spec *engine.ModelSpec) error {
@@ -582,9 +594,39 @@ func compareEntry(
 	entry protocol.ModelEntry,
 	spec engine.ModelSpec,
 ) (*entryVerdict, error) {
-	// spec.Container is non-empty here by construction:
-	// refuseLaneFacts ran first and the config produces the hash
-	// lane only (#147).
+	// The declared (appliance) lane (#481): no container, no local
+	// set, so the blessed words alone arbitrate. A file-less entry
+	// with matching words is the lane's own blessed shape — the
+	// re-attach and the idempotent re-run land here. An entry that
+	// blesses artifact sets refuses: its contract is bytes, and a
+	// lane that claims none cannot serve it.
+	if spec.Container == "" {
+		if len(entry.Artifacts) > 0 {
+			return nil, refuseDeclaredAgainstBytes(entry)
+		}
+		v, werr := judgeWords(entry, spec)
+		if werr != nil {
+			return nil, werr
+		}
+		// The declared lane has no bytes to arbitrate a divergent
+		// quant: the entry's word governs, as it does at serve time
+		// (#147). judgeWords' quant arm warns (the hash lane's
+		// "bytes arbitrate" reasoning); here it is a refusal.
+		if entry.Quant != "" && spec.Quant != "" &&
+			!strings.EqualFold(entry.Quant, spec.Quant) {
+			return nil, fmt.Errorf(
+				"quant %q contradicts the accepted entry's %q — the "+
+					"declared lane has no bytes to arbitrate (#147): put "+
+					"the entry's word in the config, or ask the founder "+
+					"to re-bless",
+				spec.Quant, entry.Quant)
+		}
+		v.kind = checkMatched
+		return v, nil
+	}
+	// The hash lane: spec.Container is non-empty here by
+	// construction — refuseLaneFacts ran first, and the hash lane
+	// needs the container and path together (#147).
 	set, hasSet := artifactSet(entry, spec.Container)
 	if !hasSet {
 		return nil, refuseUnblessedContainer(entry, spec)
@@ -620,6 +662,25 @@ func refuseUnblessedContainer(
 			"hash lane hashes the set the entry blesses, so this "+
 			"container never serves; the entry blesses: %s",
 		entry.ID, spec.Container, strings.Join(formats, ", "))
+}
+
+// refuseDeclaredAgainstBytes is the declared lane's mirror of
+// refuseUnblessedContainer: the accepted entry blesses artifact
+// sets, so the byte floor (#147) stands. A declared model claims
+// no bytes, so it cannot serve an entry whose contract is bytes.
+// The member attaches with a path and hashes the set, or the
+// founder re-blesses.
+func refuseDeclaredAgainstBytes(entry protocol.ModelEntry) error {
+	formats := make([]string, 0, len(entry.Artifacts))
+	for i := range entry.Artifacts {
+		formats = append(formats, entry.Artifacts[i].Format)
+	}
+	return fmt.Errorf(
+		"the accepted entry for %s blesses artifact sets (%s) — the "+
+			"byte floor (#147) stands and the declared lane claims no "+
+			"bytes: attach the model with --path to hash the blessed "+
+			"set, or ask the founder",
+		entry.ID, strings.Join(formats, ", "))
 }
 
 func judgeWords(

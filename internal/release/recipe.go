@@ -205,15 +205,15 @@ the box's hardware, and left alone it would label the node with
 the machine the daemon runs on. Name the serving box's gpu: name,
 backend, memory model (` + "`discrete`" + ` or ` + "`unified`" + `).
 Add ` + "`--gpu-vram`" + ` when the box's VRAM is known; without it
-the VRAM fields stay empty. Give the box's address without
+the VRAM fields stay zero. Give the box's address without
 ` + "`/v1`" + ` — the daemon appends the rest of the path itself.
 
 Everything else about step 5 holds here: the member token prompt,
 the idempotent re-run, one model per run. The model serves at the
 declared rung — the guild takes the box's word that it serves the
-model. The proposal the founder sees carries no files: quant,
-context, and the box's hardware are the whole draft, and both
-quant and context are still required.
+model. The proposal the founder sees carries no files: quant and
+context are the whole draft, and both are still required. The
+box's gpu goes out in the node's advertisement, not the draft.
 
 ## 6. Add or correct models
 

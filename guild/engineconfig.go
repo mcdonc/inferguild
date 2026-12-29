@@ -63,9 +63,10 @@ type engineFile struct {
 // gpuOverride is the appliance lane's declared gpu (#481). The
 // member names the serving box's hardware so the ad never carries the
 // proxy box's OS-probed classification. Name, Backend, and
-// MemoryModel always go out; VRAMTotalMB goes out only where the
-// member states it, mirroring the rule that a VRAM field is sent only
-// where a source measures it.
+// MemoryModel always go out. VRAMTotalMB is zero unless the member
+// states it: the field serializes unconditionally, and zero is the
+// honest unstated value — the same rule the probe holds, that a
+// VRAM field carries a measurement and never a guess.
 type gpuOverride struct {
 	Name        string `json:"name"`
 	Backend     string `json:"backend"`

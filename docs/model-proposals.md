@@ -14,8 +14,8 @@ the tier, and the price.
 
 An appliance box has no weights to measure. Its model attaches
 through the declared lane (see sharing-your-gpu.md). The draft
-carries the stated quant, the context, and the box's gpu. It
-carries no files.
+carries the stated quant and the context. It carries no files.
+The box's gpu goes out in the node's advertisement, not the draft.
 
 The draft goes to the founder's queue. You do nothing more.
 

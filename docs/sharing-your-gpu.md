@@ -126,7 +126,7 @@ The daemon cannot see the box's hardware. Left alone, it would
 label your node with the machine it runs on: the laptop's GPU, not
 the box's. So this lane makes you declare the box's GPU. The name,
 backend, and memory model always go out. Add `--gpu-vram` when you
-know the box's VRAM. Without it the VRAM fields stay empty.
+know the box's VRAM. Without it the VRAM fields stay zero.
 
 The memory model is `discrete` or `unified`. A box that shares one
 pool of memory between CPU and GPU is `unified`.
@@ -136,7 +136,8 @@ the rest of the path itself.
 
 The model still needs the founder's blessing. The founder's queue
 shows the proposal, and it carries no files: just the declared
-facts and the box's hardware.
+facts. The box's gpu goes out in the node's advertisement, not the
+proposal.
 
 `guild status` shows the model with its rung. A box's model says
 `declared` there.
