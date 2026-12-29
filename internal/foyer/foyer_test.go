@@ -279,7 +279,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"Membership is by invite",
 		"https://hall.example/v1",
 		"curl -fsSL https://hall.example/release/guild-$(uname -s",
-		`<a href="https://hall.example/release/">`,
+		`<a href="https://hall.example/release/">https://hall.example/release/</a>`,
 
 		"Share it, if you like",
 		"mock-8b-q4",
@@ -401,6 +401,9 @@ func TestFrontDoorNoReleaseChannel(t *testing.T) {
 	_, body := get(t, srv.URL+"/")
 	if strings.Contains(body, "curl -fsSL") {
 		t.Error("no release channel, yet the page printed a fetch line")
+	}
+	if strings.Contains(body, `<a href="https://hall.example/release/">`) {
+		t.Error("no release channel, yet the page printed a release index link")
 	}
 	if !strings.Contains(body, "Ask the founder for the install command") {
 		t.Error("the no-channel page lost the ask-the-founder line")
