@@ -1,0 +1,17 @@
+{{define "title"}}guildhall releases — {{.Version}}{{end}}
+{{define "content"}}<h1>guildhall releases</h1>
+<p>the staged release set: guild {{.Version}}, every platform
+bundle, and the checksums. every artifact here matched
+<a href="SHA256SUMS">SHA256SUMS</a> when the hall booted the
+channel. verify your download against it.</p>
+{{range .Groups}}
+<h2>{{.Name}}</h2>
+<table>
+<tr><th>file</th><th>size</th></tr>
+{{range .Rows}}<tr><td><a href="{{.File}}">{{.File}}</a></td><td>{{.Size}}</td></tr>
+{{end}}</table>
+{{end}}
+<p><a href="manifest.json">manifest.json</a> carries the same set
+as JSON for update checks: the version, the platform bundles, and
+the checksums.</p>
+{{end}}

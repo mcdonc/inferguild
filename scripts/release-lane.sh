@@ -93,6 +93,19 @@ curl -fsSL "http://$addr/release/manifest.json" | jq -e \
    and .engines == null' \
   > /dev/null || fail "manifest does not advertise the staged set"
 
+echo "release-lane: the index page lists the served set (#464)" >&2
+idx=$(curl -fsSL "http://$addr/release/")
+for f in "$rel"/*.tar.gz; do
+  base=$(basename "$f")
+  echo "$idx" | grep -q "href=\"$base\"" \
+    || fail "the index page does not link $base"
+done
+echo "$idx" | grep -q "href=\"SHA256SUMS\"" \
+  || fail "the index page does not link SHA256SUMS"
+sc=$(curl -s -o /dev/null -w '%{http_code}' "http://$addr/release")
+[ "$sc" = "301" ] \
+  || fail "the bare /release answered $sc, want the 301 to the index"
+
 echo "release-lane: a tampered release dir refuses the boot" >&2
 bad="$tmp/bad-release"
 cp -r "$rel" "$bad"

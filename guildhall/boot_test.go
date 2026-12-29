@@ -87,7 +87,7 @@ func TestBootBlock(t *testing.T) {
 				"/v1/chat/completions and /v1/models (http) " +
 				"(node-token seed: /var/lib/guildhall/tokens.json) " +
 				"(auth: credential stores: ledger /var/lib/guildhall/ledger.db)",
-			"guildhall: release channel at GET /release/<file>",
+			"guildhall: release channel at GET /release/ (index) and /release/<file>",
 			"guildhall: member API at /nodes, /tokens, /account/{address,tab} " +
 				"(member token), CLI numbers at GET /account/status (node token)",
 			"guildhall: invitations: sponsor 10% or 90d, cosign 50% or 180d, " +

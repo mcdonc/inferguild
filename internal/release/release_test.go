@@ -487,3 +487,132 @@ func TestOldRouteHandlerRedirects(t *testing.T) {
 		t.Errorf("POST status %d, want 405", resp.StatusCode)
 	}
 }
+
+// serveIndex mounts the channel the way the guildhall does (#464):
+// the file route keeps the whitelist, the index route answers the
+// bare directory and the bare path.
+func serveIndex(t *testing.T, ch *Channel) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.Handle("/release/{file}", ch.Handler())
+	mux.Handle("/release", ch.IndexHandler())
+	mux.Handle("/release/", ch.IndexHandler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestIndexHandlerListsTheServedSet(t *testing.T) {
+	f := stageSet(t, func(files map[string][]byte) {
+		files["guildhall-linux-amd64.tar.gz"] = tarGz(
+			t,
+			tarEntry{
+				name: "guildhall",
+				mode: 0o755,
+				body: "#!/bin/sh\n# hall\n",
+			},
+		)
+	})
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serveIndex(t, ch)
+
+	code, body := get(t, srv, "/release/")
+	if code != http.StatusOK {
+		t.Fatalf("index: status %d, want 200", code)
+	}
+	page := string(body)
+	for _, want := range []string{
+		// every served artifact, linked by name
+		`<a href="guild-linux-amd64.tar.gz">guild-linux-amd64.tar.gz</a>`,
+		`<a href="guild-linux-arm64.tar.gz">guild-linux-arm64.tar.gz</a>`,
+		`<a href="guildhall-linux-amd64.tar.gz">guildhall-linux-amd64.tar.gz</a>`,
+		`<a href="SHA256SUMS">SHA256SUMS</a>`,
+		`<a href="guild.version">guild.version</a>`,
+		`<a href="guild-engine-signing.pub">guild-engine-signing.pub</a>`,
+		// the derived manifest and the served version
+		`<a href="manifest.json">manifest.json</a>`,
+		"v0.1.0-3-gf0a2f63",
+		// the page's stylesheet href is a walk-up, so the channel
+		// serves styled under a prefix-keeping or prefix-stripping
+		// proxy alike (#464)
+		`<link rel="stylesheet" href="../style.css">`,
+		// the listing groups the set shapes into
+		"guild bundles",
+		"guildhall bundles",
+		"the rest of the set",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("index page lacks %q", want)
+		}
+	}
+}
+
+func TestIndexHandlerRedirectsAndRefuses(t *testing.T) {
+	f := stageSet(t, nil)
+	ch, err := openWith(t, f)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	srv := serveIndex(t, ch)
+
+	noFollow := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	// The bare path is a permanent redirect to the directory, so
+	// the page's relative links resolve against the right base.
+	// The query travels the redirect the way OldRouteHandler's
+	// does — the package's one shape.
+	resp, err := noFollow.Get(srv.URL + "/release?x=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMovedPermanently {
+		t.Errorf("bare /release: status %d, want 301", resp.StatusCode)
+	}
+	if loc := resp.Header.Get("Location"); loc != "/release/?x=1" {
+		t.Errorf("location %q, want /release/?x=1", loc)
+	}
+
+	// Deeper paths are not the set's shape.
+	if code, _ := get(t, srv, "/release/a/b"); code != http.StatusNotFound {
+		t.Errorf("deep path: status %d, want 404", code)
+	}
+
+	// The page is a GET surface.
+	req, err := http.NewRequest(http.MethodPost,
+		srv.URL+"/release/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err = noFollow.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST status %d, want 405", resp.StatusCode)
+	}
+}
+
+func TestHumanBytes(t *testing.T) {
+	for n, want := range map[int64]string{
+		0:          "0 B",
+		999:        "999 B",
+		1000:       "1.0 KB",
+		1024:       "1.0 KB",
+		1536:       "1.5 KB",
+		1048576:    "1.0 MB",
+		1073741824: "1.0 GB",
+	} {
+		if got := humanBytes(n); got != want {
+			t.Errorf("humanBytes(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 
@@ -72,6 +71,9 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 	for path, want := range map[string]string{
 		"/guild-recipe":       "setup probe",
 		"/release/SHA256SUMS": "guild-linux-amd64.tar.gz",
+		// The index (#464) lists the served set through the
+		// real mount.
+		"/release/": "guild-linux-amd64.tar.gz",
 	} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {
@@ -96,6 +98,25 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unlisted path: status %d, want 404", resp.StatusCode)
 	}
+
+	// The bare /release redirects to the index directory, query
+	// and all (#464).
+	noFollow := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err = noFollow.Get(srv.URL + "/release?x=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMovedPermanently {
+		t.Errorf("bare /release: status %d, want 301", resp.StatusCode)
+	}
+	if loc := resp.Header.Get("Location"); loc != "/release/?x=1" {
+		t.Errorf("location %q, want /release/?x=1", loc)
+	}
 }
 
 func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
@@ -113,5 +134,3 @@ func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 		t.Errorf("no-channel /guild.sh: status %d, want 404", resp.StatusCode)
 	}
 }
-
-var _ = sort.Strings
