@@ -485,12 +485,15 @@ func TestBackupDirArmsAndLoopTick(t *testing.T) {
 	cfg := serverCfg{backupDir: filepath.Join(dir, "bak"),
 		backupInterval: 10 * time.Millisecond}
 	// The backup dir was never ensured, so every snapshot fails —
-	// the loop's error line is the observable that it ticks.
+	// the loop's error line is the observable that it ticks. The
+	// first line is the pre-ticker snapshot; the second is the
+	// ticker's first interval, which is the arm under test.
 	var sink lockedBuffer
 	cancel, done := startBackupLoop(led, cfg, bufferLogger(&sink))
-	testutil.Poll(t, "the loop to tick", 5*time.Second,
+	testutil.Poll(t, "the loop's first tick", 5*time.Second,
 		func() bool {
-			return strings.Contains(sink.String(), "snapshot failed")
+			return strings.Count(
+				sink.String(), "snapshot failed") >= 2
 		})
 	cancel()
 	select {
