@@ -254,13 +254,14 @@ func TestCatalogOwnershipProvenance(t *testing.T) {
 		t.Fatalf("owner lookup: %v (own %v)", err, own)
 	}
 	// The namespaced id answers from the provenance table. The
-	// proposal's own id answers from the fallback read — the
-	// approved row's model — which is the migration bridge's word;
-	// the delist route's 404 gate keeps it from reaching an entry
-	// the book never held.
+	// proposal's own id has no provenance row — the blessing
+	// landed under the namespaced id — so it answers false. The
+	// fallback that once answered it from the approved proposal
+	// is gone: a proposal row cannot tell whether its blessing
+	// produced the entry now in the book.
 	own, err = s.OwnsCatalogEntry(ctx, "qwen3-14b-q4", "daemon")
-	if err != nil || !own {
-		t.Fatalf("the proposal's own id should answer via fallback: %v (own %v)",
+	if err != nil || own {
+		t.Fatalf("the proposal's own id should have no owner now: %v (own %v)",
 			err, own)
 	}
 	own, err = s.OwnsCatalogEntry(ctx, "daemon/qwen3-14b-q4", "stranger")
@@ -269,11 +270,12 @@ func TestCatalogOwnershipProvenance(t *testing.T) {
 	}
 }
 
-// TestCatalogOwnershipFallback: an entry blessed before the
-// provenance table existed has no ownership row. An approved
-// proposal row under the entry's own id still answers for its
-// member — the fallback read — and for no one else.
-func TestCatalogOwnershipFallback(t *testing.T) {
+// TestCatalogOwnershipNoProvenanceNoOwner: an entry with no
+// provenance row has no owner — not even the member who proposed
+// it. This is the shape of an entry blessed before the provenance
+// table existed, and of an entry the founder adds by hand. Only
+// the founder can remove those.
+func TestCatalogOwnershipNoProvenanceNoOwner(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
 	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
@@ -287,12 +289,13 @@ func TestCatalogOwnershipFallback(t *testing.T) {
 		t.Fatalf("approve: %v", err)
 	}
 	own, err := s.OwnsCatalogEntry(ctx, "qwen3-14b-q4", "daemon")
-	if err != nil || !own {
-		t.Fatalf("fallback owner lookup: %v (own %v)", err, own)
+	if err != nil || own {
+		t.Fatalf("an entry with no provenance row should have no owner: %v (own %v)",
+			err, own)
 	}
 	own, err = s.OwnsCatalogEntry(ctx, "qwen3-14b-q4", "stranger")
 	if err != nil || own {
-		t.Fatalf("a stranger owns the fallback entry: %v (own %v)",
+		t.Fatalf("a stranger owns the unowned entry: %v (own %v)",
 			err, own)
 	}
 }
@@ -319,5 +322,36 @@ func TestRecordModelDelisted(t *testing.T) {
 		events[0].Detail != "qwen3-14b-q4" ||
 		events[0].Member != "daemon" {
 		t.Fatalf("the delist event is wrong: %+v", events)
+	}
+}
+
+// TestDelistClearsOwnership: a delist deletes the entry's
+// provenance rows. If the founder re-adds the same id later, it is
+// a fresh entry with no owner, and the member who delisted it
+// before cannot delist it again.
+func TestDelistClearsOwnership(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+	if _, err := s.DecideProposal(ctx,
+		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "",
+		"qwen3-14b-q4", time.Now(),
+	); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	own, err := s.OwnsCatalogEntry(ctx, "qwen3-14b-q4", "daemon")
+	if err != nil || !own {
+		t.Fatalf("precondition: %v (own %v)", err, own)
+	}
+
+	if err := s.RecordModelDelisted(
+		ctx, "daemon", "qwen3-14b-q4", time.Now(),
+	); err != nil {
+		t.Fatalf("delist: %v", err)
+	}
+	own, err = s.OwnsCatalogEntry(ctx, "qwen3-14b-q4", "daemon")
+	if err != nil || own {
+		t.Fatalf("the delist should clear ownership: %v (own %v)",
+			err, own)
 	}
 }

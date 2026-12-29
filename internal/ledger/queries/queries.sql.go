@@ -378,6 +378,15 @@ func (q *Queries) DeleteApiKeysByMember(ctx context.Context, member string) (int
 	return result.RowsAffected()
 }
 
+const deleteCatalogOwnership = `-- name: DeleteCatalogOwnership :exec
+DELETE FROM catalog_ownership WHERE entry_id = ?
+`
+
+func (q *Queries) DeleteCatalogOwnership(ctx context.Context, entryID string) error {
+	_, err := q.db.ExecContext(ctx, deleteCatalogOwnership, entryID)
+	return err
+}
+
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
 DELETE FROM sessions WHERE expires <= ?
 `
@@ -1256,35 +1265,6 @@ func (q *Queries) ListAbsenceSeen(ctx context.Context) ([]AbsenceSeen, error) {
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listApprovedProposalsForModel = `-- name: ListApprovedProposalsForModel :many
-SELECT member FROM model_proposals
-WHERE model = ? AND status = 'approved'
-ORDER BY decided_at, id
-`
-
-func (q *Queries) ListApprovedProposalsForModel(ctx context.Context, model string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listApprovedProposalsForModel, model)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []string
-	for rows.Next() {
-		var member string
-		if err := rows.Scan(&member); err != nil {
-			return nil, err
-		}
-		items = append(items, member)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

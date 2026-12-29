@@ -13,16 +13,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/credstore"
+	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/protocol"
@@ -192,6 +195,30 @@ func (h *delistHall) catalogDoc() catalog.Document {
 	return doc
 }
 
+// handAddModel puts an entry in the catalog file by hand — the
+// founder's own merge, with no proposal and no provenance behind
+// it.
+func (h *delistHall) handAddModel(id string) {
+	t := h.t
+	doc := h.catalogDoc()
+	doc.Version++
+	doc.Models = append(doc.Models, protocol.ModelEntry{
+		ID: id, Quant: "q4_k_m", Context: 32768,
+		Price:   protocol.Price{InPer1k: 2, OutPer1k: 4},
+		TierMin: "t3",
+		Artifacts: []protocol.ArtifactSet{{
+			Format: "gguf",
+			Files: []protocol.ModelFile{{
+				Name: id + ".gguf", SHA256: hexOf('c'), Bytes: 1000,
+			}},
+		}},
+	})
+	b, _ := json.MarshalIndent(doc, "", " ")
+	if werr := os.WriteFile(h.catPath, b, 0o644); werr != nil {
+		t.Fatalf("write: %v", werr)
+	}
+}
+
 func bytesReader(b []byte) io.Reader { return bytes.NewReader(b) }
 
 func mustJSON(t *testing.T, v any) []byte {
@@ -268,11 +295,13 @@ func TestDelistNamespacedId(t *testing.T) {
 	}
 }
 
-// TestDelistFallbackPreProvenance: an entry blessed before the
-// provenance table existed has no ownership row, but an approved
-// proposal row under the entry's own id still answers "their own
-// model". The fallback read carries it.
-func TestDelistFallbackPreProvenance(t *testing.T) {
+// TestDelistPreProvenanceRefused: an entry blessed before the
+// provenance table existed has no ownership row. The delist is
+// refused — only the founder can remove such an entry, by hand
+// edit. The fallback read that once answered it from the approved
+// proposal is gone: a proposal row cannot tell whether its
+// blessing produced the entry now in the book.
+func TestDelistPreProvenanceRefused(t *testing.T) {
 	h := newDelistHall(t)
 	ctx := h.t.Context()
 	// Decide the proposal directly with an empty entry id: the row
@@ -299,30 +328,16 @@ func TestDelistFallbackPreProvenance(t *testing.T) {
 	); err != nil {
 		h.t.Fatalf("approve: %v", err)
 	}
-	// Put the entry in the catalog file by hand (the founder's
-	// merge), then delist through the fallback.
-	doc := h.catalogDoc()
-	doc.Version = 2
-	doc.Models = append(doc.Models, protocol.ModelEntry{
-		ID: "qwen3-14b-q4", Quant: "q4_k_m", Context: 32768,
-		Price:   protocol.Price{InPer1k: 2, OutPer1k: 4},
-		TierMin: "t3",
-		Artifacts: []protocol.ArtifactSet{{
-			Format: "gguf",
-			Files: []protocol.ModelFile{{
-				Name: "qwen3-14b-q4.gguf", SHA256: hexOf('c'),
-				Bytes: 1000,
-			}},
-		}},
-	})
-	b, _ := json.MarshalIndent(doc, "", " ")
-	if werr := os.WriteFile(h.catPath, b, 0o644); werr != nil {
-		h.t.Fatalf("write: %v", werr)
-	}
+	// The founder puts the entry in the catalog file by hand (the
+	// founder's own merge). There is still no provenance row.
+	h.handAddModel("qwen3-14b-q4")
 
 	sc, raw := h.delistAs("daemon", "qwen3-14b-q4")
-	if sc != http.StatusOK {
-		t.Fatalf("delist via fallback: %d: %s", sc, raw)
+	if sc != http.StatusForbidden {
+		t.Fatalf("pre-provenance delist: %d, want 403: %s", sc, raw)
+	}
+	if entryByID(h.catalogDoc(), "qwen3-14b-q4") == nil {
+		t.Fatal("the refused delist still removed the entry")
 	}
 }
 
@@ -358,6 +373,56 @@ func TestDelistHandAddedRefused(t *testing.T) {
 	}
 	if entryByID(h.catalogDoc(), "glm-4.7-flash") == nil {
 		t.Fatal("the hand-added entry was removed")
+	}
+}
+
+// TestDelistReAddedRefused: a member delists their own entry, the
+// founder re-adds the same id by hand, and the member tries to
+// delist it again. The re-added entry has no owner — the delist
+// cleared the provenance — so it is refused. This is the ordinary
+// delist-then-re-curate sequence.
+func TestDelistReAddedRefused(t *testing.T) {
+	h := newDelistHall(t)
+	h.bless("")
+
+	sc, raw := h.delistAs("daemon", "qwen3-14b-q4")
+	if sc != http.StatusOK {
+		t.Fatalf("first delist: %d: %s", sc, raw)
+	}
+	if entryByID(h.catalogDoc(), "qwen3-14b-q4") != nil {
+		t.Fatal("the first delist did not remove the entry")
+	}
+
+	// The founder re-adds the id by hand — their own curation.
+	h.handAddModel("qwen3-14b-q4")
+
+	sc, raw = h.delistAs("daemon", "qwen3-14b-q4")
+	if sc != http.StatusForbidden {
+		t.Fatalf("re-added delist: %d, want 403: %s", sc, raw)
+	}
+	if entryByID(h.catalogDoc(), "qwen3-14b-q4") == nil {
+		t.Fatal("the refused delist still removed the re-added entry")
+	}
+}
+
+// TestDelistNamespacedDoesNotOwnPlain: a member's blessing landed
+// under a namespaced --as id. The founder adds the plain id by
+// hand. The member tries to delist the plain id. The plain id has
+// no provenance row — the blessing's row carries the namespaced id
+// — so it is refused.
+func TestDelistNamespacedDoesNotOwnPlain(t *testing.T) {
+	h := newDelistHall(t)
+	h.bless("daemon/qwen3-14b-q4")
+
+	// The founder adds the plain id by hand.
+	h.handAddModel("qwen3-14b-q4")
+
+	sc, raw := h.delistAs("daemon", "qwen3-14b-q4")
+	if sc != http.StatusForbidden {
+		t.Fatalf("namespaced-blessing delist: %d, want 403: %s", sc, raw)
+	}
+	if entryByID(h.catalogDoc(), "qwen3-14b-q4") == nil {
+		t.Fatal("the refused delist still removed the plain entry")
 	}
 }
 
@@ -447,10 +512,10 @@ func TestDelistNotifiesMemberNodes(t *testing.T) {
 	var called bool
 	h.q.dropNotifier = func(
 		_ context.Context, member, model string,
-	) (int, int) {
+	) (int, int, error) {
 		called = true
 		gotMember, gotModel = member, model
-		return 2, 3
+		return 2, 3, nil
 	}
 
 	sc, raw := h.delistAs("daemon", "qwen3-14b-q4")
@@ -472,6 +537,37 @@ func TestDelistNotifiesMemberNodes(t *testing.T) {
 	}
 }
 
+// TestDelistNotifierFailureNotesTheReply: when the directive cannot
+// be sent — the member's nodes could not be listed — the delist
+// still lands, and the reply says the directive was not sent rather
+// than report a machine count that was never enumerated.
+func TestDelistNotifierFailureNotesTheReply(t *testing.T) {
+	h := newDelistHall(t)
+	h.bless("")
+
+	h.q.dropNotifier = func(
+		_ context.Context, member, model string,
+	) (int, int, error) {
+		return 0, 0, errors.New("store down")
+	}
+
+	sc, raw := h.delistAs("daemon", "qwen3-14b-q4")
+	if sc != http.StatusOK {
+		t.Fatalf("delist: %d: %s", sc, raw)
+	}
+	var res delistResult
+	if err := json.Unmarshal([]byte(raw), &res); err != nil {
+		t.Fatalf("reply: %v: %s", err, raw)
+	}
+	if !res.Delisted {
+		t.Fatal("the delist did not land")
+	}
+	if !strings.Contains(res.Note, "could not be sent") {
+		t.Fatalf("the reply does not note the directive failure: %q",
+			res.Note)
+	}
+}
+
 // TestDelistWithoutNotifierStillDelists: the directive is best
 // effort. With no notifier wired (the dev loop's hubless shape), the
 // delist still lands and the counts read zero of zero.
@@ -489,5 +585,81 @@ func TestDelistWithoutNotifierStillDelists(t *testing.T) {
 	}
 	if !res.Delisted || res.Notified != 0 || res.Machines != 0 {
 		t.Fatalf("reply is wrong: %+v", res)
+	}
+}
+
+// TestDelistMethodNotAllowed pins the handler's own method guard.
+// The route's method pattern already refuses a GET at the mux, so
+// the guard is reached only when the handler is called directly —
+// the test pins it there: a non-POST is refused with the Allow.
+func TestDelistMethodNotAllowed(t *testing.T) {
+	h := newDelistHall(t)
+	req := httptest.NewRequest(http.MethodGet, "/catalog/delist", nil)
+	rec := httptest.NewRecorder()
+	h.q.delistHandler(rec, req, "daemon")
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET = %d, want 405", rec.Code)
+	}
+	if allow := rec.Header().Get("Allow"); allow != http.MethodPost {
+		t.Fatalf("Allow = %q, want POST", allow)
+	}
+}
+
+// TestDelistBadBody pins the decode guard: a body that is not one
+// JSON object is refused before the catalog is touched.
+func TestDelistBadBody(t *testing.T) {
+	h := newDelistHall(t)
+	token := mustMemberToken(t, h.memberTokens, "daemon")
+	req, err := http.NewRequest(http.MethodPost,
+		h.srv.URL+"/catalog/delist",
+		bytesReader([]byte("{not json")),
+	)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := h.srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("delist: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad body = %d, want 400", resp.StatusCode)
+	}
+}
+
+// TestDelistCatalogLoadRefusal pins the file read's refusal: when
+// the catalog file cannot be read, the delist answers 500 and never
+// touches the ledger.
+func TestDelistCatalogLoadRefusal(t *testing.T) {
+	h := newDelistHall(t)
+	if werr := os.WriteFile(h.catPath, []byte("{not json"),
+		0o644); werr != nil {
+		t.Fatalf("corrupt: %v", werr)
+	}
+	sc, raw := h.delistAs("daemon", "qwen3-14b-q4")
+	if sc != http.StatusInternalServerError {
+		t.Fatalf("corrupt catalog = %d: %s, want 500", sc, raw)
+	}
+}
+
+// TestWireModelDropNotifierInvokesTheHub pins the wiring: the
+// queue's drop notifier, once wired to a hub, sends the directive
+// through it. The hub holds no bindings, so the directive reaches
+// zero of zero machines and reports no error.
+func TestWireModelDropNotifierInvokesTheHub(t *testing.T) {
+	h := newDelistHall(t)
+	hubInstance := hub.New(hub.Config{Tokens: map[string]string{}})
+	wireModelDropNotifier(h.q, hubInstance)
+	reached, total, err := h.q.dropNotifier(
+		context.Background(), "daemon", "qwen3-14b-q4",
+	)
+	if err != nil {
+		t.Fatalf("the wired notifier errored: %v", err)
+	}
+	if reached != 0 || total != 0 {
+		t.Fatalf("dropNotifier = (%d, %d), want (0, 0) — no nodes bound",
+			reached, total)
 	}
 }

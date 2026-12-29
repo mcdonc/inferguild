@@ -99,9 +99,10 @@ The nodes serving the model drop it from the advertisement within
 the catalog watch's poll interval, without a restart. The hall also
 tells the member's connected nodes to drop the model from their
 engine config, so a restart does not re-propose it. A machine that
-was offline keeps the model until it reconnects, and a config whose
-last model is the delisted one keeps it rather than leave the config
-unbootable — drop that model by hand.`,
+was offline is not reached: reconnecting stops it advertising the
+model, but its engine config keeps the model until you remove it by
+hand. A config whose last model is the delisted one keeps it rather
+than leave the config unbootable — drop that model by hand.`,
 		RunE: wrap(runCatalogDelist),
 	}
 	addMemberFlags(cmd)

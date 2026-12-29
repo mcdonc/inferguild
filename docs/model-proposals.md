@@ -57,11 +57,13 @@ founder hears about it by mail, when the hall has mail set up.
 An entry the founder added by hand has no owner. The hall refuses
 your delist. Only the founder can remove it.
 
-A machine that was offline keeps the model until it reconnects. If
-the delisted model is your last one, the config keeps it rather than
-leave the config unbootable. Drop that model by hand. A node that
-kept the model re-proposes it after a restart, like any other
-uncataloged model, and the founder decides again.
+A machine that was offline is not reached. When it reconnects, the
+catalog update stops it advertising the model. Its engine config
+still keeps the model, until you remove it by hand. If the delisted
+model is your last one, the config keeps it rather than leave the
+config unbootable. Drop that model by hand. A node that kept the
+model re-proposes it after a restart, like any other uncataloged
+model, and the founder decides again.
 
 ## Next
 

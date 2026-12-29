@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -440,19 +441,20 @@ func (h *Hub) Send(nodeID string, msg protocol.Message) error {
 // out, is not reached — Send answers ErrNodeOffline for it, and the
 // count falls short. The member's total is the identity store's bound
 // count, connected or not, so the report reads "reached of total".
+// When the identity store cannot be read, the error comes back with
+// zero counts: the caller must not report a machine count it could
+// not enumerate.
 func (h *Hub) SendModelDrop(
 	ctx context.Context, member, model string,
-) (reached, total int) {
+) (int, int, error) {
 	if h.cfg.Store == nil || member == "" {
-		return 0, 0
+		return 0, 0, nil
 	}
 	bindings, err := h.cfg.Store.List(ctx)
 	if err != nil {
-		h.log.Warn(
-			"model.drop: the member's nodes could not be listed",
-			"member", member, "err", err,
+		return 0, 0, fmt.Errorf(
+			"hub: list the nodes of %s: %w", member, err,
 		)
-		return 0, 0
 	}
 	var nodes []string
 	for _, b := range bindings {
@@ -467,6 +469,7 @@ func (h *Hub) SendModelDrop(
 		},
 		Model: model,
 	}
+	reached := 0
 	for _, id := range nodes {
 		if err := h.Send(id, msg); err == nil {
 			reached++
@@ -477,7 +480,7 @@ func (h *Hub) SendModelDrop(
 			)
 		}
 	}
-	return reached, len(nodes)
+	return reached, len(nodes), nil
 }
 
 // register installs s as node_id's live session, returning the session

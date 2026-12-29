@@ -14,10 +14,14 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
+// dropModelID is the model id the delist directive frames carry in
+// these tests.
+const dropModelID = "mock-1"
+
 // modelDropFrame is the hall's §11 delist directive (#473): the
 // member delisted the model, so this node drops it from its engine
 // config.
-func modelDropFrame(model string) *protocol.ModelDrop {
+func modelDropFrame() *protocol.ModelDrop {
 	return &protocol.ModelDrop{
 		Envelope: protocol.Envelope{
 			V:    protocol.Version,
@@ -25,7 +29,7 @@ func modelDropFrame(model string) *protocol.ModelDrop {
 			MID:  "fake_md",
 			TS:   time.Now().UTC(),
 		},
-		Model: model,
+		Model: dropModelID,
 	}
 }
 
@@ -69,14 +73,14 @@ func TestModelDropCallsCallback(t *testing.T) {
 		}
 		f.send(conn, welcomeFrame())
 		pump := startPump(conn)
-		f.send(conn, modelDropFrame("mock-1"))
+		f.send(conn, modelDropFrame())
 		pump.recvCapacity(t, 2*time.Second)
 	})
 
 	cfg := dialjobConfig(f.url())
-	cfg.DropModel = func(model string) error {
+	cfg.DropModel = func(model string) (bool, string, error) {
 		probe.saw(model)
-		return nil
+		return true, "", nil
 	}
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
@@ -85,8 +89,45 @@ func TestModelDropCallsCallback(t *testing.T) {
 
 	testutil.Poll(t, "the wired DropModel to see the directive", 2*time.Second,
 		func() bool { return probe.count() >= 1 })
-	if got := probe.last(); got != "mock-1" {
-		t.Errorf("callback model = %q, want %q", got, "mock-1")
+	if got := probe.last(); got != dropModelID {
+		t.Errorf("callback model = %q, want %q", got, dropModelID)
+	}
+}
+
+// TestModelDropKeepsLogsOneLine pins the fix for the contradictory
+// logs: when the config keeps the model (the drop did not land),
+// the session logs the kept outcome and never also logs a drop.
+func TestModelDropKeepsLogsOneLine(t *testing.T) {
+	logBuf := &lockedBuffer{}
+	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+		if f.readHello(conn) == nil {
+			return
+		}
+		f.send(conn, welcomeFrame())
+		pump := startPump(conn)
+		f.send(conn, modelDropFrame())
+		pump.recvCapacity(t, 2*time.Second)
+	})
+
+	cfg := dialjobConfig(f.url())
+	cfg.Log = newLockedLogger(logBuf)
+	cfg.DropModel = func(model string) (bool, string, error) {
+		return false, "the config's last model", nil
+	}
+	d := dial.New(cfg)
+	stop, _ := runDialer(t, d)
+	defer stop()
+	wait()
+
+	testutil.Poll(t, "the kept note in the log", 2*time.Second, func() bool {
+		return strings.Contains(
+			logBuf.String(), "model kept in the engine config",
+		)
+	})
+	if strings.Contains(
+		logBuf.String(), "model dropped from the engine config",
+	) {
+		t.Error("the kept path also logged a drop: contradictory lines")
 	}
 }
 
@@ -101,7 +142,7 @@ func TestModelDropUnwiredKeepsSessionAlive(t *testing.T) {
 		}
 		f.send(conn, welcomeFrame())
 		pump := startPump(conn)
-		f.send(conn, modelDropFrame("mock-1"))
+		f.send(conn, modelDropFrame())
 		pump.recvCapacity(t, 2*time.Second)
 	})
 
@@ -130,14 +171,14 @@ func TestModelDropRefusalKeepsSessionAlive(t *testing.T) {
 		}
 		f.send(conn, welcomeFrame())
 		pump := startPump(conn)
-		f.send(conn, modelDropFrame("mock-1"))
+		f.send(conn, modelDropFrame())
 		pump.recvCapacity(t, 2*time.Second)
 	})
 
 	cfg := dialjobConfig(f.url())
 	cfg.Log = newLockedLogger(logBuf)
-	cfg.DropModel = func(model string) error {
-		return errors.New("drop refused: last model")
+	cfg.DropModel = func(model string) (bool, string, error) {
+		return false, "", errors.New("drop refused: last model")
 	}
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
@@ -149,5 +190,49 @@ func TestModelDropRefusalKeepsSessionAlive(t *testing.T) {
 	})
 	if !strings.Contains(logBuf.String(), "drop refused: last model") {
 		t.Error("the log never carries the refusal's reason")
+	}
+}
+
+// TestModelDropBadFrameRefused pins the other half of refusal: a
+// model.drop that fails validation — an empty model id — never
+// reaches the DropModel callback. The session logs the refusal and
+// keeps serving.
+func TestModelDropBadFrameRefused(t *testing.T) {
+	logBuf := &lockedBuffer{}
+	f, wait := startScriptedFake(t, func(f *fakeGuildhall, conn *websocket.Conn) {
+		if f.readHello(conn) == nil {
+			return
+		}
+		f.send(conn, welcomeFrame())
+		pump := startPump(conn)
+		f.send(conn, &protocol.ModelDrop{
+			Envelope: protocol.Envelope{
+				V:    protocol.Version,
+				Type: protocol.TypeModelDrop,
+				MID:  "fake_bad",
+				TS:   time.Now().UTC(),
+			},
+			Model: "", // empty: ValidateModelDrop refuses it
+		})
+		pump.recvCapacity(t, 2*time.Second)
+	})
+
+	probe := &dropProbe{}
+	cfg := dialjobConfig(f.url())
+	cfg.Log = newLockedLogger(logBuf)
+	cfg.DropModel = func(model string) (bool, string, error) {
+		probe.saw(model)
+		return true, "", nil
+	}
+	d := dial.New(cfg)
+	stop, _ := runDialer(t, d)
+	defer stop()
+	wait()
+
+	testutil.Poll(t, "the refusal in the log", 2*time.Second, func() bool {
+		return strings.Contains(logBuf.String(), "model.drop refused")
+	})
+	if probe.count() != 0 {
+		t.Error("the refused frame reached the DropModel callback")
 	}
 }

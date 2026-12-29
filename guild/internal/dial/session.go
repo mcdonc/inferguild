@@ -325,15 +325,21 @@ func (s *session) dropModel(m *protocol.ModelDrop) {
 		)
 		return
 	}
-	if err := s.d.cfg.DropModel(m.Model); err != nil {
+	dropped, reason, err := s.d.cfg.DropModel(m.Model)
+	if err != nil {
 		s.d.log.Warn(
 			"model.drop did not land; the config keeps the model",
 			"model", m.Model, "err", err,
 		)
 		return
 	}
-	s.d.log.Info("model dropped from the engine config",
-		"model", m.Model)
+	if dropped {
+		s.d.log.Info("model dropped from the engine config",
+			"model", m.Model)
+		return
+	}
+	s.d.log.Info("model kept in the engine config",
+		"model", m.Model, "reason", reason)
 }
 
 func (s *session) challenge(d *protocol.ChallengeDispatch) {

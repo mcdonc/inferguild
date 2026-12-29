@@ -200,10 +200,8 @@ INSERT INTO catalog_ownership (entry_id, member) VALUES (?, ?);
 SELECT COUNT(*) FROM catalog_ownership
 WHERE entry_id = ? AND member = ?;
 
--- name: ListApprovedProposalsForModel :many
-SELECT member FROM model_proposals
-WHERE model = ? AND status = 'approved'
-ORDER BY decided_at, id;
+-- name: DeleteCatalogOwnership :exec
+DELETE FROM catalog_ownership WHERE entry_id = ?;
 
 -- name: UpsertAbsenceSeen :exec
 INSERT INTO absence_seen (node, model, last_seen) VALUES (?, ?, ?)

@@ -510,3 +510,37 @@ internal/hub/session.go:/The session is ending/
 # the OS CSPRNG does not fail on a healthy system, and no test can
 # force it. The same posture as the generated layer's scan arms.
 internal/session/session.go:/session: mint: %w/
+#
+# guildhall delist (#473): the catalog merge's refusal arms — the
+# ledger's and the file's own faults. The guildhall fixture's ledger
+# is healthy and its catalog file writable, and the ledger's fault
+# seam (its db handle) is package-internal, so these arms stand as
+# the handler's alarms; the ledger's own fault suite pins the reads
+# and writes they guard. The merge's marshal and the file's write
+# carry the reasons the merge's own exclusions already do.
+guildhall/delist.go:/OwnsCatalogEntry/
+guildhall/delist.go:/the catalog without the entry does not validate/
+guildhall/delist.go:/json\.MarshalIndent\(next/
+guildhall/delist.go:/atomicfile\.WriteMode/
+guildhall/delist.go:/recordErr: err\}/
+guildhall/delist.go:/the delist landed but its record did not/
+#
+# guild: the engine config's post-removal validators and write — the
+# models left after a removal are the ones the CLI's own writes keep
+# bootable, and a fresh temp file's write has no fault a test can
+# plant. The marshal arm is the setup_write exclusion's own.
+guild/engineconfig.go:/validateBootPath/
+guild/engineconfig.go:/engine config: %w/
+guild/engineconfig.go:/writeOwned\(enginePath/
+#
+# guild: the daemon's DropModel wiring closure — covering it needs a
+# live model.drop arriving through the daemon's dialer; the function
+# it wires is covered by the guild's config tests. The same posture
+# as the VerifyChallenge closure's exclusion.
+guild/main.go:/removeModelFromEngineConfig\(/
+#
+# hub: the per-node directive-failure warn — a node answering a send
+# with anything but ErrNodeOffline needs a live session failing
+# mid-send, a race no deterministic test hits. The offline path, the
+# common case, stays silent by design.
+internal/hub/hub.go:/model\.drop: the directive failed to a node/

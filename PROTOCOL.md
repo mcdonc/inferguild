@@ -1004,12 +1004,13 @@ The hall also sends a model.drop directive (below) to every
 connected node bound to the delisting member. The node drops the
 model from its engine config, so a restart does not re-propose it.
 The reply counts the machines reached and the machines the member
-holds. A machine that was offline keeps the model until it
-reconnects. A config whose last model is the delisted one keeps it
-rather than leave the config unbootable; that model must be removed
-by hand. Re-proposal is not sticky. A node that kept the model
-re-proposes the uncataloged model after a restart, and the founder
-decides again.
+holds. A machine that was offline is not reached. Reconnecting stops
+it advertising the model, but its engine config keeps the model
+until removed by hand. A config whose last model is the delisted one
+keeps it rather than leave the config unbootable; that model must be
+removed by hand. Re-proposal is not sticky. A node that kept the
+model re-proposes the uncataloged model after a restart, and the
+founder decides again.
 
 ### model.drop — guildhall → daemon
 
@@ -1031,8 +1032,9 @@ by hand.
 The hall sends one model.drop per connected node bound to the
 delisting member, and counts the machines it reached against the
 machines the member holds. A node with no live session is not
-reached; it keeps the model until its next reconnect, when the
-catalog.update has already dropped it from the advertisement.
+reached. Its engine config keeps the model until removed by hand.
+Reconnecting drops it from the advertisement through the
+catalog.update.
 
 ### The collision rule
 

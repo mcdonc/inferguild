@@ -74,7 +74,7 @@ type proposalQueue struct {
 	// reports zero of zero.
 	dropNotifier func(
 		ctx context.Context, member, model string,
-	) (reached, total int)
+	) (reached, total int, err error)
 
 	// decideMu serializes one founder decision: the pending read,
 	// the file merge (Load → validate → atomic write), and the

@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -39,7 +40,12 @@ func TestSendModelDropReachesConnectedNode(t *testing.T) {
 	})
 	c := connectNode(t, srv)
 
-	reached, total := h.SendModelDrop(context.Background(), "alice", "model-x")
+	reached, total, err := h.SendModelDrop(
+		context.Background(), "alice", "model-x",
+	)
+	if err != nil {
+		t.Fatalf("SendModelDrop: %v", err)
+	}
 	if reached != 1 || total != 2 {
 		t.Fatalf("SendModelDrop = (%d, %d), want (1, 2)", reached, total)
 	}
@@ -65,10 +71,59 @@ func TestSendModelDropMemberWithoutNodes(t *testing.T) {
 		cfg.Store = store
 	})
 
-	reached, total := h.SendModelDrop(
+	reached, total, err := h.SendModelDrop(
 		context.Background(), "nobody", "model-x",
 	)
+	if err != nil {
+		t.Fatalf("SendModelDrop: %v", err)
+	}
 	if reached != 0 || total != 0 {
 		t.Fatalf("SendModelDrop = (%d, %d), want (0, 0)", reached, total)
 	}
+}
+
+// TestSendModelDropListFailure: when the identity store cannot be
+// read, SendModelDrop answers an error rather than a machine count
+// it could not enumerate.
+func TestSendModelDropListFailure(t *testing.T) {
+	h, _ := startTestHub(t, func(cfg *hub.Config) {
+		cfg.Store = listFailingStore{}
+	})
+	reached, total, err := h.SendModelDrop(
+		context.Background(), "alice", "model-x",
+	)
+	if err == nil {
+		t.Fatal("SendModelDrop succeeded despite a failing store")
+	}
+	if reached != 0 || total != 0 {
+		t.Fatalf("SendModelDrop = (%d, %d), want (0, 0)", reached, total)
+	}
+}
+
+// TestSendModelDropEmptyMember: an empty member id reaches nothing
+// — the guard answers before the store is read, so the count is
+// zero of zero and no error.
+func TestSendModelDropEmptyMember(t *testing.T) {
+	h, _ := startTestHub(t, func(*hub.Config) {})
+	reached, total, err := h.SendModelDrop(
+		context.Background(), "", "model-x",
+	)
+	if err != nil {
+		t.Fatalf("SendModelDrop: %v", err)
+	}
+	if reached != 0 || total != 0 {
+		t.Fatalf("SendModelDrop = (%d, %d), want (0, 0)", reached, total)
+	}
+}
+
+// listFailingStore is an identity.Store whose List fails. Only List
+// is called by SendModelDrop, so the embedded interface stays nil.
+type listFailingStore struct {
+	identity.Store
+}
+
+func (listFailingStore) List(
+	context.Context,
+) ([]identity.Binding, error) {
+	return nil, errors.New("store down")
 }

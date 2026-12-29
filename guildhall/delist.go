@@ -43,6 +43,23 @@ type delistResult struct {
 	Note           string `json:"note"`
 }
 
+// delistOutcome is what delistFromCatalog's file and record steps
+// produced. The handler turns it into the directive, the founder
+// mail, and the reply. answered is true when delistFromCatalog
+// already wrote the HTTP refusal and the handler should stop. A
+// non-nil recordErr means the entry left the file but the member's
+// event did not land; the directive still goes out.
+type delistOutcome struct {
+	result    delistResult
+	recordErr error
+	answered  bool
+}
+
+// dropNotifyTimeout bounds the directive fan-out (#473). The
+// directive is best effort, and a bounded timeout keeps a hung node
+// from stalling the delist reply.
+const dropNotifyTimeout = 10 * time.Second
+
 // delistHandler pulls one entry out of the Book of Rates at the
 // member's own hand (#473). The member token gates the route; the
 // provenance table (#473's migration v20) answers "their own
@@ -54,11 +71,12 @@ type delistResult struct {
 // without a restart (#43's gate — no catalog entry, no verified
 // slot), and in-flight work finishes.
 //
-// Re-proposal is not sticky: the daemon's resend guard holds
-// within its process lifetime, but a restart re-proposes the
-// uncataloged model like any other, and the founder decides again.
-// The reply says the plain thing — to make the removal permanent,
-// drop the model from the engine config.
+// Once the file write lands, the model.drop directive goes to the
+// member's connected nodes. It rides outside the file lock and on a
+// context that outlives the request, so a member who hangs up after
+// the write still has their nodes told. A failed member-event record
+// does not unsend the directive: the reply is the honest 500, and
+// the log names the gap.
 func (q *proposalQueue) delistHandler(
 	w http.ResponseWriter, req *http.Request, member string,
 ) {
@@ -78,45 +96,79 @@ func (q *proposalQueue) delistHandler(
 		http.Error(w, "delist needs the model id", http.StatusBadRequest)
 		return
 	}
-	result, ok := q.delistFromCatalog(w, req, member, body.Model)
-	if !ok {
+	out := q.delistFromCatalog(w, req, member, body.Model)
+	if out.answered {
 		return
 	}
-	// The directive rides outside the file lock: a node mid-handshake
-	// must not hold the approves and delists behind it. The nodes it
-	// reaches drop the model from their engine config, so a restart
-	// does not re-propose it (#473).
+	// The entry left the book. The directive rides outside the file
+	// lock — a node mid-handshake must not hold the approves and
+	// delists behind it — and on a context that outlives the request,
+	// so a member who hangs up after the write still has their nodes
+	// told. The nodes it reaches drop the model from their engine
+	// config, so a restart does not re-propose it (#473).
 	if q.dropNotifier != nil {
-		result.Notified, result.Machines = q.dropNotifier(
-			req.Context(), member, body.Model,
+		notifyCtx, cancel := context.WithTimeout(
+			context.WithoutCancel(req.Context()), dropNotifyTimeout,
 		)
+		reached, total, nerr := q.dropNotifier(
+			notifyCtx, member, body.Model,
+		)
+		cancel()
+		if nerr != nil {
+			q.log.Warn("the delist directive could not be sent",
+				"member", member, "model", body.Model, "err", nerr)
+			out.result.Note += " The directive could not be sent — " +
+				"the member's nodes could not be listed; the " +
+				"connected nodes keep the model."
+		} else {
+			out.result.Notified, out.result.Machines = reached, total
+		}
 	}
 	// The founder hears the file change under their name (#473):
 	// advisory and best-effort, like every notice here — the delist
 	// stands, and a failed send is one log line.
-	q.fm.delisted(member, body.Model, result.CatalogVersion)
+	q.fm.delisted(member, body.Model, out.result.CatalogVersion)
+	if out.recordErr != nil {
+		// The entry left the book and the directive went out, but
+		// the member's record did not land. The log names the gap;
+		// the reply is the honest 500.
+		q.log.Error(
+			"the delist landed but its record did not — the Book of "+
+				"Rates is the truth, the member's event list is short one",
+			"member", member, "model", body.Model, "err", out.recordErr,
+		)
+		http.Error(w,
+			"the entry left the Book of Rates and its nodes were "+
+				"told, but the member's record did not land ("+
+				out.recordErr.Error()+"); a retry will report the id "+
+				"as gone",
+			http.StatusInternalServerError)
+		return
+	}
 	q.log.Info("model delisted by its member",
 		"member", member, "model", body.Model,
-		"catalog_version", result.CatalogVersion,
-		"notified", result.Notified, "machines", result.Machines)
-	writeJSON(w, http.StatusOK, result)
+		"catalog_version", out.result.CatalogVersion,
+		"notified", out.result.Notified, "machines", out.result.Machines)
+	writeJSON(w, http.StatusOK, out.result)
 }
 
-// delistFromCatalog removes the entry from the founder's catalog file
-// and records the delist, all under the decision mutex so a delist
-// and an approve never interleave on the file. It answers the HTTP
-// error itself and returns false when the caller should stop; the
-// true result carries the new version for the caller's reply.
+// delistFromCatalog removes the entry from the founder's catalog
+// file and records the delist, all under the decision mutex so a
+// delist and an approve never interleave on the file. It answers
+// the HTTP refusals itself (the answered outcome); the record's
+// fate rides back in the outcome for the handler, which fires the
+// directive on the file write and answers the honest 500 when the
+// record fails.
 func (q *proposalQueue) delistFromCatalog(
 	w http.ResponseWriter, req *http.Request, member, model string,
-) (delistResult, bool) {
+) delistOutcome {
 	q.decideMu.Lock()
 	defer q.decideMu.Unlock()
 
 	doc, err := catalog.Load(q.path)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return delistResult{}, false
+		return delistOutcome{answered: true}
 	}
 	idx := -1
 	for i := range doc.Models {
@@ -130,12 +182,12 @@ func (q *proposalQueue) delistFromCatalog(
 			"the Book of Rates does not hold "+model+
 				" — it is delisted already, or never carried it",
 			http.StatusNotFound)
-		return delistResult{}, false
+		return delistOutcome{answered: true}
 	}
 	owned, err := q.led.OwnsCatalogEntry(req.Context(), model, member)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return delistResult{}, false
+		return delistOutcome{answered: true}
 	}
 	if !owned {
 		http.Error(w,
@@ -143,7 +195,7 @@ func (q *proposalQueue) delistFromCatalog(
 				", but it did not come from your proposal — ask the "+
 				"founder to remove it",
 			http.StatusForbidden)
-		return delistResult{}, false
+		return delistOutcome{answered: true}
 	}
 	models := append([]protocol.ModelEntry(nil), doc.Models[:idx]...)
 	models = append(models, doc.Models[idx+1:]...)
@@ -157,12 +209,12 @@ func (q *proposalQueue) delistFromCatalog(
 		http.Error(w,
 			"the catalog without the entry does not validate: "+err.Error(),
 			http.StatusInternalServerError)
-		return delistResult{}, false
+		return delistOutcome{answered: true}
 	}
 	b, err := json.MarshalIndent(next, "", " ")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return delistResult{}, false
+		return delistOutcome{answered: true}
 	}
 	mode := os.FileMode(0o644)
 	if st, serr := os.Stat(q.path); serr == nil {
@@ -170,26 +222,12 @@ func (q *proposalQueue) delistFromCatalog(
 	}
 	if err := atomicfile.WriteMode(q.path, b, mode); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return delistResult{}, false
+		return delistOutcome{answered: true}
 	}
-	// The act landed; the record follows. A failed record answers
-	// 500 with the file already rewritten — the retry meets the
-	// honest 404 above, and the log names the gap.
-	if err := q.led.RecordModelDelisted(
-		req.Context(), member, model, time.Now(),
-	); err != nil {
-		q.log.Error(
-			"the delist landed but its record did not — the Book of "+
-				"Rates is the truth, the member's event list is short one",
-			"member", member, "model", model, "err", err,
-		)
-		http.Error(w,
-			"the entry left the Book of Rates, but its record did not "+
-				"land ("+err.Error()+"); a retry will report the id as gone",
-			http.StatusInternalServerError)
-		return delistResult{}, false
-	}
-	return delistResult{
+	// The act landed. The record follows; a failed record does not
+	// unsend the directive — the handler fires it on the file write
+	// and answers the honest 500.
+	result := delistResult{
 		Delisted:       true,
 		Member:         member,
 		Model:          model,
@@ -198,10 +236,18 @@ func (q *proposalQueue) delistFromCatalog(
 			"poll interval — the model's nodes drop it from the " +
 			"advertisement and from their engine config without a " +
 			"restart, so a restart does not re-propose it. A machine " +
-			"that was offline keeps the model until it reconnects; a " +
-			"machine whose delisted model is its last keeps it rather " +
-			"than leave its config unbootable",
-	}, true
+			"that was offline is not reached: reconnecting stops it " +
+			"advertising the model, but its engine config keeps the " +
+			"model until removed by hand. A machine whose delisted " +
+			"model is its last keeps it rather than leave its config " +
+			"unbootable",
+	}
+	if err := q.led.RecordModelDelisted(
+		req.Context(), member, model, time.Now(),
+	); err != nil {
+		return delistOutcome{result: result, recordErr: err}
+	}
+	return delistOutcome{result: result}
 }
 
 // mountDelistRoute mounts the member delist (#473) beside the
@@ -232,7 +278,7 @@ func wireModelDropNotifier(q *proposalQueue, h *hub.Hub) {
 	}
 	q.dropNotifier = func(
 		ctx context.Context, member, model string,
-	) (int, int) {
+	) (int, int, error) {
 		return h.SendModelDrop(ctx, member, model)
 	}
 }

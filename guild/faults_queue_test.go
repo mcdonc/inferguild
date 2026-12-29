@@ -29,6 +29,10 @@ func TestCatalogQueueFaults(t *testing.T) {
 		"--reason", "r", "--config", cfg); code != 2 {
 		t.Fatalf("deny bad config: exit %d", code)
 	}
+	if code, _, _ := execGuild(t, "catalog", "delist", "m",
+		"--config", cfg); code != 2 {
+		t.Fatalf("delist bad config: exit %d", code)
+	}
 	// The member token is missing.
 	t.Setenv("GUILD_TOKEN", "")
 	tokCfg := writeMemberConfig(t, "tokenfile: /nonexistent.tok\n")
@@ -45,6 +49,10 @@ func TestCatalogQueueFaults(t *testing.T) {
 	if code, _, _ := execGuild(t, "catalog", "deny", "a", "m",
 		"--reason", "r", "--config", tokCfg); code != 2 {
 		t.Fatalf("deny missing token: exit %d", code)
+	}
+	if code, _, _ := execGuild(t, "catalog", "delist", "m",
+		"--config", tokCfg); code != 2 {
+		t.Fatalf("delist missing token: exit %d", code)
 	}
 	t.Setenv("GUILD_TOKEN", "mt_founder")
 
@@ -65,6 +73,10 @@ func TestCatalogQueueFaults(t *testing.T) {
 	if code, _, _ := execGuild(t, "catalog", "list",
 		"--hall", dead); code != 1 {
 		t.Fatalf("list unreachable: exit %d", code)
+	}
+	if code, _, _ := execGuild(t, "catalog", "delist", "m",
+		"--hall", dead); code != 1 {
+		t.Fatalf("delist unreachable: exit %d", code)
 	}
 
 	// The hall refuses each verb.

@@ -20,3 +20,10 @@ tagged `vX.Y.Z`.
   and guildhall bundles per platform, the checksums, the version
   stamp, and the trust root. Each entry links to its file. The
   bare `/release` redirects to the index.
+- The member delist (#473): `guild catalog delist <model>` pulls the
+  member's own entry out of the Book of Rates. The hall answers "their
+  own model" from the blessing's provenance. An entry the founder added
+  by hand has no owner and is refused. The delist also reaches the
+  member's connected nodes. Each drops the model from its engine config,
+  so a restart does not re-propose it. The reply counts the machines the
+  directive reached.

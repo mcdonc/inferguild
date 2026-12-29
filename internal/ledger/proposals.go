@@ -293,11 +293,17 @@ func (s *Store) DecideProposal(
 }
 
 // OwnsCatalogEntry reports whether the member stands behind the
-// catalog entry: a provenance row from their blessing (#473), or —
-// for entries blessed before the provenance table existed — an
-// approved proposal row under the entry's own id. The namespaced
-// --as ids of pre-table blessings carry no record and answer false:
-// only the founder can remove those, by hand edit.
+// catalog entry: a provenance row from their blessing (#473). The
+// answer is strict — only a recorded blessing counts. A delist
+// deletes the entry's rows (RecordModelDelisted), so an entry the
+// founder re-adds by hand after a delist has no owner, and a
+// blessing under a namespaced --as id answers false for the plain
+// id. Entries blessed before the provenance table existed carry no
+// row and answer false too: only the founder can remove those, by
+// hand edit. The check used to fall back to the approved-proposal
+// rows, but a proposal row cannot tell whether its blessing
+// produced the entry now in the book, so the fallback let a member
+// delist a founder-curated entry under the same id; it is gone.
 func (s *Store) OwnsCatalogEntry(
 	ctx context.Context, entryID, member string,
 ) (bool, error) {
@@ -312,41 +318,36 @@ func (s *Store) OwnsCatalogEntry(
 			"ledger: ownership of %s: %w", entryID, err,
 		)
 	}
-	if n > 0 {
-		return true, nil
-	}
-	members, err := s.q.ListApprovedProposalsForModel(ctx, entryID)
-	if err != nil {
-		return false, fmt.Errorf(
-			"ledger: ownership of %s: %w", entryID, err,
-		)
-	}
-	for _, m := range members {
-		if m == member {
-			return true, nil
-		}
-	}
-	return false, nil
+	return n > 0, nil
 }
 
 // RecordModelDelisted writes the delist's visible record (#473):
 // the model left the Book of Rates at the member's own hand. The
 // catalog file is the act; this event is the member's history of it.
+// It also deletes the entry's provenance rows in the same
+// transaction. The entry has left the book, so no one owns it
+// anymore. If the founder re-adds the same id later, it is a fresh
+// entry with no owner, and the member who delisted it before cannot
+// delist it again. Without the delete, a sticky provenance row
+// would hand the member ownership of the founder's new entry.
 func (s *Store) RecordModelDelisted(
 	ctx context.Context, member, model string, now time.Time,
 ) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, err := s.q.InsertMemberEvent(ctx,
-		queries.InsertMemberEventParams{
-			Ts:     formatTS(now),
-			Member: member,
-			Kind:   EventModelDelisted,
-			Detail: model,
-		}); err != nil {
-		return fmt.Errorf("ledger: record delist: %w", err)
-	}
-	return nil
+	return s.WithTx(ctx, func(q *queries.Queries) error {
+		if err := q.DeleteCatalogOwnership(ctx, model); err != nil {
+			return fmt.Errorf("ledger: delist ownership: %w", err)
+		}
+		if _, err := q.InsertMemberEvent(ctx,
+			queries.InsertMemberEventParams{
+				Ts:     formatTS(now),
+				Member: member,
+				Kind:   EventModelDelisted,
+				Detail: model,
+			}); err != nil {
+			return fmt.Errorf("ledger: record delist: %w", err)
+		}
+		return nil
+	})
 }
 
 // MemberEvent is one visible record in a member's history: the

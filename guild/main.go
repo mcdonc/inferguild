@@ -292,21 +292,12 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		// connected nodes as model.drop, and the config drops the
 		// model so a restart does not re-propose it. The catalog
 		// gate has already stopped the node advertising and serving
-		// it; this only rewrites the config file. A config whose last
-		// model is the delisted one keeps it rather than leave the
-		// config unbootable.
-		DropModel: func(model string) error {
-			dropped, reason, err := removeModelFromEngineConfig(
+		// it; this only rewrites the config file. The session logs the
+		// outcome — dropped, kept, or failed — as one line.
+		DropModel: func(model string) (bool, string, error) {
+			return removeModelFromEngineConfig(
 				opts.enginePath, model,
 			)
-			if err != nil {
-				return err
-			}
-			if !dropped {
-				log.Info("model kept in the engine config",
-					"model", model, "reason", reason)
-			}
-			return nil
 		},
 		// The session consults the authority twice (#22): the
 		// advertisement's paused state and the job.start rejection.
