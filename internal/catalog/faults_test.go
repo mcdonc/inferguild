@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -291,13 +292,19 @@ func TestWatchRefusesABrokenTree(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
+	// The window in which a deleted file would have moved the
+	// version: the watcher's stat fails, the last snapshot stands.
 	time.Sleep(50 * time.Millisecond)
 	if v, _, _ := s.Snapshot(); v != 11 {
 		t.Fatalf("version after a deleted file = %d, want 11", v)
 	}
 
 	writeCatalog(t, path, 12)
-	time.Sleep(50 * time.Millisecond)
+	testutil.Poll(t, "the rewritten catalog to land", 2*time.Second,
+		func() bool {
+			v, _, _ := s.Snapshot()
+			return v == 12
+		})
 	if v, _, _ := s.Snapshot(); v != 12 {
 		t.Fatalf("version after a rewrite = %d, want 12", v)
 	}
@@ -305,6 +312,8 @@ func TestWatchRefusesABrokenTree(t *testing.T) {
 	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
 		t.Fatalf("corrupt: %v", err)
 	}
+	// The window in which a corrupt file would have moved the
+	// version: the reload refuses, the last snapshot stands.
 	time.Sleep(50 * time.Millisecond)
 	if v, _, _ := s.Snapshot(); v != 12 {
 		t.Fatalf("version after a corrupt file = %d, want 12", v)

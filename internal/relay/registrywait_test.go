@@ -1,10 +1,12 @@
 package relay_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -12,15 +14,15 @@ import (
 // advertising — the relay routes from that snapshot.
 func waitActive(t *testing.T, h *hub.Hub, nodeID string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if n, ok := h.Get(nodeID); ok && n.Connected &&
-			n.State == protocol.NodeStateActive {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("node %s never became active in the registry", nodeID)
+	testutil.Poll(
+		t,
+		fmt.Sprintf("node %s to become active in the registry", nodeID),
+		2*time.Second,
+		func() bool {
+			n, ok := h.Get(nodeID)
+			return ok && n.Connected && n.State == protocol.NodeStateActive
+		},
+	)
 }
 
 // waitSlots waits until the registry holds exactly want as the
@@ -37,15 +39,15 @@ func waitSlots(
 	want []protocol.ModelSlot,
 ) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if n, ok := h.Get(nodeID); ok && n.Connected &&
-			slotsMatch(n.Capacity, want) {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("node %s's advertised slots never reached %v", nodeID, want)
+	testutil.Poll(
+		t,
+		fmt.Sprintf("node %s's advertised slots to reach %v", nodeID, want),
+		2*time.Second,
+		func() bool {
+			n, ok := h.Get(nodeID)
+			return ok && n.Connected && slotsMatch(n.Capacity, want)
+		},
+	)
 }
 
 func slotsMatch(c *protocol.Capacity, want []protocol.ModelSlot) bool {

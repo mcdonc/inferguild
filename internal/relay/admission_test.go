@@ -24,6 +24,8 @@ func serveDecodeJobs(n *fakeNode, seen chan *protocol.JobStart) {
 			}
 			seen <- job
 			n.send(&protocol.StreamDelta{Job: job.Job, Text: "x"})
+			// The sleep paces the deltas: the stream arrives over
+			// time, not in one burst.
 			for i := 0; i < 4; i++ {
 				time.Sleep(2 * time.Millisecond)
 				n.send(
@@ -187,6 +189,8 @@ func TestAdmissionGateMeasuresATimeoutNode(t *testing.T) {
 			}
 			jobsB <- job
 			nB.send(&protocol.StreamDelta{Job: job.Job, Text: "x"})
+			// The sleep paces the deltas: the stream arrives over
+			// time, not in one burst.
 			for i := 0; i < 4; i++ {
 				time.Sleep(2 * time.Millisecond)
 				nB.send(

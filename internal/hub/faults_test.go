@@ -101,12 +101,14 @@ func TestHandshakeBlocksOnABigCatalogAndTheHangupFailsIt(t *testing.T) {
 	c.sendRaw(t, rawHello(1, testNodeID, testToken))
 
 	// The session is mid-handshake (the catalog write blocked): a
-	// publish skips it as not ready.
+	// publish skips it as not ready. The blocked write has no
+	// observable of its own, so the test waits the window.
 	time.Sleep(100 * time.Millisecond)
 	fake.set(8, "ed25519:v2", 3)
 	h.PublishCatalog()
 
 	c.close()
+	// Let the hub process the hangup before the test ends.
 	time.Sleep(100 * time.Millisecond)
 }
 
@@ -129,8 +131,11 @@ func TestPublishToABlockedSession(t *testing.T) {
 	fake.cat.Models = huge.cat.Models
 	fake.mu.Unlock()
 	h.PublishCatalog()
+	// Let the blocked publish attempt reach the session before the
+	// hangup lands.
 	time.Sleep(100 * time.Millisecond)
 	c.close()
+	// Let the hub process the hangup before the test ends.
 	time.Sleep(100 * time.Millisecond)
 }
 
@@ -141,9 +146,12 @@ func TestErrorReplyToADeadConn(t *testing.T) {
 		_, srv := startTestHub(t, nil)
 		c := dialNode(t, srv, false)
 		c.sendRaw(t, rawHello(1, testNodeID, testToken))
+		// Let the handshake complete before the malformed frame lands.
 		time.Sleep(50 * time.Millisecond)
 		c.sendRaw(t, []byte("not a frame"))
 		c.close()
+		// Let the error reply's failed write and the hangup process
+		// before the next round.
 		time.Sleep(50 * time.Millisecond)
 	}
 }

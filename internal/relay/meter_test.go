@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -35,19 +37,21 @@ func openTestLedger(t *testing.T) *ledger.Store {
 func waitMetered(t *testing.T, s *ledger.Store, job string) *ledger.Metered {
 	ctx := context.Background()
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		m, err := s.Metered(ctx, job)
-		if err != nil {
-			t.Fatalf("metered %s: %v", job, err)
-		}
-		if m != nil {
-			return m
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("job %s never got a metering row", job)
-	return nil
+	var m *ledger.Metered
+	testutil.Poll(
+		t,
+		fmt.Sprintf("job %s to get a metering row", job),
+		2*time.Second,
+		func() bool {
+			got, err := s.Metered(ctx, job)
+			if err != nil {
+				t.Fatalf("metered %s: %v", job, err)
+			}
+			m = got
+			return m != nil
+		},
+	)
+	return m
 }
 
 func wantCounts(

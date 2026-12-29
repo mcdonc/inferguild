@@ -5,6 +5,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 type fakeClock struct {
@@ -403,14 +405,11 @@ func TestFlushLoopBanksWithoutHandDriving(t *testing.T) {
 	tr.Start()
 
 	tr.Advertised("n1", "active")
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		clock.Advance(10 * time.Millisecond)
-		if store.count(t) > 0 {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
+	testutil.Poll(t, "the flush loop to bank the open era", 2*time.Second,
+		func() bool {
+			clock.Advance(10 * time.Millisecond)
+			return store.count(t) > 0
+		})
 	tr.Close()
 
 	if store.count(t) == 0 {

@@ -2,10 +2,12 @@ package relay_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 // waitMemberEvent polls the store for one member event of a kind.
@@ -23,23 +25,24 @@ func waitMemberEventCount(
 ) []ledger.Event {
 	ctx := context.Background()
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		events, err := s.Events(ctx, member)
-		if err != nil {
-			t.Fatalf("events for %s: %v", member, err)
-		}
-		var matched []ledger.Event
-		for _, e := range events {
-			if e.Kind == kind {
-				matched = append(matched, e)
+	var matched []ledger.Event
+	testutil.Poll(
+		t,
+		fmt.Sprintf("member %s to get %d %q events", member, n, kind),
+		2*time.Second,
+		func() bool {
+			events, err := s.Events(ctx, member)
+			if err != nil {
+				t.Fatalf("events for %s: %v", member, err)
 			}
-		}
-		if len(matched) >= n {
-			return matched
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("member %s never got %d %q events", member, n, kind)
-	return nil
+			matched = nil
+			for _, e := range events {
+				if e.Kind == kind {
+					matched = append(matched, e)
+				}
+			}
+			return len(matched) >= n
+		},
+	)
+	return matched
 }

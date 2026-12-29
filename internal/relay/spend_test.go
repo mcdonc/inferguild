@@ -3,6 +3,7 @@ package relay_test
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -28,19 +30,21 @@ func groatsFor(tokens, rate int64) int64 {
 func waitEntries(t *testing.T, s *ledger.Store, n int) []ledger.Entry {
 	ctx := context.Background()
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		es, err := s.Entries(ctx)
-		if err != nil {
-			t.Fatalf("entries: %v", err)
-		}
-		if len(es) >= n {
-			return es
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("journal never reached %d entries", n)
-	return nil
+	var es []ledger.Entry
+	testutil.Poll(
+		t,
+		fmt.Sprintf("the journal to reach %d entries", n),
+		2*time.Second,
+		func() bool {
+			got, err := s.Entries(ctx)
+			if err != nil {
+				t.Fatalf("entries: %v", err)
+			}
+			es = got
+			return len(es) >= n
+		},
+	)
+	return es
 }
 
 func wantSpendEntry(

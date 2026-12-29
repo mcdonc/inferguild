@@ -2,6 +2,7 @@ package hub_test
 
 import (
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"sync"
 	"testing"
@@ -190,16 +191,19 @@ func (f *frameRecorder) recorded() []string {
 // waitForFrame polls until the recorder holds want.
 func (f *frameRecorder) waitForFrame(t *testing.T, want string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, got := range f.recorded() {
-			if got == want {
-				return
+	testutil.Poll(
+		t,
+		fmt.Sprintf("frame %q to be recorded", want),
+		2*time.Second,
+		func() bool {
+			for _, got := range f.recorded() {
+				if got == want {
+					return true
+				}
 			}
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("frame %q not recorded; have %v", want, f.recorded())
+			return false
+		},
+	)
 }
 
 func TestOnFrameReceivesUnhandledFrames(t *testing.T) {
