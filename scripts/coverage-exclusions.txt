@@ -106,9 +106,6 @@ internal/catalog/service.go:/c\.Models == nil/
 # mockengine: the SSE chunk is a struct of strings and ints, so its
 # marshal cannot fail.
 internal/mockengine/mockengine.go:/json\.Marshal\(v\)/
-# tripwire: Go's IsPrivate already answers the unique-local range,
-# so the isULA arm behind it stays silent.
-internal/tripwire/tripwire.go:/isULA\(addr\.As16\(\)\)/
 # invite: the code mint's rand never fails.
 internal/invite/code.go:/invite: code mint/
 # web: the embedded style.css is compiled in; its absence is a
@@ -349,9 +346,6 @@ guild/catalog_view.go:/catalog takes no arguments/
 # and NaN cannot arrive on one.
 guild/catalog_view.go:/if err := catalogview\.Render\(catalogOut, v, asJSON\)/
 guild/catalog_queue.go:/guild: catalog list", "err", err/
-# guild: the tripwire's allow-list arm — covering it needs a parsed
-# tripwire list; the nil-list and refusal arms are covered.
-guild/engineconfig.go:/tri\.AllowHost\(host\)/
 # guild: checkSet's snapshot arms — resolving an HF-cache snapshot
 # needs a cache layout the fault tests do not build.
 guild/setup_locate.go:/container, snap, derr|the snapshot holds no file named/

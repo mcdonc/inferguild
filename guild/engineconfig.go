@@ -12,26 +12,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/mcdonc/inferguild/guild/internal/engine"
 	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/guild/internal/verify"
-	"github.com/mcdonc/inferguild/internal/tripwire"
 	"github.com/mcdonc/inferguild/protocol"
 )
-
-func tripwireLists(overlayPath string) (*tripwire.Lists, error) {
-	tri := tripwire.Default()
-	if overlayPath == "" {
-		return tri, nil
-	}
-	if err := tri.LoadOverlay(overlayPath); err != nil {
-		return nil, err
-	}
-	return tri, nil
-}
 
 // engineFile is the on-disk half of engine.Config: the parts an
 // operator writes down — identity, the member's engine URLs, the
@@ -68,7 +58,7 @@ func (f engineFile) PauseDrain() time.Duration {
 	return time.Duration(f.PauseDrainS * float64(time.Second))
 }
 
-func loadEngineConfig(path, allowedHosts string) (engineFile, error) {
+func loadEngineConfig(path string) (engineFile, error) {
 	var cfg engineFile
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -80,11 +70,7 @@ func loadEngineConfig(path, allowedHosts string) (engineFile, error) {
 	if err := cfg.checkModes(path); err != nil {
 		return cfg, err
 	}
-	tri, err := tripwireLists(allowedHosts)
-	if err != nil {
-		return cfg, err
-	}
-	if err := cfg.checkEngineHosts(path, tri); err != nil {
+	if err := cfg.checkEngineHosts(path); err != nil {
 		return cfg, err
 	}
 	if err := cfg.validateModels(path); err != nil {
@@ -96,16 +82,15 @@ func loadEngineConfig(path, allowedHosts string) (engineFile, error) {
 	return cfg, nil
 }
 
-func (f engineFile) checkEngineHosts(path string, tri *tripwire.Lists) error {
-	if tri == nil {
-		return nil
-	}
+// checkEngineHosts refuses a config url that names no host: the
+// daemon connects to an engine endpoint, and an endpoint needs an
+// address. Any host will do — local or remote (#458).
+func (f engineFile) checkEngineHosts(path string) error {
 	for _, u := range append([]string{f.URL}, f.modelURLs()...) {
 		if u == "" {
 			continue
 		}
-		host, ok := tripwire.HostOf(u)
-		if !ok {
+		if hostOf(u) == "" {
 			return fmt.Errorf(
 				"engine config %s: url %q names no host — the daemon "+
 					"connects to an engine endpoint",
@@ -113,24 +98,24 @@ func (f engineFile) checkEngineHosts(path string, tri *tripwire.Lists) error {
 				u,
 			)
 		}
-		if ok, _ := tripwire.LocalHost(host); ok {
-			continue
-		}
-		if tri.AllowHost(host) {
-			continue
-		}
-		return fmt.Errorf(
-			"engine config %s: url host %q is not a local address — the "+
-				"daemon meters an engine on this machine, and an engine on a "+
-				"remote host is a forwarding endpoint: it serves bytes nobody "+
-				"verified. Point url at the engine on this box (loopback or a "+
-				"LAN address); a genuinely remote engine needs the founder's "+
-				"exception (--allowed-hosts)",
-			path,
-			host,
-		)
 	}
 	return nil
+}
+
+// hostOf returns the host of one engine URL, or "" when the URL
+// names none. A URL without a scheme is read as http. The port and
+// path do not matter here: the check judges whether a host is named
+// at all.
+func hostOf(engineURL string) string {
+	s := engineURL
+	if !strings.Contains(s, "://") {
+		s = "http://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
 }
 
 func (f engineFile) modelURLs() []string {

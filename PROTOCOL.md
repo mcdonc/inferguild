@@ -984,20 +984,6 @@ its reason. A deny's node model stays unrouted, and the member
 sees the honest state in `guild status` — the model is simply
 not in the offer.
 
-### The tripwire (#123)
-
-The intake carries one allow rule. It does not detect a determined
-cheat; it keeps an honest mistake from becoming a blessed lie.
-
-The member-side half is the daemon's own rule: the engine url must
-point at the member's machine. The config load refuses a remote
-host, because a remote endpoint is a forwarding endpoint, and its
-answers are bytes nobody verified (ENGINES.md, --allowed-hosts).
-A shim on the member's own loopback cannot be seen from the hall.
-The guild's measurements (#36's plausibility ceiling, #62's
-admission floor) are the checks behind it, and the founder's
-judgment is the rest.
-
 ### The collision rule
 
 The digest is self-fulfilling for the proposing node and

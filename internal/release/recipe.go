@@ -35,7 +35,7 @@ install puts on this machine.
 
 You are setting up a member's machine to share its idle GPU hours
 with the guild. The member knows two facts only: the engine URL
-(the local address of the AI server they run) and roughly what
+(the address of the AI server they run) and roughly what
 model it serves. Everything mechanical below is yours. The
 member's whole part is one prompt: ` + "`guild attach`" + ` asks for
 their member token and mints the identity — stop there, hand them
@@ -176,7 +176,7 @@ your loop is safe, and an existing config's models are kept. One
 model per run; a machine serving several runs it again per model.
 
 The engine URL was asked for above — when the recipe cannot find
-one, ask the member; it is their server's local address.
+one, ask the member; it is their server's address.
 
 ## 6. Add or correct models
 

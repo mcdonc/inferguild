@@ -40,8 +40,7 @@ guild attach \
 
 Each flag is a fact about your model:
 
-- `--engine-url` is where your AI server listens. It must be on
-  this machine.
+- `--engine-url` is where your AI server listens.
 - `--model` is the model id.
 - `--container` is the format your engine loads. The table below
   helps.

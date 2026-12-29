@@ -38,9 +38,9 @@ explains.
 
 ## Your daemon will not attach
 
-**The engine URL refuses.** Your engine must speak plain HTTP on
-this machine, with no API key. Exempt loopback at your engine's
-front proxy, or point the daemon at a listener that needs no key.
+**The engine URL refuses.** Your engine must speak plain HTTP with
+no API key. Exempt loopback at your engine's front proxy, or point
+the daemon at a listener that needs no key.
 
 **The model has no container.** Every model needs `--container`,
 `--path`, and `--quant`. `--context` is read from your engine when
