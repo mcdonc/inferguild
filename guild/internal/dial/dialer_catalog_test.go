@@ -10,6 +10,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/mcdonc/inferguild/guild/internal/dial"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -110,7 +111,7 @@ func TestCatalogUpdatePassedToCallback(t *testing.T) {
 	defer stop()
 	wait()
 
-	poll(t, "the wired callback to see the update", 2*time.Second,
+	testutil.Poll(t, "the wired callback to see the update", 2*time.Second,
 		func() bool { return probe.count() >= 1 })
 	if got := probe.last(); got != 7 {
 		t.Errorf("callback version = %d, want 7", got)
@@ -137,7 +138,7 @@ func TestCatalogRefusalKeptSessionAlive(t *testing.T) {
 	defer stop()
 	wait()
 
-	poll(t, "the refusal in the log", 2*time.Second, func() bool {
+	testutil.Poll(t, "the refusal in the log", 2*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "catalog update refused")
 	})
 	if !strings.Contains(logBuf.String(), "refused: signature did not verify") {
@@ -161,7 +162,7 @@ func TestCatalogUnwiredWarns(t *testing.T) {
 	defer stop()
 	wait()
 
-	poll(t, "the missing-verifier warning", 2*time.Second, func() bool {
+	testutil.Poll(t, "the missing-verifier warning", 2*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "no verifier wired")
 	})
 }

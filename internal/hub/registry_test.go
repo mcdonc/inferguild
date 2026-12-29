@@ -10,6 +10,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -28,14 +29,14 @@ func TestRegistryStateTransitions(t *testing.T) {
 	} {
 		c.send(t, testCapacity(state))
 		want := state
-		waitFor(t, func() bool {
+		testutil.WaitFor(t, func() bool {
 			n, _ := nodeState(t, h, testNodeID)
 			return n.State == want
 		})
 	}
 
 	c.close()
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == hub.StateOffline
 	})
@@ -47,7 +48,7 @@ func TestSnapshotIsolation(t *testing.T) {
 	c.send(t, testHello(testNodeID, testToken))
 	expectWelcome(t, c)
 	c.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Capacity != nil
 	})
@@ -71,7 +72,7 @@ func TestDuplicateDialReplaces(t *testing.T) {
 	c1.send(t, testHello(testNodeID, testToken))
 	expectWelcome(t, c1)
 	c1.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == protocol.NodeStateActive
 	})
@@ -82,7 +83,7 @@ func TestDuplicateDialReplaces(t *testing.T) {
 	c1.recvErr(t)
 
 	c2.send(t, testCapacity(protocol.NodeStatePaused))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Connected && n.State == protocol.NodeStatePaused
 	})
@@ -94,7 +95,7 @@ func TestLastAdvertisedCarriesAcrossReconnect(t *testing.T) {
 	c1.send(t, testHello(testNodeID, testToken))
 	expectWelcome(t, c1)
 	c1.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.LastAdvertised["m-q4"].IsZero()
 	})
@@ -138,7 +139,7 @@ func TestLastAdvertisedIsCapped(t *testing.T) {
 	}
 	c.send(t, big)
 
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return len(n.LastAdvertised) == wantCap
 	})
@@ -165,7 +166,7 @@ func TestHubClose(t *testing.T) {
 	}
 
 	h.Close()
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		for _, n := range h.Nodes() {
 			if n.Connected || n.State != hub.StateOffline {
 				return false

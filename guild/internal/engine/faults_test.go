@@ -11,6 +11,7 @@ import (
 
 	"github.com/mcdonc/inferguild/guild/internal/engine"
 	"github.com/mcdonc/inferguild/guild/internal/gpu"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -22,7 +23,7 @@ func TestPauseResumeIdempotent(t *testing.T) {
 	stop, _ := runSupervisor(t, s)
 	defer stop()
 
-	poll(t, "active", 2*time.Second, func() bool {
+	testutil.Poll(t, "active", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	s.Pause()
@@ -32,7 +33,7 @@ func TestPauseResumeIdempotent(t *testing.T) {
 	}
 	s.Resume()
 	s.Resume() // the not-paused arm
-	poll(t, "active again", 2*time.Second, func() bool {
+	testutil.Poll(t, "active again", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	_ = e
@@ -60,7 +61,7 @@ func TestResolveRefusals(t *testing.T) {
 	s = engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
 	defer stop()
-	poll(t, "active", 2*time.Second, func() bool {
+	testutil.Poll(t, "active", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	if _, ok := s.EngineURL(testModel); ok {
@@ -115,7 +116,7 @@ func TestBenchRequestTimeout(t *testing.T) {
 	stop, _ := runSupervisor(t, s)
 	defer stop()
 
-	poll(t, "benchmark timeout", 3*time.Second, func() bool {
+	testutil.Poll(t, "benchmark timeout", 3*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "benchmark request")
 	})
 	if len(s.Capacity().Bench) != 0 {
@@ -145,7 +146,7 @@ func TestBenchDecodeFault(t *testing.T) {
 	stop, _ := runSupervisor(t, s)
 	defer stop()
 
-	poll(t, "decode failure", 3*time.Second, func() bool {
+	testutil.Poll(t, "decode failure", 3*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "benchmark response")
 	})
 }
@@ -173,7 +174,7 @@ func TestBenchZeroTokensRefused(t *testing.T) {
 	stop, _ := runSupervisor(t, s)
 	defer stop()
 
-	poll(t, "zero-token refusal", 3*time.Second, func() bool {
+	testutil.Poll(t, "zero-token refusal", 3*time.Second, func() bool {
 		return strings.Contains(
 			logBuf.String(), "completion tokens")
 	})

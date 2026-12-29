@@ -13,6 +13,7 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/ctl"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/mockengine"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -255,7 +256,7 @@ func startServeDaemonWithSocketBlocker(t *testing.T) *serveStack {
 		code, _, _ := execGuild(t, args...)
 		s.code <- code
 	}()
-	poll(t, "the daemon reached active", 15*time.Second, func() bool {
+	testutil.Poll(t, "the daemon reached active", 15*time.Second, func() bool {
 		n, ok := h.Get("n_serve")
 		return ok && n.Connected && n.State == protocol.NodeStateActive
 	})

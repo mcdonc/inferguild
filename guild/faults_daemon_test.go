@@ -26,6 +26,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/mockengine"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -151,7 +152,7 @@ func startServeDaemon(t *testing.T, extraArgs ...string) *serveStack {
 		code, _, _ := execGuild(t, args...)
 		s.code <- code
 	}()
-	poll(t, "the daemon reached active", 15*time.Second, func() bool {
+	testutil.Poll(t, "the daemon reached active", 15*time.Second, func() bool {
 		n, ok := h.Get("n_serve")
 		return ok && n.Connected && n.State == protocol.NodeStateActive
 	})
@@ -183,7 +184,7 @@ func TestServeBootsAndServes(t *testing.T) {
 	if err != nil || !resp.OK {
 		t.Fatalf("pause: %v %+v", err, resp)
 	}
-	poll(t, "the node reached paused", 5*time.Second, func() bool {
+	testutil.Poll(t, "the node reached paused", 5*time.Second, func() bool {
 		n, ok := s.h.Get("n_serve")
 		return ok && n.State == protocol.NodeStatePaused
 	})
@@ -191,7 +192,7 @@ func TestServeBootsAndServes(t *testing.T) {
 	if err != nil || !resp.OK {
 		t.Fatalf("resume: %v %+v", err, resp)
 	}
-	poll(t, "the node reached active again", 5*time.Second, func() bool {
+	testutil.Poll(t, "the node reached active again", 5*time.Second, func() bool {
 		n, ok := s.h.Get("n_serve")
 		return ok && n.State == protocol.NodeStateActive
 	})

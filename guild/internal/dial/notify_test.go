@@ -9,6 +9,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/mcdonc/inferguild/guild/internal/dial"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -48,11 +49,11 @@ func TestNotifyAdvertisesImmediately(t *testing.T) {
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
 
-	poll(t, "the first advertisement", 2*time.Second, func() bool {
+	testutil.Poll(t, "the first advertisement", 2*time.Second, func() bool {
 		return capacity.Load() >= 1
 	})
 	d.Notify()
-	poll(t, "the poked advertisement", 500*time.Millisecond, func() bool {
+	testutil.Poll(t, "the poked advertisement", 500*time.Millisecond, func() bool {
 		return capacity.Load() >= 2
 	})
 	stop()
@@ -70,7 +71,7 @@ func TestNotifyCoalescesWhileDisconnected(t *testing.T) {
 	d.Notify()
 	stop, _ := runDialer(t, d)
 
-	poll(t, "the parked poke's delivery", 2*time.Second, func() bool {
+	testutil.Poll(t, "the parked poke's delivery", 2*time.Second, func() bool {
 		return capacity.Load() >= 2
 	})
 

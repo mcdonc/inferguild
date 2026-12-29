@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/guild/internal/engine"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -20,7 +21,7 @@ func TestBadURLProbeFails(t *testing.T) {
 	stop, _ := runSupervisor(t, s)
 	defer stop()
 
-	poll(t, "probe failure logged", 3*time.Second, func() bool {
+	testutil.Poll(t, "probe failure logged", 3*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "engine at")
 	})
 	if stateIs(s, protocol.NodeStateActive) {

@@ -40,6 +40,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -165,7 +166,7 @@ func startMisbehavStack(
 	}()
 
 	if wantActive {
-		poll(t, "node active in the registry", 5*time.Second, func() bool {
+		testutil.Poll(t, "node active in the registry", 5*time.Second, func() bool {
 			n, ok := h.Get("n_mb")
 			return ok && n.Connected && n.State == protocol.NodeStateActive
 		})
@@ -409,9 +410,10 @@ func TestMisbehavingWrongModelName(t *testing.T) {
 	// never went active would pass a bare "never active" check even
 	// with the benchmark skipped entirely. Poll for the alarm's own
 	// words — the self-benchmark's 404 on the config's model.
-	poll(t, "the self-benchmark's 404 alarm logged", 3*time.Second, func() bool {
-		return strings.Contains(s.log.String(), "self-benchmark failed")
-	})
+	testutil.Poll(t, "the self-benchmark's 404 alarm logged", 3*time.Second,
+		func() bool {
+			return strings.Contains(s.log.String(), "self-benchmark failed")
+		})
 
 	deadline := time.Now().Add(3 * time.Second)
 	gotState := ""
@@ -559,7 +561,7 @@ func TestMisbehavingPauseDuringHang(t *testing.T) {
 	if respR, err := ctl.Call(s.ctlP, "pause"); err != nil || !respR.OK {
 		t.Fatalf("pause reply %+v, err %v", respR, err)
 	}
-	poll(t, "node paused in the registry", 3*time.Second, func() bool {
+	testutil.Poll(t, "node paused in the registry", 3*time.Second, func() bool {
 		node, _ := s.h.Get("n_mb")
 		return node.State == protocol.NodeStatePaused
 	})
@@ -585,7 +587,7 @@ func TestMisbehavingPauseDuringHang(t *testing.T) {
 	if respR, err := ctl.Call(s.ctlP, "resume"); err != nil || !respR.OK {
 		t.Fatalf("resume reply %+v, err %v", respR, err)
 	}
-	poll(t, "node active again after resume", 5*time.Second, func() bool {
+	testutil.Poll(t, "node active again after resume", 5*time.Second, func() bool {
 		node, _ := s.h.Get("n_mb")
 		return node.State == protocol.NodeStateActive
 	})

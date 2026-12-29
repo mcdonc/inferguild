@@ -19,6 +19,7 @@ import (
 
 	"github.com/mcdonc/inferguild/guild/internal/dial"
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -131,19 +132,6 @@ func runDialer(
 	}, func() error { return exit }
 }
 
-// poll waits for cond to hold, failing the test on deadline.
-func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
-	t.Helper()
-	end := time.Now().Add(deadline)
-	for time.Now().Before(end) {
-		if cond() {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Errorf("timed out waiting for %s", what)
-}
-
 func TestConnectRegistersNode(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	cfg := testConfig()
@@ -151,7 +139,7 @@ func TestConnectRegistersNode(t *testing.T) {
 	d := dial.New(cfg)
 	stop, exitErr := runDialer(t, d)
 
-	poll(t, "node to appear in the registry", 2*time.Second, func() bool {
+	testutil.Poll(t, "node to appear in the registry", 2*time.Second, func() bool {
 		n, ok := h.Get(testNodeID)
 		return ok && n.Connected && n.State == protocol.NodeStateActive
 	})
@@ -187,7 +175,7 @@ func TestHeartbeatCadence(t *testing.T) {
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
 
-	poll(t, "first capacity", 2*time.Second, func() bool {
+	testutil.Poll(t, "first capacity", 2*time.Second, func() bool {
 		n, ok := h.Get(testNodeID)
 		return ok && n.State == protocol.NodeStateActive
 	})
@@ -212,7 +200,7 @@ func TestHeartbeatCadence(t *testing.T) {
 	}
 	d2 := dial.New(cfg)
 	stop2, _ := runDialer(t, d2)
-	poll(t, "first capacity (slow)", 2*time.Second, func() bool {
+	testutil.Poll(t, "first capacity (slow)", 2*time.Second, func() bool {
 		n, ok := h.Get(testNodeID)
 		return ok && n.Capacity != nil && n.Capacity.GPU.Name == "slow-control"
 	})
@@ -316,7 +304,7 @@ func TestAuthFailedRetries(t *testing.T) {
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
 
-	poll(t, "repeated auth failures", 2*time.Second, func() bool {
+	testutil.Poll(t, "repeated auth failures", 2*time.Second, func() bool {
 		return strings.Count(hubLog.String(), "auth failed") >= 3
 	})
 	if !strings.Contains(dialLog.String(), protocol.CodeAuthFailed) {
@@ -355,19 +343,21 @@ func TestGuildhallRestart(t *testing.T) {
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
 
-	poll(t, "node connected to the first hub", 2*time.Second, func() bool {
-		n, ok := hub1.Get(testNodeID)
-		return ok && n.Connected
-	})
+	testutil.Poll(t, "node connected to the first hub", 2*time.Second,
+		func() bool {
+			n, ok := hub1.Get(testNodeID)
+			return ok && n.Connected
+		})
 
 	hub2Handler := hub2.Handler()
 	current.Store(hub2Handler)
 	hub1.Close()
 
-	poll(t, "node re-registered on the second hub", 2*time.Second, func() bool {
-		n, ok := hub2.Get(testNodeID)
-		return ok && n.Connected && n.State == protocol.NodeStateActive
-	})
+	testutil.Poll(t, "node re-registered on the second hub", 2*time.Second,
+		func() bool {
+			n, ok := hub2.Get(testNodeID)
+			return ok && n.Connected && n.State == protocol.NodeStateActive
+		})
 	if n, _ := hub1.Get(testNodeID); n.State != hub.StateOffline {
 		t.Errorf("old hub shows state %q, want offline", n.State)
 	}
@@ -517,7 +507,7 @@ func TestRejectedHelloRetries(t *testing.T) {
 			cfg.URL = f.url()
 			d := dial.New(cfg)
 			stop, _ := runDialer(t, d)
-			poll(t, "retry after rejection", 2*time.Second, func() bool {
+			testutil.Poll(t, "retry after rejection", 2*time.Second, func() bool {
 				return f.conns.Load() >= 2
 			})
 			stop()
@@ -537,7 +527,7 @@ func TestWelcomeTimeout(t *testing.T) {
 	cfg.WelcomeWait = 40 * time.Millisecond
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
-	poll(t, "redial after welcome timeout", 2*time.Second, func() bool {
+	testutil.Poll(t, "redial after welcome timeout", 2*time.Second, func() bool {
 		return f.conns.Load() >= 2
 	})
 	stop()
@@ -591,9 +581,10 @@ func TestBadFramesNotFatal(t *testing.T) {
 	cfg.URL = f.url()
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
-	poll(t, "capacity to keep flowing after junk", 2*time.Second, func() bool {
-		return capacity.Load() >= 3
-	})
+	testutil.Poll(t, "capacity to keep flowing after junk", 2*time.Second,
+		func() bool {
+			return capacity.Load() >= 3
+		})
 	if f.conns.Load() != 1 {
 		t.Errorf(
 			"connections = %d, want 1 — the session should survive bad frames",
@@ -618,7 +609,7 @@ func TestHalfOpenDetection(t *testing.T) {
 	cfg.MaxMisses = 3
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
-	poll(t, "redial after missed pings", 2*time.Second, func() bool {
+	testutil.Poll(t, "redial after missed pings", 2*time.Second, func() bool {
 		return f.conns.Load() >= 2
 	})
 	if !strings.Contains(logBuf.String(), "missed pings") {
@@ -655,7 +646,7 @@ func TestWireHeartbeatHonored(t *testing.T) {
 	cfg.Heartbeat = 0
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
-	poll(
+	testutil.Poll(
 		t,
 		"a second capacity on the wire heartbeat",
 		3*time.Second,
@@ -686,7 +677,7 @@ func TestNilCapacityCallbackSkipped(t *testing.T) {
 	cfg.Capacity = func() *protocol.Capacity { return nil }
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
-	poll(t, "the nil-capacity warning", 2*time.Second, func() bool {
+	testutil.Poll(t, "the nil-capacity warning", 2*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "returned nil")
 	})
 	if f.conns.Load() != 1 {
@@ -753,7 +744,7 @@ func TestInvalidCapacityFrameSkipped(t *testing.T) {
 			stop, _ := runDialer(t, d)
 			defer stop()
 
-			poll(t, "node to connect", 2*time.Second, func() bool {
+			testutil.Poll(t, "node to connect", 2*time.Second, func() bool {
 				n, ok := h.Get(testNodeID)
 				return ok && n.Connected
 			})
@@ -764,7 +755,7 @@ func TestInvalidCapacityFrameSkipped(t *testing.T) {
 			}
 
 			bad.Store(false)
-			poll(t, "the good frame to land", 2*time.Second, func() bool {
+			testutil.Poll(t, "the good frame to land", 2*time.Second, func() bool {
 				n, _ := h.Get(testNodeID)
 				return n.Capacity != nil && n.State == protocol.NodeStateActive
 			})
@@ -795,7 +786,7 @@ func TestRejectedFrameLogsOncePerStreak(t *testing.T) {
 	count := func() int {
 		return strings.Count(logBuf.String(), "capacity frame rejected")
 	}
-	poll(
+	testutil.Poll(
 		t,
 		"the streak's first Error",
 		2*time.Second,
@@ -810,12 +801,12 @@ func TestRejectedFrameLogsOncePerStreak(t *testing.T) {
 	}
 
 	bad.Store(false)
-	poll(t, "the good frame to land", 2*time.Second, func() bool {
+	testutil.Poll(t, "the good frame to land", 2*time.Second, func() bool {
 		n, _ := h.Get(testNodeID)
 		return n.Capacity != nil
 	})
 	bad.Store(true)
-	poll(
+	testutil.Poll(
 		t,
 		"the second streak's Error",
 		2*time.Second,

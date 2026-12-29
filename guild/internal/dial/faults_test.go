@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/mcdonc/inferguild/guild/internal/dial"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -35,7 +36,7 @@ func TestAuthFailDiscardTokenClearFails(t *testing.T) {
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
 	defer stop()
-	poll(t, "discard-failure log", 2*time.Second, func() bool {
+	testutil.Poll(t, "discard-failure log", 2*time.Second, func() bool {
 		return strings.Contains(
 			logBuf.String(), "discarding rejected node token failed")
 	})
@@ -73,7 +74,7 @@ func TestWelcomeFaults(t *testing.T) {
 			d := dial.New(cfg)
 			stop, _ := runDialer(t, d)
 			defer stop()
-			poll(t, "redial after handshake fault", 2*time.Second, func() bool {
+			testutil.Poll(t, "redial after handshake fault", 2*time.Second, func() bool {
 				return f.conns.Load() >= 2
 			})
 		})
@@ -96,7 +97,7 @@ func TestErrorFrameAfterWelcomeLogged(t *testing.T) {
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
 	defer stop()
-	poll(t, "error-frame log", 2*time.Second, func() bool {
+	testutil.Poll(t, "error-frame log", 2*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "guildhall error")
 	})
 }
@@ -165,7 +166,7 @@ func TestChallengeResultSendFails(t *testing.T) {
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
 	defer stop()
-	poll(t, "challenge send-failure log", 2*time.Second, func() bool {
+	testutil.Poll(t, "challenge send-failure log", 2*time.Second, func() bool {
 		return strings.Contains(
 			logBuf.String(), "challenge result send failed")
 	})
@@ -201,7 +202,7 @@ func TestJobEventBadTypeSendFails(t *testing.T) {
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
 	defer stop()
-	poll(t, "job send-failure log", 2*time.Second, func() bool {
+	testutil.Poll(t, "job send-failure log", 2*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "job event send failed")
 	})
 }
@@ -272,7 +273,7 @@ func TestProposeGoneAndLive(t *testing.T) {
 	d2 := dial.New(dialjobConfig(f.url()))
 	stop, _ := runDialer(t, d2)
 	defer stop()
-	poll(t, "connected", 2*time.Second, func() bool {
+	testutil.Poll(t, "connected", 2*time.Second, func() bool {
 		return d2.Serving().Connected
 	})
 	if err := d2.Propose(&protocol.ModelPropose{
@@ -315,7 +316,7 @@ func TestDrainTimeoutWithJobInFlight(t *testing.T) {
 		t.Fatal("the job never started")
 	}
 	d.Drain()
-	poll(t, "drain-timeout log", 2*time.Second, func() bool {
+	testutil.Poll(t, "drain-timeout log", 2*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "drain timed out")
 	})
 }
@@ -369,7 +370,7 @@ func TestServingDrainingAndDepth(t *testing.T) {
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
 	defer stop()
-	poll(t, "connected", 2*time.Second, func() bool {
+	testutil.Poll(t, "connected", 2*time.Second, func() bool {
 		return d.Serving().Connected
 	})
 	select {
@@ -378,7 +379,7 @@ func TestServingDrainingAndDepth(t *testing.T) {
 		t.Fatal("the job never started")
 	}
 	d.Drain()
-	poll(t, "draining state", 2*time.Second, func() bool {
+	testutil.Poll(t, "draining state", 2*time.Second, func() bool {
 		return d.Serving().State == protocol.NodeStateDraining
 	})
 	if depth := d.Serving().Depth; depth != 1 {
@@ -459,7 +460,7 @@ func TestGateFlipRaceRejectsChallenge(t *testing.T) {
 	d = dial.New(cfg)
 	stop, _ := runDialer(t, d)
 	defer stop()
-	poll(t, "challenge-skipped log", 2*time.Second, func() bool {
+	testutil.Poll(t, "challenge-skipped log", 2*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "challenge skipped")
 	})
 }
@@ -507,11 +508,11 @@ func TestChallengeSkippedWhileDraining(t *testing.T) {
 		t.Fatal("the job never started")
 	}
 	d.Drain()
-	poll(t, "draining state", 2*time.Second, func() bool {
+	testutil.Poll(t, "draining state", 2*time.Second, func() bool {
 		return d.Serving().State == protocol.NodeStateDraining
 	})
 	close(goSend)
-	poll(t, "challenge-skipped log", 2*time.Second, func() bool {
+	testutil.Poll(t, "challenge-skipped log", 2*time.Second, func() bool {
 		return strings.Contains(
 			logBuf.String(), "challenge skipped") &&
 			strings.Contains(logBuf.String(), "reason=draining")

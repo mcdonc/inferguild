@@ -16,6 +16,7 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/engine"
 	"github.com/mcdonc/inferguild/guild/internal/gpu"
 	"github.com/mcdonc/inferguild/internal/mockengine"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -116,19 +117,6 @@ func runSupervisor(
 	}, func() error { return exit }
 }
 
-// poll waits for cond to hold, failing the test on deadline.
-func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
-	t.Helper()
-	end := time.Now().Add(deadline)
-	for time.Now().Before(end) {
-		if cond() {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Errorf("timed out waiting for %s", what)
-}
-
 func stateIs(s *engine.Supervisor, state string) bool {
 	c := s.Capacity()
 	return c.State == state
@@ -139,9 +127,10 @@ func TestAttachEngineIdentityReported(t *testing.T) {
 	s := engine.New(urlConfig(srv.URL))
 	stop, _ := runSupervisor(t, s)
 
-	poll(t, "active after probe and benchmark", 2*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	testutil.Poll(t, "active after probe and benchmark", 2*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		})
 	c := s.Capacity()
 	want := protocol.EngineReport{
 		Family:  "mock-engine",
@@ -157,7 +146,7 @@ func TestAttachEngineIdentityReported(t *testing.T) {
 	}
 
 	e.SetVersion("1.2.0")
-	poll(
+	testutil.Poll(
 		t,
 		"the reported version to follow the engine's restart",
 		2*time.Second,
@@ -173,9 +162,10 @@ func TestAttachEngineIdentityFallback(t *testing.T) {
 	s := engine.New(urlConfig(srv.URL))
 	stop, _ := runSupervisor(t, s)
 
-	poll(t, "active after probe and benchmark", 2*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	testutil.Poll(t, "active after probe and benchmark", 2*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		})
 	c := s.Capacity()
 	want := protocol.EngineReport{
 		Family:  "mock-engine",
@@ -212,9 +202,10 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	s := engine.New(urlConfig(srv.URL))
 	stop, exitErr := runSupervisor(t, s)
 
-	poll(t, "active after probe and benchmark", 2*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	testutil.Poll(t, "active after probe and benchmark", 2*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		})
 	c := s.Capacity()
 	if len(c.Models) != 1 || c.Models[0].ID != testModel ||
 		c.Models[0].SlotsFree != 2 {
@@ -258,9 +249,10 @@ func TestAdvertisedRungIsTheVerifiers(t *testing.T) {
 	s := engine.New(cfg)
 	stop, exitErr := runSupervisor(t, s)
 
-	poll(t, "active after probe and benchmark", 2*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	testutil.Poll(t, "active after probe and benchmark", 2*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		})
 	c := s.Capacity()
 	if len(c.Models) != 1 {
 		t.Fatalf("models = %+v, want one", c.Models)
@@ -285,17 +277,18 @@ func TestHealthFlipAlertsAndRecovers(t *testing.T) {
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
 
-	poll(t, "active before the flip", 2*time.Second, func() bool {
+	testutil.Poll(t, "active before the flip", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	e.SetHealthy(false)
-	poll(t, "unhealthy after the engine dies", 2*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateUnhealthy)
-	})
+	testutil.Poll(t, "unhealthy after the engine dies", 2*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateUnhealthy)
+		})
 	// The alert line is logged after the state flips (recompute logs
 	// outside the lock), so the log is polled, not assumed — the
 	// state's poll can win the race by a tick.
-	poll(t, "the unhealthy alert logged", 2*time.Second, func() bool {
+	testutil.Poll(t, "the unhealthy alert logged", 2*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "engine unhealthy")
 	})
 	if c := s.Capacity(); len(c.Models) != 0 {
@@ -303,13 +296,13 @@ func TestHealthFlipAlertsAndRecovers(t *testing.T) {
 	}
 
 	e.SetHealthy(true)
-	poll(t, "active after recovery", 2*time.Second, func() bool {
+	testutil.Poll(t, "active after recovery", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	if rate := s.Capacity().Bench[testModel+"_tok_s"]; rate <= 0 {
 		t.Error("no fresh benchmark rate after recovery — re-bench missing")
 	}
-	poll(t, "the recovery logged", 2*time.Second, func() bool {
+	testutil.Poll(t, "the recovery logged", 2*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "engine healthy")
 	})
 	stop()
@@ -343,7 +336,7 @@ func TestBenchFailureIsUnhealthyWhileHealthIsGreen(t *testing.T) {
 	}
 
 	e.SetGenerating(true)
-	poll(
+	testutil.Poll(
 		t,
 		"active once the engine generates again",
 		2*time.Second,
@@ -368,9 +361,10 @@ func TestSlowEngineBenchmarkedNotBroken(t *testing.T) {
 	cfg.BenchTimeout = 10 * time.Second
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
-	poll(t, "active with a measured (slow) rate", 5*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	testutil.Poll(t, "active with a measured (slow) rate", 5*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		})
 	c := s.Capacity()
 	if rate := c.Bench[testModel+"_tok_s"]; rate <= 0 || rate > 40 {
 		t.Errorf("bench = %v, want a measured slow rate (≤ 40 tok/s)", rate)
@@ -397,7 +391,7 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 		s := engine.New(cfg)
 		stop, _ := runSupervisor(t, s)
 		defer stop()
-		poll(t, "active without /slots", 2*time.Second, func() bool {
+		testutil.Poll(t, "active without /slots", 2*time.Second, func() bool {
 			return stateIs(s, protocol.NodeStateActive)
 		})
 		c := s.Capacity()
@@ -413,7 +407,7 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 		s := engine.New(urlConfig(noSlots.URL))
 		stop, _ := runSupervisor(t, s)
 		defer stop()
-		poll(t, "active without /slots", 2*time.Second, func() bool {
+		testutil.Poll(t, "active without /slots", 2*time.Second, func() bool {
 			return stateIs(s, protocol.NodeStateActive)
 		})
 		c := s.Capacity()
@@ -458,7 +452,7 @@ func TestParkedModelAdvertisesAfterSwapIn(t *testing.T) {
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
 	defer stop()
-	poll(
+	testutil.Poll(
 		t,
 		"active with the parked model swapped in",
 		5*time.Second,
@@ -493,7 +487,7 @@ func TestAttachMapManyModelsOneURL(t *testing.T) {
 	cfg.Verifier = newStubVerifier(testModel, secondModel)
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
-	poll(t, "active with both map ids", 5*time.Second, func() bool {
+	testutil.Poll(t, "active with both map ids", 5*time.Second, func() bool {
 		c := s.Capacity()
 		return c.State == protocol.NodeStateActive && len(c.Models) == 2
 	})
@@ -541,15 +535,16 @@ func TestAttachMapModelPerURL(t *testing.T) {
 	cfg.Verifier = newStubVerifier(testModel, secondModel)
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
-	poll(t, "active with both per-URL models", 5*time.Second, func() bool {
-		c := s.Capacity()
-		return c.State == protocol.NodeStateActive && len(c.Models) == 2
-	})
+	testutil.Poll(t, "active with both per-URL models", 5*time.Second,
+		func() bool {
+			c := s.Capacity()
+			return c.State == protocol.NodeStateActive && len(c.Models) == 2
+		})
 	if u, ok := s.EngineURL(secondModel); !ok || u != srv2.URL {
 		t.Errorf("EngineURL(%s) = %q, %v; want its own URL", secondModel, u, ok)
 	}
 	srv2.Close()
-	poll(t, "the dead URL's id dropped", 2*time.Second, func() bool {
+	testutil.Poll(t, "the dead URL's id dropped", 2*time.Second, func() bool {
 		c := s.Capacity()
 		return c.State == protocol.NodeStateUnhealthy &&
 			len(c.Models) == 1 && c.Models[0].ID == testModel
@@ -606,7 +601,7 @@ func TestChangesPokedOnStateFlip(t *testing.T) {
 	s := engine.New(urlConfig(srv.URL))
 	stop, _ := runSupervisor(t, s)
 
-	poll(t, "active before the flip", 2*time.Second, func() bool {
+	testutil.Poll(t, "active before the flip", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 
@@ -619,7 +614,7 @@ func TestChangesPokedOnStateFlip(t *testing.T) {
 		break
 	}
 	e.SetHealthy(false)
-	poll(t, "unhealthy after the flip", 2*time.Second, func() bool {
+	testutil.Poll(t, "unhealthy after the flip", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateUnhealthy)
 	})
 	select {
@@ -634,7 +629,7 @@ func TestCapacitySnapshotIsolation(t *testing.T) {
 	_, srv := startMock(t, nil)
 	s := engine.New(urlConfig(srv.URL))
 	stop, _ := runSupervisor(t, s)
-	poll(t, "active with content to mutate", 2*time.Second, func() bool {
+	testutil.Poll(t, "active with content to mutate", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 
@@ -672,9 +667,10 @@ func TestGPUProbeInjected(t *testing.T) {
 	cfg.GPUProbe = unified
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
-	poll(t, "active so a device was reported", 2*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	testutil.Poll(t, "active so a device was reported", 2*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		})
 
 	c := s.Capacity()
 	if gotDev != (gpu.Device{Name: "cpu", Backend: "cpu"}) {
@@ -707,7 +703,7 @@ func TestSlotsIsTheEndpointTotal(t *testing.T) {
 	s := engine.New(urlConfig(srv.URL))
 	stop, _ := runSupervisor(t, s)
 	defer stop()
-	poll(t, "active with every slot busy", 2*time.Second, func() bool {
+	testutil.Poll(t, "active with every slot busy", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	c := s.Capacity()
@@ -745,7 +741,7 @@ func TestSlotsFallsBackToParallel(t *testing.T) {
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
 	defer stop()
-	poll(t, "active without /slots", 2*time.Second, func() bool {
+	testutil.Poll(t, "active without /slots", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	if pools, _ := s.Slots(); pools[noSlots.URL] != 4 {
@@ -783,10 +779,11 @@ func TestSlotsReportsEachEndpoint(t *testing.T) {
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
 	defer stop()
-	poll(t, "active with both per-URL models", 5*time.Second, func() bool {
-		c := s.Capacity()
-		return c.State == protocol.NodeStateActive && len(c.Models) == 2
-	})
+	testutil.Poll(t, "active with both per-URL models", 5*time.Second,
+		func() bool {
+			c := s.Capacity()
+			return c.State == protocol.NodeStateActive && len(c.Models) == 2
+		})
 	pools, models := s.Slots()
 	if len(pools) != 2 || pools[srv1.URL] != 2 || pools[srv2.URL] != 3 {
 		t.Fatalf(
@@ -828,18 +825,20 @@ func TestSlotsHoldsLastKnownPerEndpoint(t *testing.T) {
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
 	defer stop()
-	poll(t, "active with both per-URL models", 5*time.Second, func() bool {
-		c := s.Capacity()
-		return c.State == protocol.NodeStateActive && len(c.Models) == 2
-	})
+	testutil.Poll(t, "active with both per-URL models", 5*time.Second,
+		func() bool {
+			c := s.Capacity()
+			return c.State == protocol.NodeStateActive && len(c.Models) == 2
+		})
 	if pools, _ := s.Slots(); pools[srv1.URL] != 2 || pools[srv2.URL] != 3 {
 		t.Fatalf("pools = %v, want %s→2 and %s→3", pools, srv1.URL, srv2.URL)
 	}
 
 	e1.SetHealthy(false)
-	poll(t, "unhealthy with one endpoint down", 5*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateUnhealthy)
-	})
+	testutil.Poll(t, "unhealthy with one endpoint down", 5*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateUnhealthy)
+		})
 	pools, _ := s.Slots()
 	if pools[srv1.URL] != 2 {
 		t.Errorf(
@@ -867,7 +866,7 @@ func TestSlotsHoldsLastKnownWhenEndpointsDie(t *testing.T) {
 	s := engine.New(urlConfig(srv.URL))
 	stop, _ := runSupervisor(t, s)
 	defer stop()
-	poll(t, "active", 2*time.Second, func() bool {
+	testutil.Poll(t, "active", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	if pools, _ := s.Slots(); pools[srv.URL] != 2 {
@@ -876,7 +875,7 @@ func TestSlotsHoldsLastKnownWhenEndpointsDie(t *testing.T) {
 	}
 
 	e.SetHealthy(false)
-	poll(t, "unhealthy with the engine down", 2*time.Second, func() bool {
+	testutil.Poll(t, "unhealthy with the engine down", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateUnhealthy)
 	})
 	if pools, _ := s.Slots(); pools[srv.URL] != 2 {

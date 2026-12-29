@@ -10,6 +10,7 @@ import (
 
 	"github.com/mcdonc/inferguild/guild/internal/engine"
 	"github.com/mcdonc/inferguild/internal/mockengine"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -21,7 +22,7 @@ func TestUnverifiedModelIsNeverAdvertised(t *testing.T) {
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
 
-	poll(t, "active with nothing verified", 2*time.Second, func() bool {
+	testutil.Poll(t, "active with nothing verified", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	c := s.Capacity()
@@ -42,7 +43,7 @@ func TestUnverifiedModelIsNeverAdvertised(t *testing.T) {
 	}
 
 	v.set(testModel, "sha256:manifest")
-	poll(
+	testutil.Poll(
 		t,
 		"the verified model in the advertisement",
 		2*time.Second,
@@ -64,7 +65,7 @@ func TestSlotChurnDoesNotUnproveTheNode(t *testing.T) {
 	s := engine.New(urlConfig(srv.URL))
 	stop, _ := runSupervisor(t, s)
 
-	poll(t, "active before the churn", 2*time.Second, func() bool {
+	testutil.Poll(t, "active before the churn", 2*time.Second, func() bool {
 		return stateIs(s, protocol.NodeStateActive)
 	})
 	// The engine's slots churn: busy, free, busy — the shape of a

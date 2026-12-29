@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -190,19 +191,6 @@ func expectWelcome(t *testing.T, c *testClient) *protocol.Welcome {
 	return w
 }
 
-// waitFor polls cond until it holds or the timeout dies.
-func waitFor(t *testing.T, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("condition not met within 2s")
-}
-
 // nodeState polls the registry for id's state.
 func nodeState(t *testing.T, h *hub.Hub, id string) (hub.Node, bool) {
 	t.Helper()
@@ -287,7 +275,7 @@ func TestSessionHappyPath(t *testing.T) {
 	}
 
 	c.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Connected && n.State == protocol.NodeStateActive
 	})
@@ -329,7 +317,7 @@ func TestSessionHappyPath(t *testing.T) {
 	}
 
 	c.close()
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected && n.State == hub.StateOffline
 	})
@@ -354,7 +342,7 @@ func TestBadFrameKeepsSession(t *testing.T) {
 	expectError(t, c, protocol.CodeBadMessage)
 
 	c.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == protocol.NodeStateActive
 	})
@@ -386,7 +374,7 @@ func TestUnknownTypeIgnored(t *testing.T) {
 	c.recvNothing(t, 150*time.Millisecond)
 
 	c.send(t, testCapacity(protocol.NodeStatePaused))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == protocol.NodeStatePaused
 	})
@@ -409,7 +397,7 @@ func TestOversizeFrameKillsSession(t *testing.T) {
 	c.sendRaw(t, big)
 
 	c.recvErr(t)
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected && n.State == hub.StateOffline
 	})

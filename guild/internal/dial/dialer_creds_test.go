@@ -10,6 +10,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/mcdonc/inferguild/guild/internal/dial"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -174,9 +175,10 @@ func TestCredsRotationPickedUpOnRedial(t *testing.T) {
 	stop, _ := runDialer(t, d)
 	defer stop()
 
-	poll(t, "the first session on the old token", 2*time.Second, func() bool {
-		return tokens.total() == 1
-	})
+	testutil.Poll(t, "the first session on the old token", 2*time.Second,
+		func() bool {
+			return tokens.total() == 1
+		})
 
 	// The rotation: the hall moves to a new token and the stored
 	// identity follows — the member ran `guild attach` mid-run.
@@ -187,13 +189,14 @@ func TestCredsRotationPickedUpOnRedial(t *testing.T) {
 	gate.set(testNodeID, newTok)
 	close(drop)
 
-	poll(t, "the redial's hello on the rotated token", 4*time.Second,
+	testutil.Poll(t, "the redial's hello on the rotated token", 4*time.Second,
 		func() bool {
 			return tokens.count(newTok) >= 1
 		})
-	poll(t, "the rotated session established", 4*time.Second, func() bool {
-		return f.conns.Load() >= 2
-	})
+	testutil.Poll(t, "the rotated session established", 4*time.Second,
+		func() bool {
+			return f.conns.Load() >= 2
+		})
 	if got := tokens.count(testToken); got > 1 {
 		t.Errorf(
 			"%d hellos carried the old token after the rotation, want 1",
@@ -232,10 +235,10 @@ func TestRejectedTokenIsDiscarded(t *testing.T) {
 	stop, _ := runDialer(t, d)
 	defer stop()
 
-	poll(t, "the rejected token's discard", 2*time.Second, func() bool {
+	testutil.Poll(t, "the rejected token's discard", 2*time.Second, func() bool {
 		return creds.isCleared()
 	})
-	poll(t, "the pending-attach warning", 2*time.Second, func() bool {
+	testutil.Poll(t, "the pending-attach warning", 2*time.Second, func() bool {
 		return strings.Contains(logBuf.String(), "no node identity stored")
 	})
 	if strings.Contains(logBuf.String(), "spent-token") {
@@ -245,7 +248,7 @@ func TestRejectedTokenIsDiscarded(t *testing.T) {
 	// After the discard the loop is an identity loop: dials keep
 	// coming (the dialer retries toward a pending attach), but none
 	// hellos with the spent secret again.
-	poll(t, "more dials after the discard", 2*time.Second, func() bool {
+	testutil.Poll(t, "more dials after the discard", 2*time.Second, func() bool {
 		return f.conns.Load() >= 4
 	})
 	spent := tokens.count("spent-token")

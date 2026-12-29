@@ -17,6 +17,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -237,19 +238,6 @@ func testAd(state string) *protocol.Capacity {
 	}
 }
 
-// waitFor spins until cond holds or the deadline passes.
-func waitFor(t *testing.T, d time.Duration, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(d)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("the condition never held")
-}
-
 func TestFrontDoorRendersTheGuild(t *testing.T) {
 	cat, _ := fixtureCatalog(t)
 	f := &foyer.Surface{
@@ -453,7 +441,7 @@ func TestFrontDoorPulseCountsHotNodes(t *testing.T) {
 	ad.Models[0].Digest = digest
 	ad.Queue.Depth = 2
 	c.send(ad)
-	waitFor(t, 2*time.Second, func() bool {
+	testutil.Poll(t, "node n_t to reach active", 2*time.Second, func() bool {
 		n, ok := h.Get("n_t")
 		return ok && n.State == protocol.NodeStateActive
 	})
