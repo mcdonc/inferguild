@@ -425,6 +425,7 @@ func controlHandler(
 				NodeID:     sv.NodeID,
 				Connected:  sv.Connected,
 				Models:     sv.Models,
+				ModelRungs: sv.Rungs,
 				QueueDepth: sv.Depth,
 			}
 		}
@@ -637,7 +638,17 @@ func printServing(resp ctl.Response) {
 		state += " (not connected to the guildhall)"
 	}
 	fmt.Fprintf(statusOut, "serving:  %s\n", state)
-	fmt.Fprintf(statusOut, "models:   %s\n", strings.Join(resp.Models, ", "))
+	// Each model prints with its rung (#481): the lane stays
+	// visible, never silent. A response with no rungs (or a
+	// mismatched pair) prints the ids alone — the zip never
+	// guesses.
+	models := append([]string(nil), resp.Models...)
+	if len(resp.ModelRungs) == len(models) {
+		for i, m := range models {
+			models[i] = m + " (" + resp.ModelRungs[i] + ")"
+		}
+	}
+	fmt.Fprintf(statusOut, "models:   %s\n", strings.Join(models, ", "))
 	fmt.Fprintf(statusOut, "queue:    %d jobs\n", resp.QueueDepth)
 }
 

@@ -138,6 +138,9 @@ The model still needs the founder's blessing. The founder's queue
 shows the proposal, and it carries no files: just the declared
 facts and the box's hardware.
 
+`guild status` shows the model with its rung. A box's model says
+`declared` there.
+
 ## Start the daemon
 
 The attach command prints the line to run. For an https hall it

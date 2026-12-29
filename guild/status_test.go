@@ -372,7 +372,8 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 					return false
 				}
 				for i, m := range n.Capacity.Models {
-					if resp.Models[i] != m.ID {
+					if resp.Models[i] != m.ID ||
+						resp.ModelRungs[i] != m.EffectiveAssurance() {
 						return false
 					}
 				}
@@ -387,7 +388,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 		}
 		for _, want := range []string{
 			"serving:  active",
-			"models:   " + stModel,
+			"models:   " + stModel + " (declared)",
 			"queue:    0 jobs",
 			fmt.Sprintf("node:     %s", stNodeID),
 		} {

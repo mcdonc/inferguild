@@ -377,7 +377,8 @@ func TestRunStatusConfigFault(t *testing.T) {
 	}
 }
 
-// printServing's unknown-state line and dialPath's legacy fallback.
+// printServing's unknown-state line, the rung zip, and dialPath's
+// legacy fallback.
 func TestPrintServingAndDialPathArms(t *testing.T) {
 	old := statusOut
 	statusOut = &syncBuffer{}
@@ -386,6 +387,50 @@ func TestPrintServingAndDialPathArms(t *testing.T) {
 	out := statusOut.(*syncBuffer).String()
 	if !strings.Contains(out, "unknown") {
 		t.Fatalf("unknown state: %q", out)
+	}
+	// #481: paired rungs print with the ids; a response with no
+	// rungs (or a mismatched pair) prints the ids alone — the zip
+	// never guesses.
+	cases := []struct {
+		name string
+		resp ctl.Response
+		want string
+	}{
+		{
+			name: "paired rungs print with each id",
+			resp: ctl.Response{
+				Models: []string{"mock-8b-q4", "qwen3-32b-q4"},
+				ModelRungs: []string{
+					protocol.AssuranceDeclared,
+					protocol.AssuranceHashVerified,
+				},
+			},
+			want: "models:   mock-8b-q4 (declared), " +
+				"qwen3-32b-q4 (hash-verified)\n",
+		},
+		{
+			name: "no rungs print the ids alone",
+			resp: ctl.Response{Models: []string{"mock-8b-q4"}},
+			want: "models:   mock-8b-q4\n",
+		},
+		{
+			name: "a mismatched pair prints the ids alone",
+			resp: ctl.Response{
+				Models:     []string{"mock-8b-q4"},
+				ModelRungs: []string{"declared", "declared"},
+			},
+			want: "models:   mock-8b-q4\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := &syncBuffer{}
+			statusOut = buf
+			printServing(tc.resp)
+			if got := buf.String(); !strings.Contains(got, tc.want) {
+				t.Fatalf("printServing = %q, want %q", got, tc.want)
+			}
+		})
 	}
 	// dialPath: the standing socket wins.
 	dir := t.TempDir()

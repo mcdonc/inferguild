@@ -67,8 +67,11 @@ type Response struct {
 	// status: this node's id (empty when the daemon is unlinked)
 	NodeID string `json:"node_id,omitempty"`
 	// status: a hello'd session is up
-	Connected  bool     `json:"connected,omitempty"`
-	Models     []string `json:"models,omitempty"`      // status: loaded model ids
+	Connected bool     `json:"connected,omitempty"`
+	Models    []string `json:"models,omitempty"` // status: loaded model ids
+	// status: each model's assurance rung, parallel to Models
+	// (#481: the declared lane shows in `guild status`)
+	ModelRungs []string `json:"model_rungs,omitempty"`
 	QueueDepth int      `json:"queue_depth,omitempty"` // status: jobs in flight
 }
 

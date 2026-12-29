@@ -870,6 +870,44 @@ func TestServingWithoutCapacitySource(t *testing.T) {
 	}
 }
 
+// TestServingRungsMatchTheAd pins the status read's rung half
+// (#481): Serving carries each model's assurance rung beside its
+// id, read through EffectiveAssurance like every consumer, so
+// `guild status` prints the lane the ad carries — never a second
+// opinion about the rung.
+func TestServingRungsMatchTheAd(t *testing.T) {
+	cap0 := func() *protocol.Capacity {
+		return &protocol.Capacity{
+			State: protocol.NodeStateActive,
+			GPU:   protocol.GPUReport{Name: "cpu", Backend: "cpu"},
+			Queue: protocol.QueueReport{},
+			Models: []protocol.ModelSlot{
+				{ID: "mock-8b-q4", Assurance: protocol.AssuranceDeclared},
+				{ID: "qwen3-32b-q4"}, // legacy: claims no rung
+			},
+		}
+	}
+	d := dial.New(dial.Config{
+		Credentials: stubCreds{id: "n_1", tok: "tok"},
+		Capacity:    cap0,
+	})
+	sv := d.Serving()
+	if len(sv.Models) != 2 || sv.Models[0] != "mock-8b-q4" {
+		t.Fatalf("Serving Models = %v, want the ad's ids", sv.Models)
+	}
+	want := []string{
+		protocol.AssuranceDeclared,
+		protocol.AssuranceHashVerified,
+	}
+	if len(sv.Rungs) != 2 || sv.Rungs[0] != want[0] || sv.Rungs[1] != want[1] {
+		t.Fatalf(
+			"Serving Rungs = %v, want %v (EffectiveAssurance: a slot "+
+				"that claims no rung is hash-verified)",
+			sv.Rungs, want,
+		)
+	}
+}
+
 type stubCreds struct{ id, tok string }
 
 func (s stubCreds) Current() (string, string, bool) { return s.id, s.tok, true }
