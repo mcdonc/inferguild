@@ -676,7 +676,8 @@ func TestIdentifySurvivesFaultedStores(t *testing.T) {
 func TestNotifyWiringAndBlessingMailFiles(t *testing.T) {
 	// A full notify config wires the founder mail.
 	fm := founderMailOf(notifyCfg{from: "g@example.com",
-		email: "f@example.com"}, "r:25", "testguild", discardLogger())
+		email: "f@example.com"}, "r:25", "testguild", discardLogger(),
+		newMailSenders())
 	if fm == nil {
 		t.Fatal("a full notify wired no founder mail")
 	}
@@ -709,7 +710,7 @@ func TestVerdictMailSurvivesFaultedAddressLookup(t *testing.T) {
 	}
 	vm := verdictMailOf(notifyCfg{from: "g@example.com",
 		email: "f@example.com"}, "r:25", "testguild", led,
-		discardLogger())
+		discardLogger(), newMailSenders())
 	if vm == nil {
 		t.Fatal("a full notify wired no verdict mail")
 	}

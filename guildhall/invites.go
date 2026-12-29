@@ -164,6 +164,7 @@ func inviteWiringOf(
 	led *ledger.Store,
 	base string,
 	log *slog.Logger,
+	senders *mailSenders,
 ) *inviteSurface {
 	if led == nil || memberTokens == nil {
 		return nil
@@ -192,7 +193,7 @@ func inviteWiringOf(
 		memberTokens: memberTokens, led: led, base: base, guild: cfg.guildName,
 		limits: cfg.inv.limits(), founder: cfg.inv.founder,
 		sender: senderOf(&cfg.inv), mailOff: mailOff, log: log,
-		floorDefault: cfg.floor,
+		floorDefault: cfg.floor, senders: senders,
 	}
 }
 
@@ -292,6 +293,10 @@ type inviteSurface struct {
 	// floorDefault is the assembly's floor for members without a
 	// floors row — the number standing is judged against.
 	floorDefault int64
+	// senders tracks the invite's send goroutines, so the
+	// shutdown cancels and joins them instead of abandoning them
+	// mid-retry (#453).
+	senders *mailSenders
 }
 
 func (s *inviteSurface) frame(ctx context.Context) (invite.Guild, error) {
@@ -583,10 +588,10 @@ func (s *inviteSurface) mintSigned(
 // minutes, and the retry budget must not block the sponsor's draft
 // or cosign reply. The log line moves with the send — the failure
 // logs after the retries are exhausted, not at the first refusal,
-// and the minted code stays retrievable throughout. A shutdown
-// abandons an in-flight send mid-retry: the process ends before
-// the outcome line prints, and the code waits for hand-delivery
-// exactly as a failed send would.
+// and the minted code stays retrievable throughout. The shutdown
+// cancels the senders' context and joins the send with a cap
+// (#453): a send parked in its backoff wakes on the cancel, and
+// the code waits for hand-delivery exactly as a failed send would.
 func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 	if inv.Status != ledger.StatusMinted {
 		return
@@ -604,12 +609,13 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 		s.signupURL(inv.Code),
 		expiresOf(inv),
 	)
-	go func() {
-		// The send rides its own goroutine and outlives the request,
-		// so it roots a context of its own.
+	// The send rides its own goroutine and outlives the request;
+	// the senders' context bounds it, so the shutdown's cancel
+	// wakes the backoff instead of the process exiting under it
+	// (#453).
+	s.senders.start("invite mail", func(ctx context.Context) {
 		if err := mail.SendWithRetry(
-			context.Background(),
-			s.sender, inv.Email, subject, body, mail.RetryCfg{},
+			ctx, s.sender, inv.Email, subject, body, mail.RetryCfg{},
 		); err != nil {
 			s.log.Error(
 				"invite mail failed — the code stays minted and retrievable; "+
@@ -622,7 +628,7 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 			"invite mailed", "invite", inv.ID, "to", inv.Email,
 			"sponsor", inv.Sponsor,
 		)
-	}()
+	})
 }
 
 func (s *inviteSurface) signupURL(code string) string {
