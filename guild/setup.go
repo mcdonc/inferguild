@@ -54,6 +54,9 @@ func newSetupProbeCmd() *cobra.Command {
 		RunE:  wrapPlain(runSetupProbe),
 	}
 	cmd.Flags().String("engine-url", "", "the engine's base URL")
+	cmd.Flags().String("engine-api-key-env", "",
+		"name of the environment variable holding the engine's API key "+
+			"(#153); the probe stamps it on every engine call")
 	return cmd
 }
 
@@ -170,12 +173,14 @@ type setupProbeResult struct {
 
 func runSetupProbe(cmd *cobra.Command, args []string) int {
 	url, _ := cmd.Flags().GetString("engine-url")
+	apiKeyEnv, _ := cmd.Flags().GetString("engine-api-key-env")
 	if url == "" {
 		setupNote("probe needs --engine-url")
 		return 2
 	}
 	url = strings.TrimSuffix(url, "/")
-	models, discovered, tried, err := probeWithDiscovery(url)
+	apiKey := apiKeyFromEnv(apiKeyEnv)
+	models, discovered, tried, err := probeWithDiscovery(url, apiKey)
 	if err != nil {
 		setupPrintRefusal(err, tried)
 		return 1
@@ -192,7 +197,7 @@ func runSetupProbe(cmd *cobra.Command, args []string) int {
 	// another model's path.
 	hint := ""
 	if len(models) == 1 {
-		hint = probeProps(res.EngineURL)
+		hint = probeProps(res.EngineURL, apiKey)
 	}
 	for _, m := range models {
 		pm := setupProbeModel{ID: m.ID, ContextHint: m.Context}

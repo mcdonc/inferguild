@@ -189,7 +189,8 @@ func attachNewModel(
 	// one (#246). Derivation runs before the completeness
 	// refusal, so a stated context never demands a keystroke.
 	if context <= 0 {
-		noteDerivedContext(&context, engineURL, model)
+		apiKey := apiKeyFromEnv(apiKeyEnv)
+		noteDerivedContext(&context, engineURL, model, apiKey)
 	}
 	if missing := missingIntake(container, path, quant, context); missing != "" {
 		log.Error("guild: attach: a --model needs its whole intake",
@@ -246,8 +247,8 @@ func missingIntake(container, path, quant string, context int) string {
 	return strings.Join(missing, ", ")
 }
 
-func noteDerivedContext(context *int, engineURL, model string) {
-	got := deriveEngineContext(engineURL, model)
+func noteDerivedContext(context *int, engineURL, model, apiKey string) {
+	got := deriveEngineContext(engineURL, model, apiKey)
 	if got.err != nil {
 		setupNote("the engine did not answer the context question: "+
 			"%v", got.err)

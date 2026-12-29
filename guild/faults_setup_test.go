@@ -539,7 +539,7 @@ func TestProbeFaults(t *testing.T) {
 			_, _ = w.Write([]byte("not json"))
 		}))
 	t.Cleanup(srv.Close)
-	if _, _, _, err := probeWithDiscovery(srv.URL); err == nil ||
+	if _, _, _, err := probeWithDiscovery(srv.URL, ""); err == nil ||
 		!strings.Contains(err.Error(), "not JSON") {
 		t.Fatalf("garbage models: %v", err)
 	}
@@ -549,7 +549,7 @@ func TestProbeFaults(t *testing.T) {
 			_, _ = w.Write([]byte(`{"data":[]}`))
 		}))
 	t.Cleanup(srv2.Close)
-	if _, _, _, err := probeWithDiscovery(srv2.URL); err == nil ||
+	if _, _, _, err := probeWithDiscovery(srv2.URL, ""); err == nil ||
 		!strings.Contains(err.Error(), "no models") {
 		t.Fatalf("no models: %v", err)
 	}

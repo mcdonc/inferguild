@@ -224,11 +224,10 @@ off the command line and out of the file. The config may also carry
 ` + "`api_key_file`" + `, a path holding the key. Where both stand,
 ` + "`api_key`" + ` wins.
 
-The probe and the context derivation do not carry the key. They
-will not reach a protected engine on their own. Read the model id
-and the context from the engine's admin, and state ` + "`--context`" + ` on
-the attach. The daemon resolves the key at boot and stamps it on
-every engine call.
+The daemon resolves the key at boot and stamps it on every engine
+call. The probe and the context derivation carry it too. Pass
+` + "`--engine-api-key-env <VAR>`" + ` to the probe and to the attach,
+and both stamp it on the engine's /v1/models.
 
 ## 6. Add or correct models
 

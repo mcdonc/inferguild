@@ -84,7 +84,7 @@ func TestProbeServedSkipsEmptyID(t *testing.T) {
 					`{"id":"m","max_model_len":8}]}`))
 		}))
 	defer srv.Close()
-	models, err := probeServed(srv.URL)
+	models, err := probeServed(srv.URL, "")
 	if err != nil {
 		t.Fatal(err)
 	}
