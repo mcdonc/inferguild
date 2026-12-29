@@ -22,23 +22,30 @@ import (
 
 // mailSenders is the senders' shared shape: one context for every
 // send (so one cancel reaches all of them), one WaitGroup (so one
-// join counts all of them), and one count of what is still in
-// flight by kind (so the join's timeout line can say what).
+// join counts all of them), one count of what is still in flight
+// by kind (so the join's timeout line can say what), and one
+// stopped flag (so a send that starts after the join closed is
+// refused, not abandoned).
 type mailSenders struct {
 	ctx    context.Context
 	cancel context.CancelFunc
+	log    *slog.Logger
 	wg     sync.WaitGroup
-	// mu guards inflight, the count of sends still running by
-	// kind. The count moves on the send's own goroutine, so the
-	// join reads it under the lock.
+	// mu guards stopped and inflight: the count of sends still
+	// running by kind, and whether the join has closed. The stop
+	// sets stopped under the lock before it waits, so a start
+	// that sneaks past the flag's add happens-before the wait —
+	// the WaitGroup's own rule for a positive delta at a zero
+	// counter — and every other start is refused.
 	mu       sync.Mutex
+	stopped  bool
 	inflight map[string]int
 }
 
-func newMailSenders() *mailSenders {
+func newMailSenders(log *slog.Logger) *mailSenders {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &mailSenders{
-		ctx: ctx, cancel: cancel, inflight: map[string]int{},
+		ctx: ctx, cancel: cancel, log: log, inflight: map[string]int{},
 	}
 }
 
@@ -47,9 +54,24 @@ func newMailSenders() *mailSenders {
 // inside mail.SendWithRetry, so a send parked between attempts
 // wakes instead of parking until the process exits. kind names
 // what is in flight for the join's timeout line.
+//
+// After stop, start refuses: a handler that outlived the HTTP
+// shutdown's cap can still reach the send doors, and a send
+// started there would never be joined. The refusal logs one line
+// — the state behind the mail stands, as a failed send would
+// leave it.
 func (m *mailSenders) start(kind string, fn func(ctx context.Context)) {
-	m.wg.Add(1)
 	m.mu.Lock()
+	if m.stopped {
+		m.mu.Unlock()
+		m.log.Warn(
+			"shutdown: a mail send started after the join closed; "+
+				"refused, the mail does not send",
+			"kind", kind,
+		)
+		return
+	}
+	m.wg.Add(1)
 	m.inflight[kind]++
 	m.mu.Unlock()
 	go func() {
@@ -63,14 +85,17 @@ func (m *mailSenders) start(kind string, fn func(ctx context.Context)) {
 	}()
 }
 
-// stop cancels the in-flight sends and joins them for up to cap.
-// A send parked in a backoff wait wakes on the cancel and finishes
-// its loop; a send mid-conversation runs to its own deadline — the
-// context bounds the waits between attempts, not the attempt. What
-// is still in flight when the cap hit gets one warn line: the
-// process exits when shutdown returns, and their outcome lines may
-// never print.
-func (m *mailSenders) stop(log *slog.Logger, cap time.Duration) {
+// stop cancels the in-flight sends and joins them for up to
+// limit. A send parked in a backoff wait wakes on the cancel and
+// finishes its loop; a send mid-conversation runs to its own
+// deadline — the context bounds the waits between attempts, not
+// the attempt. What is still in flight when the limit hit gets one
+// warn line: the process exits when shutdown returns, and their
+// outcome lines may never print.
+func (m *mailSenders) stop(limit time.Duration) {
+	m.mu.Lock()
+	m.stopped = true
+	m.mu.Unlock()
 	m.cancel()
 	done := make(chan struct{})
 	go func() {
@@ -80,7 +105,7 @@ func (m *mailSenders) stop(log *slog.Logger, cap time.Duration) {
 	select {
 	case <-done:
 		return
-	case <-time.After(cap):
+	case <-time.After(limit):
 	}
 	m.mu.Lock()
 	kinds := make([]string, 0, len(m.inflight))
@@ -95,7 +120,7 @@ func (m *mailSenders) stop(log *slog.Logger, cap time.Duration) {
 		}
 	}
 	m.mu.Unlock()
-	log.Warn(
+	m.log.Warn(
 		"shutdown: mail sends outlived the join cap; continuing",
 		"still sending", strings.Join(parts, ", "),
 	)

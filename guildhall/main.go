@@ -281,7 +281,7 @@ func runServer(cfg serverCfg) int {
 	// the founder's doorbell, the verdict mail — so the
 	// shutdown cancels and joins them instead of abandoning
 	// them mid-retry.
-	ms := newMailSenders()
+	ms := newMailSenders(log)
 	// The model-proposal queue (#119): wired when a ledger and a
 	// catalog file are both open — the intake stores the daemon's
 	// drafts, the operator routes bless or refuse them. The verdict

@@ -364,7 +364,7 @@ func TestMailOffHints(t *testing.T) {
 	base := serverCfg{inv: inviteCfg{smtpAddr: "r:25"}}
 	if s := inviteWiringOf(
 		base, memberTokens, led, "http://127.0.0.1:1", log,
-		newMailSenders(),
+		newMailSenders(log),
 	); s == nil {
 		t.Fatal("the surface did not wire")
 	}
@@ -383,7 +383,7 @@ func TestMailOffHints(t *testing.T) {
 	var sink2 lockedBuffer
 	inviteWiringOf(
 		on, memberTokens, led, "http://127.0.0.1:1", bufferLogger(&sink2),
-		newMailSenders(),
+		newMailSenders(bufferLogger(&sink2)),
 	)
 	if !strings.Contains(sink2.String(), "founder notices") {
 		t.Errorf("the aside is missing with mail on:\n%s", sink2.String())
@@ -391,7 +391,7 @@ func TestMailOffHints(t *testing.T) {
 
 	s := inviteWiringOf(
 		base, memberTokens, led, "http://127.0.0.1:1", discardLogger(),
-		newMailSenders(),
+		newMailSenders(discardLogger()),
 	)
 	if s.mailOff != "--smtp-from" {
 		t.Errorf("relay-without-sender hint = %q, want --smtp-from", s.mailOff)
@@ -399,7 +399,7 @@ func TestMailOffHints(t *testing.T) {
 	bare := serverCfg{}
 	s2 := inviteWiringOf(
 		bare, memberTokens, led, "http://127.0.0.1:1", discardLogger(),
-		newMailSenders(),
+		newMailSenders(discardLogger()),
 	)
 	if s2.mailOff != "--smtp-addr" {
 		t.Errorf("no-relay hint = %q, want --smtp-addr", s2.mailOff)

@@ -1,7 +1,8 @@
 package main
 
-// The mail senders' shutdown posture (#453): the join and the
-// cancel paths. A send parked in its retry backoff wakes when the
+// The mail senders' shutdown posture (#453): the join, the cancel
+// path, and the refusal of a send that starts after the join
+// closed. A send parked in its retry backoff wakes when the
 // shutdown cancels, and the join completes at once; a send that
 // cannot be interrupted — one inside its SMTP conversation —
 // holds the join past the cap and gets one warn line naming it.
@@ -40,9 +41,9 @@ func (b *blockingSender) Send(to, subject, body string) error {
 // park the join until the cap, and this test would see the elapsed
 // time reach the cap.
 func TestMailSendersJoinWakesTheBackoff(t *testing.T) {
-	ms := newMailSenders()
 	var sink lockedBuffer
 	log := bufferLogger(&sink)
+	ms := newMailSenders(log)
 	grey := &greylistSender{}
 	fm := &founderMail{
 		sender: grey, to: "founder@g.example", guild: "testguild",
@@ -59,7 +60,7 @@ func TestMailSendersJoinWakesTheBackoff(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	start := time.Now()
-	ms.stop(log, 5*time.Second)
+	ms.stop(5 * time.Second)
 	if elapsed := time.Since(start); elapsed >= 5*time.Second {
 		t.Fatalf("the join waited out the cap (%s) — the parked "+
 			"backoff never woke on the cancel", elapsed)
@@ -76,9 +77,9 @@ func TestMailSendersJoinWakesTheBackoff(t *testing.T) {
 // returned, so the cap below finds it in flight regardless of the
 // goroutine's scheduling.
 func TestMailSendersJoinCapNamesWhatIsStillInFlight(t *testing.T) {
-	ms := newMailSenders()
 	var sink lockedBuffer
 	log := bufferLogger(&sink)
+	ms := newMailSenders(log)
 	blocking := &blockingSender{release: make(chan struct{})}
 	t.Cleanup(func() { close(blocking.release) })
 	ms.start("verdict mail", func(ctx context.Context) {
@@ -86,9 +87,45 @@ func TestMailSendersJoinCapNamesWhatIsStillInFlight(t *testing.T) {
 			ctx, blocking, "cy@example.com", "s", "b", mail.RetryCfg{},
 		)
 	})
-	ms.stop(log, 200*time.Millisecond)
+	ms.stop(200 * time.Millisecond)
 	if !strings.Contains(sink.String(), "verdict mail (1)") {
 		t.Fatalf("the cap line does not name the send still in flight:\n%s",
+			sink.String())
+	}
+}
+
+// TestMailSendersRefuseAfterStop pins the refusal: a handler that
+// outlived the HTTP shutdown's cap can still reach the send doors
+// after the join closed. The senders refuse the send instead of
+// starting an unjoined goroutine — the WaitGroup's own rule forbids
+// a positive-delta Add racing the Wait at a zero counter — and the
+// refusal logs one line.
+func TestMailSendersRefuseAfterStop(t *testing.T) {
+	var sink lockedBuffer
+	log := bufferLogger(&sink)
+	ms := newMailSenders(log)
+	ms.stop(5 * time.Second)
+	run := make(chan struct{}, 1)
+	ms.start("verdict mail", func(ctx context.Context) {
+		run <- struct{}{}
+	})
+	// A refused start spawns no goroutine, so the flag never
+	// fires; a regression that starts it anyway fires within a
+	// hair of the start.
+	deadline := time.Now().Add(250 * time.Millisecond)
+	for {
+		select {
+		case <-run:
+			t.Fatal("a send started after the join closed ran unjoined")
+		default:
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !strings.Contains(sink.String(), "refused") {
+		t.Fatalf("no refusal line for the send started after stop:\n%s",
 			sink.String())
 	}
 }
