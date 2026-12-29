@@ -12,7 +12,11 @@
 #
 #   1. `nix flake update` and `devenv update` move the two locks.
 #      `go get -u ./...`, `go mod tidy`, and `sqlc generate` move
-#      the modules and regenerate the ledger's query layer.
+#      the modules and regenerate the ledger's query layer. A
+#      module bump moves the flake's `vendorHash` with it, so a
+#      later step pins the new hash into the three nix files that
+#      carry it — without that the flake build fails on a hash
+#      mismatch and no PR can ever open.
 #   2. The tree is diffed. When nothing moved, the job ends
 #      quietly: no PR, no issue (#456's quiet rule).
 #   3. The gate runs on the updated tree: ci.yml's devenv gates
@@ -192,6 +196,37 @@ jobs:
             bin/guild --version
             bin/guildhall --version
           '
+
+      # go get moved the module set, and the flake's fixed-output
+      # module hash moved with it: `vendorHash` is pinned in the
+      # three nix files, and buildGoModule fails the build when the
+      # pinned hash no longer matches the modules. The build names
+      # the new hash in its failure; take it, pin it in all three,
+      # and rebuild to prove the pin. When the module set did not
+      # move (only a lock did), the build passes and nothing is
+      # pinned. This step sits after the Go gates so a red Go gate
+      # never pays for the nix builds, and its rebuild is the cache
+      # the flake step below hits.
+      - name: Sync the vendorHash with the bumped modules
+        if: steps.changed.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          if nix build .#guild .#guildhall .#releaseSet \
+            >/tmp/vendorhash.log 2>&1; then
+            echo "the module set did not move; vendorHash stands"
+            exit 0
+          fi
+          newhash=$(grep -oE 'got:[[:space:]]+sha256-[A-Za-z0-9+/=]+' /tmp/vendorhash.log \
+            | head -1 | awk '{print $2}' || true)
+          if [ -z "$newhash" ]; then
+            cat /tmp/vendorhash.log >&2
+            echo "the build failed and named no vendorHash mismatch" >&2
+            exit 1
+          fi
+          sed -i "s|vendorHash = \"sha256-[^\"]*\"|vendorHash = \"$newhash\"|" \
+            nix/guild.nix nix/guildhall.nix nix/release-set.nix
+          nix build .#guild .#guildhall .#releaseSet
+          echo "vendorHash pinned to $newhash"
 
       # The flake.lock half of ci.yml's flake job: the packages
       # build and the modules' eval checks pass against the lock
