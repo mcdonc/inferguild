@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -33,24 +32,23 @@ func openTestLedger(t *testing.T) *ledger.Store {
 
 // waitMetered polls the store for a job's metering row — terminal
 // paths write it after the client's answer, so the test waits for
-// the row, not the response.
+// the row, not the response. The timeout is fatal: the row is the
+// return value, and a nil one would panic the callers that read
+// it straight after.
 func waitMetered(t *testing.T, s *ledger.Store, job string) *ledger.Metered {
 	ctx := context.Background()
 	t.Helper()
 	var m *ledger.Metered
-	testutil.Poll(
-		t,
-		fmt.Sprintf("job %s to get a metering row", job),
-		2*time.Second,
-		func() bool {
-			got, err := s.Metered(ctx, job)
-			if err != nil {
-				t.Fatalf("metered %s: %v", job, err)
-			}
-			m = got
-			return m != nil
-		},
-	)
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		got, err := s.Metered(ctx, job)
+		if err != nil {
+			t.Fatalf("metered %s: %v", job, err)
+		}
+		m = got
+		return m != nil
+	}) {
+		t.Fatalf("job %s never got a metering row", job)
+	}
 	return m
 }
 

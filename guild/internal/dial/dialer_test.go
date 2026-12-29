@@ -180,14 +180,13 @@ func TestHeartbeatCadence(t *testing.T) {
 		return ok && n.State == protocol.NodeStateActive
 	})
 	first, _ := h.Get(testNodeID)
-	// The cadence is the behavior: a 25ms heartbeat must land
-	// LastSeen inside this 120ms window. Polling for the advance
-	// would drop the rate.
-	time.Sleep(120 * time.Millisecond)
-	second, _ := h.Get(testNodeID)
-	if !second.LastSeen.After(first.LastSeen) {
-		t.Error("LastSeen did not advance over 120ms of 25ms heartbeats")
-	}
+	// A 25ms heartbeat must land an advance inside this 120ms
+	// window — four beats of slack for a loaded runner.
+	testutil.Poll(t, "LastSeen to advance over 120ms of 25ms heartbeats",
+		120*time.Millisecond, func() bool {
+			n, ok := h.Get(testNodeID)
+			return ok && n.LastSeen.After(first.LastSeen)
+		})
 	stop()
 
 	cfg.Heartbeat = 10 * time.Second

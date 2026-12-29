@@ -244,10 +244,12 @@ func TestVerdictNoAddressSkips(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("deny: %d: %s", status, body)
 	}
-	testutil.Poll(t, "the skip line for the addressless member",
-		5*time.Second, func() bool {
-			return strings.Contains(sink.String(), "no address on file")
-		})
+	if !testutil.WaitUntil(5*time.Second, func() bool {
+		return strings.Contains(sink.String(), "no address on file")
+	}) {
+		t.Fatalf("no skip line for the addressless member:\n%s",
+			sink.String())
+	}
 	fake := surf.q.vm.sender.(*fakeSender)
 	if fake.callCount() != 0 {
 		t.Errorf("%d mails for a member with no address on file",
@@ -281,10 +283,11 @@ func TestVerdictDeadRelay(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("approve: %d: %s", status, body)
 	}
-	testutil.Poll(t, "the warning line for the dead relay", 5*time.Second,
-		func() bool {
-			return strings.Contains(sink.String(), "verdict mail failed")
-		})
+	if !testutil.WaitUntil(5*time.Second, func() bool {
+		return strings.Contains(sink.String(), "verdict mail failed")
+	}) {
+		t.Fatalf("no warning line for the dead relay:\n%s", sink.String())
+	}
 	doc, err := catalog.Load(surf.catPath)
 	if err != nil || doc.Version != 2 || len(doc.Models) != 3 {
 		t.Fatalf("the blessing did not survive the dead relay: "+

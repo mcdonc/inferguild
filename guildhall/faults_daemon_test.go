@@ -123,10 +123,12 @@ func bootServer(cfg serverCfg) int {
 	}
 }
 
-// waitServing polls the foyer until it answers.
+// waitServing polls the foyer until it answers. The condition is an
+// HTTP round trip, so it re-checks at the interval the daemon's own
+// boot pace justifies, not the helpers' 2ms in-memory floor.
 func waitServing(t *testing.T, base string) {
 	t.Helper()
-	testutil.Poll(t, "the foyer to answer at "+base, 10*time.Second,
+	if !testutil.WaitUntilEvery(10*time.Second, 20*time.Millisecond,
 		func() bool {
 			resp, err := http.Get(base + "/")
 			if err != nil {
@@ -134,7 +136,9 @@ func waitServing(t *testing.T, base string) {
 			}
 			_ = resp.Body.Close()
 			return resp.StatusCode == http.StatusOK
-		})
+		}) {
+		t.Fatalf("the foyer never answered at %s", base)
+	}
 }
 
 func TestRunServerBootsAndServesUntilSignal(t *testing.T) {

@@ -247,10 +247,11 @@ func TestFounderMailDeadRelay(t *testing.T) {
 	intake := proposalIntakeOf(nodes, led, log, fm)
 	intake("n_daemon", laneFrame())
 
-	testutil.Poll(t, "the warning line for the dead relay", 5*time.Second,
-		func() bool {
-			return strings.Contains(sink.String(), "founder notice failed")
-		})
+	if !testutil.WaitUntil(5*time.Second, func() bool {
+		return strings.Contains(sink.String(), "founder notice failed")
+	}) {
+		t.Fatalf("no warning line for the dead relay:\n%s", sink.String())
+	}
 
 	p, err := led.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
 	if err != nil || p == nil {

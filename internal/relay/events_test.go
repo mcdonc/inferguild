@@ -2,7 +2,6 @@ package relay_test
 
 import (
 	"context"
-	"fmt"
 	"testing"
 	"time"
 
@@ -19,30 +18,29 @@ func waitMemberEvent(t *testing.T, s *ledger.Store) ledger.Event {
 }
 
 // waitMemberEventCount polls the store until a member carries n
-// events of one kind.
+// events of one kind. The timeout is fatal: the events are the
+// return value, and a nil slice would panic the callers that
+// index it straight after.
 func waitMemberEventCount(
 	t *testing.T, s *ledger.Store, member, kind string, n int,
 ) []ledger.Event {
 	ctx := context.Background()
 	t.Helper()
 	var matched []ledger.Event
-	testutil.Poll(
-		t,
-		fmt.Sprintf("member %s to get %d %q events", member, n, kind),
-		2*time.Second,
-		func() bool {
-			events, err := s.Events(ctx, member)
-			if err != nil {
-				t.Fatalf("events for %s: %v", member, err)
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		events, err := s.Events(ctx, member)
+		if err != nil {
+			t.Fatalf("events for %s: %v", member, err)
+		}
+		matched = nil
+		for _, e := range events {
+			if e.Kind == kind {
+				matched = append(matched, e)
 			}
-			matched = nil
-			for _, e := range events {
-				if e.Kind == kind {
-					matched = append(matched, e)
-				}
-			}
-			return len(matched) >= n
-		},
-	)
+		}
+		return len(matched) >= n
+	}) {
+		t.Fatalf("member %s never got %d %q events", member, n, kind)
+	}
 	return matched
 }

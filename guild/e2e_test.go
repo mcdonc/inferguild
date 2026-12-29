@@ -443,8 +443,11 @@ func TestE2EClientDisconnectCancelsEngine(t *testing.T) {
 	}
 	cancel()
 
-	testutil.Poll(t, "engine cancellation to be observed", 2*time.Second,
-		func() bool { return s.engine.Stats().Canceled == 1 })
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		return s.engine.Stats().Canceled == 1
+	}) {
+		t.Fatalf("engine cancellation not observed: %+v", s.engine.Stats())
+	}
 }
 
 // TestE2ENodeDeathFailsClient pins §1.4 end to end: the node's
@@ -581,19 +584,19 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 
 // waitQueueDepth polls the registry until the node's advertisement
 // reports the wanted queue depth — the poke and the 25ms heartbeat
-// both land it within the bound.
+// both land it within the bound. The timeout is fatal with the
+// last frame, the state a slow runner needs to see.
 func waitQueueDepth(t *testing.T, h *hub.Hub, want int) {
 	t.Helper()
-	testutil.Poll(
-		t,
-		fmt.Sprintf("queue depth to reach %d", want),
-		2*time.Second,
-		func() bool {
-			n, ok := h.Get(e2eNodeID)
-			return ok && n.Capacity != nil &&
-				n.Capacity.Queue.Depth == want
-		},
-	)
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		n, ok := h.Get(e2eNodeID)
+		return ok && n.Capacity != nil &&
+			n.Capacity.Queue.Depth == want
+	}) {
+		n, _ := h.Get(e2eNodeID)
+		t.Fatalf("queue depth never reached %d (last frame: %+v)",
+			want, n.Capacity)
+	}
 }
 
 type stubCreds struct{ id, tok string }

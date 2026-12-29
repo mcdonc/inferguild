@@ -1,6 +1,7 @@
 package testutil_test
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"strings"
@@ -22,7 +23,8 @@ func TestPollHolds(t *testing.T) {
 // pattern) waits on a condition that never holds, so both helpers
 // report their failure, and the parent checks both reports arrived.
 // The child's failure is the point, so the parent only reads its
-// output.
+// output. The context bounds a hung child, so the parent never
+// waits past the suite's patience.
 func TestPollTimeoutPaths(t *testing.T) {
 	const what = "a condition that never holds"
 	if os.Getenv("TESTUTIL_TIMEOUT_CHILD") == "1" {
@@ -39,7 +41,9 @@ func TestPollTimeoutPaths(t *testing.T) {
 			args = append(args, a)
 		}
 	}
-	cmd := exec.Command(os.Args[0], args...)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], args...)
 	cmd.Env = append(os.Environ(), "TESTUTIL_TIMEOUT_CHILD=1")
 	out, err := cmd.CombinedOutput()
 	if err == nil {

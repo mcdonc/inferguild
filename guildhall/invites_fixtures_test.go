@@ -64,15 +64,16 @@ func (f *fakeSender) snapshot() (to []string, subject, body string) {
 
 // waitCalls blocks until the sender has taken at least n sends. A
 // call count read right after the handler returns is a race, not
-// a fact: the mint's send rides its own goroutine (#323).
+// a fact: the mint's send rides its own goroutine (#323). The
+// timeout is fatal with the count reached, the state a slow
+// runner needs to see.
 func (f *fakeSender) waitCalls(t *testing.T, n int) {
 	t.Helper()
-	testutil.Poll(
-		t,
-		fmt.Sprintf("the sender to take %d sends", n),
-		5*time.Second,
-		func() bool { return f.callCount() >= n },
-	)
+	if !testutil.WaitUntil(5*time.Second, func() bool {
+		return f.callCount() >= n
+	}) {
+		t.Fatalf("sender took %d sends; want %d", f.callCount(), n)
+	}
 }
 
 func inviteHall(

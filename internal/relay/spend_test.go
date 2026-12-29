@@ -3,7 +3,6 @@ package relay_test
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -26,24 +25,23 @@ func groatsFor(tokens, rate int64) int64 {
 
 // waitEntries polls the journal until it holds n entries — the row
 // and its entry land in one terminal call, but the call is still
-// running between the two writes.
+// running between the two writes. The timeout is fatal: the
+// entries are the return value, and a nil slice would panic the
+// callers that index it straight after.
 func waitEntries(t *testing.T, s *ledger.Store, n int) []ledger.Entry {
 	ctx := context.Background()
 	t.Helper()
 	var es []ledger.Entry
-	testutil.Poll(
-		t,
-		fmt.Sprintf("the journal to reach %d entries", n),
-		2*time.Second,
-		func() bool {
-			got, err := s.Entries(ctx)
-			if err != nil {
-				t.Fatalf("entries: %v", err)
-			}
-			es = got
-			return len(es) >= n
-		},
-	)
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		got, err := s.Entries(ctx)
+		if err != nil {
+			t.Fatalf("entries: %v", err)
+		}
+		es = got
+		return len(es) >= n
+	}) {
+		t.Fatalf("journal never reached %d entries", n)
+	}
 	return es
 }
 

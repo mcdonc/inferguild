@@ -22,6 +22,10 @@ import (
 // job: the entry posts synchronously after the row, on the terminal
 // call's own goroutine, so a poll window after the row lands is long
 // enough to catch one if one is ever going to post.
+// wantNoSpendEntry is the negative window: the absence of a spend
+// entry is the assertion, so the test watches the full 500ms for a
+// row that must never appear — a poll for the row's arrival would
+// pass the instant the window ended without one.
 func wantNoSpendEntry(t *testing.T, s *ledger.Store, job string) {
 	ctx := context.Background()
 	t.Helper()

@@ -146,10 +146,11 @@ func TestMailPosture(t *testing.T) {
 	if status != http.StatusCreated || !strings.Contains(body, `"code"`) {
 		t.Fatalf("dead-relay mint: %d %s", status, body)
 	}
-	testutil.Poll(t, "the error line for the dead relay", 5*time.Second,
-		func() bool {
-			return strings.Contains(sink.String(), "invite mail failed")
-		})
+	if !testutil.WaitUntil(5*time.Second, func() bool {
+		return strings.Contains(sink.String(), "invite mail failed")
+	}) {
+		t.Fatalf("no error line for the dead relay:\n%s", sink.String())
+	}
 	var att struct {
 		ID int64 `json:"id"`
 	}
