@@ -279,6 +279,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"Membership is by invite",
 		"https://hall.example/v1",
 		"curl -fsSL https://hall.example/release/guild-$(uname -s",
+		`<a href="https://hall.example/release/">`,
 
 		"Share it, if you like",
 		"mock-8b-q4",
@@ -293,6 +294,9 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 	if v1 < 0 || gpu < 0 || v1 > gpu {
 		t.Errorf("the /v1 item (index %d) must come before "+
 			"the GPU item (index %d)", v1, gpu)
+	}
+	if strings.Contains(body, "Your engine stays yours") {
+		t.Error("the page still carries the retired engine line")
 	}
 }
 
