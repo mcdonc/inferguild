@@ -251,12 +251,14 @@ func TestSupersededMidHash(t *testing.T) {
 		t.Fatalf("second catalog: %v", err)
 	}
 	close(block)
-	// The v2 pass runs after the stalled v1; the generation moves.
-	testutil.Poll(t, "the superseding catalog to verify", 5*time.Second,
-		func() bool {
-			_, _, ok := f.store.Verified("mock-8b-q4")
-			return ok
-		})
+	// persistStamps writes the stamp cache after the verified set
+	// moves, so a Verified-only wait can return while the worker is
+	// still writing into the temp dir, racing this test's TempDir
+	// cleanup. The pass count moves only after persistStamps, so
+	// waiting for both passes (the superseded v1 and the applied v2)
+	// leaves the worker idle before cleanup.
+	testutil.Poll(t, "both catalog passes to complete", 5*time.Second,
+		func() bool { return f.store.Passes() >= 2 })
 	if _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
 		t.Fatal("the superseding catalog never verified")
 	}
