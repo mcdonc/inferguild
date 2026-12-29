@@ -35,7 +35,7 @@ buildGoModule {
     "-X main.version=${version}"
   ];
 
-  vendorHash = "sha256-UJOxOvWCIgcTOAsk8SxqSY8KHrg01J9sZdPvp+VHCac=";
+  vendorHash = "sha256-C7h7hOxpHXcbnJpKRn0vh35vS/iG3kuV33QToAoVCSM=";
 
   # The stamping rev, for consumers that want it declaratively
   # (#177). The literal "unstable" for the module default build,

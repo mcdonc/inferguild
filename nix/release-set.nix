@@ -84,7 +84,7 @@ let
 
       # One Go module covers both binaries (one go.mod at the repo
       # root) — guildhall.nix's hash.
-      vendorHash = "sha256-UJOxOvWCIgcTOAsk8SxqSY8KHrg01J9sZdPvp+VHCac=";
+      vendorHash = "sha256-C7h7hOxpHXcbnJpKRn0vh35vS/iG3kuV33QToAoVCSM=";
     }).overrideAttrs
       (old: {
         # A cross build's test binaries do not run on the build
