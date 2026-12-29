@@ -555,7 +555,11 @@ func TestAStrayNodeFrameIsIgnored(t *testing.T) {
 
 func TestAFloodedBufferKillsTheJob(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.JobTimeout = 10 * time.Second
+		// The timeout must outlast the cancel deadline at the end
+		// of this test. Otherwise the timeout path can issue the
+		// JobCancel this test waits for, and the test passes with
+		// the overflow kill broken.
+		cfg.JobTimeout = 60 * time.Second
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)

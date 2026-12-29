@@ -38,8 +38,8 @@ func writeFile(t *testing.T, dir, name, body string) {
 }
 
 // sent is the fake Sender. CatalogChanged's scan runs on its own
-// goroutine while the test reads the frames, so the recorder and
-// the readers synchronize on mu.
+// goroutine while the test reads frames and may flip the failure
+// mode; every post-construction access takes mu.
 type sent struct {
 	mu     sync.Mutex
 	frames []*protocol.ModelPropose
@@ -48,14 +48,22 @@ type sent struct {
 
 func sender(s *sent) Sender {
 	return func(p *protocol.ModelPropose) error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		if s.fail != nil {
 			return s.fail
 		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
 		s.frames = append(s.frames, p)
 		return nil
 	}
+}
+
+// setFail flips the sender's failure mode. It takes mu because a
+// test may flip the mode while a scan goroutine is running.
+func (s *sent) setFail(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fail = err
 }
 
 // count reports how many frames the sender has taken.
@@ -376,7 +384,7 @@ func TestFailedSendNotRemembered(t *testing.T) {
 		t.Fatal("a failed send was counted as sent")
 	}
 
-	s.fail = nil
+	s.setFail(nil)
 	p.send = sender(s)
 	p.scan()
 	if s.count() != 1 {
