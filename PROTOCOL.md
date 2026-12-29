@@ -252,7 +252,9 @@ made from this message alone.
   a reference model), not what its nameplate says — a Vulkan 7900
   XTX and a badly-cooled 4090 both report honestly. Driver-level
   queries are for local-first signals; the engine's own slot/KV
-  reporting is the admission signal.
+  reporting is the admission signal. The gpu object describes the
+  daemon's own machine. A remote engine that reports no device of
+  its own carries the daemon machine's hardware (ENGINES.md).
 - `gpu.memory_model`: `discrete` or `unified`. Discrete is a card with
   its own VRAM. Unified is a GPU without a pool of its own, as on
   Apple: the OS grants it a share of system memory. On a unified node,

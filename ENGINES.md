@@ -144,10 +144,10 @@ Each distinct URL is probed on its own. Ids sharing a URL share its
 slot counts. The first URL whose health answer carries a device
 labels the advertisement's gpu object, and the OS probe covers the
 nodes that report none. The OS probe measures the daemon's own
-machine. A remote engine that reports no device of its own is
-labelled with that machine's hardware, not the engine's. A URL that
-stops answering drops its own ids from the advertisement, and the
-node goes unhealthy with it.
+machine. When a remote engine reports no device of its own, the
+advertisement's gpu object carries the daemon machine's hardware,
+not the engine's. A URL that stops answering drops its own ids
+from the advertisement, and the node goes unhealthy with it.
 
 The installer runs on Linux and on Apple Silicon Macs (#107): a Mac
 attaches its own engine (llama-server, Ollama, oMLX) and runs the
