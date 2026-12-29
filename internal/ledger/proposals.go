@@ -37,10 +37,14 @@ var ErrNotPending = errors.New("no pending proposal for that member and model")
 // Member-event kinds the proposal lifecycle writes (the visible
 // record beside the row): the blessing and the honest no. The deny
 // carries its reason as the detail; #126's verdict mail rides the
-// same record.
+// same record. The delist (#473) is not a proposal decision — the
+// entry left the Book of Rates after the blessing — but it records
+// itself in the same visible list, the member's model history in one
+// place.
 const (
 	EventModelApproved = "model_approved"
 	EventModelDenied   = "model_denied"
+	EventModelDelisted = "model_delisted"
 )
 
 // ModelProposal is one queued draft: the member and the node that
@@ -206,9 +210,16 @@ func (s *Store) PendingProposalsForModel(
 // word). ErrNotPending when nothing open answers the pair; a
 // decided row refuses by the same gate (the store's trigger and
 // this WHERE clause agree). now stamps the decision.
+//
+// entryID is the catalog entry the approval lands on — the
+// proposal's own id, or the namespaced id a --as blessing chose.
+// The approval writes it into the provenance table in the same
+// transaction, the only record of which member stands behind which
+// entry id (#473). A deny passes the empty string: nothing lands in
+// the book, nothing is owned.
 func (s *Store) DecideProposal(
 	ctx context.Context,
-	member, model, status, reason string,
+	member, model, status, reason, entryID string,
 	now time.Time,
 ) (ModelProposal, error) {
 	if status != ProposalApproved && status != ProposalDenied {
@@ -264,8 +275,115 @@ func (s *Store) DecideProposal(
 				"ledger: decide proposal: record event: %w", err,
 			)
 		}
+		// The blessing's provenance rides the same transaction (#473):
+		// the entry id the approval chose, the member who stands behind
+		// it. A deny and an approval without an entry id record none.
+		if status == ProposalApproved && entryID != "" {
+			if err := q.InsertCatalogOwnership(ctx,
+				queries.InsertCatalogOwnershipParams{
+					EntryID: entryID, Member: member,
+				}); err != nil {
+				return ModelProposal{}, fmt.Errorf(
+					"ledger: decide proposal: provenance: %w", err,
+				)
+			}
+		}
 		return proposalOf(row)
 	})
+}
+
+// OwnsCatalogEntry reports whether the member stands behind the
+// catalog entry: a provenance row from their blessing (#473), or —
+// for entries blessed before the provenance table existed — an
+// approved proposal row under the entry's own id. The namespaced
+// --as ids of pre-table blessings carry no record and answer false:
+// only the founder can remove those, by hand edit.
+func (s *Store) OwnsCatalogEntry(
+	ctx context.Context, entryID, member string,
+) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n, err := s.q.CountCatalogOwnership(ctx,
+		queries.CountCatalogOwnershipParams{
+			EntryID: entryID, Member: member,
+		})
+	if err != nil {
+		return false, fmt.Errorf(
+			"ledger: ownership of %s: %w", entryID, err,
+		)
+	}
+	if n > 0 {
+		return true, nil
+	}
+	members, err := s.q.ListApprovedProposalsForModel(ctx, entryID)
+	if err != nil {
+		return false, fmt.Errorf(
+			"ledger: ownership of %s: %w", entryID, err,
+		)
+	}
+	for _, m := range members {
+		if m == member {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// RecordModelDelisted writes the delist's visible record (#473):
+// the model left the Book of Rates at the member's own hand. The
+// catalog file is the act; this event is the member's history of it.
+func (s *Store) RecordModelDelisted(
+	ctx context.Context, member, model string, now time.Time,
+) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.q.InsertMemberEvent(ctx,
+		queries.InsertMemberEventParams{
+			Ts:     formatTS(now),
+			Member: member,
+			Kind:   EventModelDelisted,
+			Detail: model,
+		}); err != nil {
+		return fmt.Errorf("ledger: record delist: %w", err)
+	}
+	return nil
+}
+
+// MemberEvent is one visible record in a member's history: the
+// blessing, the honest no, the delist, and the other acts the hall
+// records under the member's name.
+type MemberEvent struct {
+	ID     int64
+	Ts     string
+	Member string
+	Kind   string
+	Detail string
+}
+
+// MemberEvents lists the member's visible records, oldest first —
+// the history read beside the proposal view.
+func (s *Store) MemberEvents(
+	ctx context.Context, member string,
+) ([]MemberEvent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.q.ListMemberEvents(ctx, member)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"ledger: events for %s: %w", member, err,
+		)
+	}
+	out := make([]MemberEvent, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, MemberEvent{
+			ID:     r.ID,
+			Ts:     r.Ts,
+			Member: r.Member,
+			Kind:   r.Kind,
+			Detail: r.Detail,
+		})
+	}
+	return out, nil
 }
 
 // ProposalsFor lists every proposal row a member stands behind —

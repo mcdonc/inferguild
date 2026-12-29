@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -428,6 +429,55 @@ func (h *Hub) Send(nodeID string, msg protocol.Message) error {
 		// the honest answer, same as a node that never registered.
 		return ErrNodeOffline
 	}
+}
+
+// SendModelDrop delivers the model.drop directive (#473) to every
+// connected node bound to member, and reports how many accepted it
+// and how many nodes the member holds. The directive tells each node
+// to drop the delisted model from its engine config so a restart does
+// not re-propose it; the catalog update that follows already stops it
+// advertising. A node that is offline, or whose handshake is not yet
+// out, is not reached — Send answers ErrNodeOffline for it, and the
+// count falls short. The member's total is the identity store's bound
+// count, connected or not, so the report reads "reached of total".
+func (h *Hub) SendModelDrop(
+	ctx context.Context, member, model string,
+) (reached, total int) {
+	if h.cfg.Store == nil || member == "" {
+		return 0, 0
+	}
+	bindings, err := h.cfg.Store.List(ctx)
+	if err != nil {
+		h.log.Warn(
+			"model.drop: the member's nodes could not be listed",
+			"member", member, "err", err,
+		)
+		return 0, 0
+	}
+	var nodes []string
+	for _, b := range bindings {
+		if b.Member == member {
+			nodes = append(nodes, b.NodeID)
+		}
+	}
+	msg := &protocol.ModelDrop{
+		Envelope: protocol.Envelope{
+			V: protocol.Version, Type: protocol.TypeModelDrop,
+			MID: h.nextMID(), TS: h.cfg.Now().UTC(),
+		},
+		Model: model,
+	}
+	for _, id := range nodes {
+		if err := h.Send(id, msg); err == nil {
+			reached++
+		} else if !errors.Is(err, ErrNodeOffline) {
+			h.log.Warn(
+				"model.drop: the directive failed to a node",
+				"node_id", id, "model", model, "err", err,
+			)
+		}
+	}
+	return reached, len(nodes)
 }
 
 // register installs s as node_id's live session, returning the session

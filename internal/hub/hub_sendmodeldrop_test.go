@@ -1,0 +1,74 @@
+package hub_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/protocol"
+)
+
+// dropStore builds an identity store with two nodes bound to member,
+// both carrying valid tokens so hello authenticates.
+func dropStore(t *testing.T, member string) *identity.Map {
+	t.Helper()
+	s := identity.NewMap(map[string]string{
+		testNodeID: testToken,
+		"n_other":  "ntok_other_node",
+	})
+	ctx := context.Background()
+	if err := s.Bind(ctx, testNodeID, member); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Bind(ctx, "n_other", member); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// TestSendModelDropReachesConnectedNode pins the delist directive's
+// hall half (#473): the member's connected node receives the
+// model.drop frame, and the counts report one of the two machines the
+// member holds — the other is bound but offline.
+func TestSendModelDropReachesConnectedNode(t *testing.T) {
+	store := dropStore(t, "alice")
+	h, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.Store = store
+	})
+	c := connectNode(t, srv)
+
+	reached, total := h.SendModelDrop(context.Background(), "alice", "model-x")
+	if reached != 1 || total != 2 {
+		t.Fatalf("SendModelDrop = (%d, %d), want (1, 2)", reached, total)
+	}
+
+	msg := c.recvFrame(t, 2*time.Second)
+	md, ok := msg.(*protocol.ModelDrop)
+	if !ok {
+		t.Fatalf("want model.drop, got %T", msg)
+	}
+	if md.Model != "model-x" {
+		t.Fatalf("model.drop carries %q, want %q", md.Model, "model-x")
+	}
+	if md.Type != protocol.TypeModelDrop {
+		t.Fatalf("model.drop type = %q", md.Type)
+	}
+}
+
+// TestSendModelDropMemberWithoutNodes: a member with no bound nodes
+// reaches nothing and counts zero of zero — not an error.
+func TestSendModelDropMemberWithoutNodes(t *testing.T) {
+	store := dropStore(t, "alice")
+	h, _ := startTestHub(t, func(cfg *hub.Config) {
+		cfg.Store = store
+	})
+
+	reached, total := h.SendModelDrop(
+		context.Background(), "nobody", "model-x",
+	)
+	if reached != 0 || total != 0 {
+		t.Fatalf("SendModelDrop = (%d, %d), want (0, 0)", reached, total)
+	}
+}

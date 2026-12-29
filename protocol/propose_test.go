@@ -183,3 +183,54 @@ func TestModelProposeRoundTrip(t *testing.T) {
 		t.Fatalf("round trip lost the measured set: %+v", mp.Files)
 	}
 }
+
+func TestModelDropRoundTrip(t *testing.T) {
+	d := &ModelDrop{
+		Envelope: Envelope{
+			V: Version, Type: TypeModelDrop, MID: "m_1",
+			TS: time.Now().UTC(),
+		},
+		Model: "qwen3-14b-q4",
+	}
+	b, err := Marshal(d)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var envelopeOnly struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(b, &envelopeOnly); err != nil {
+		t.Fatalf("wire bytes are not JSON: %v", err)
+	}
+	if envelopeOnly.Type != TypeModelDrop {
+		t.Fatalf("wire type = %q, want %q", envelopeOnly.Type, TypeModelDrop)
+	}
+	got, err := Decode(b)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	md, ok := got.(*ModelDrop)
+	if !ok {
+		t.Fatalf("decode gave %T, want *ModelDrop", got)
+	}
+	if md.Model != d.Model {
+		t.Fatalf("round trip lost the model: %+v", md)
+	}
+	if err := ValidateModelDrop(md); err != nil {
+		t.Fatalf("the round-tripped directive does not validate: %v", err)
+	}
+}
+
+func TestValidateModelDropRefuses(t *testing.T) {
+	if err := ValidateModelDrop(nil); err == nil {
+		t.Fatal("a nil directive was accepted")
+	}
+	if err := ValidateModelDrop(&ModelDrop{}); err == nil {
+		t.Fatal("an empty model id was accepted")
+	}
+	if err := ValidateModelDrop(&ModelDrop{
+		Model: strings.Repeat("x", MaxProposalIDLen+1),
+	}); err == nil {
+		t.Fatal("an over-long model id was accepted")
+	}
+}

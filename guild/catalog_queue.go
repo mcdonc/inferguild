@@ -2,8 +2,10 @@ package main
 
 // The founder's catalog verbs (#119's queue client, moved from the
 // guildhall binary by #191): proposals, approve, deny — and list
-// (#180), the hall's accepted snapshot over HTTP. The founder's
-// member token drives every call through the member verbs' plumbing:
+// (#180), the hall's accepted snapshot over HTTP — beside the
+// member's delist (#473), the merge in reverse at any member's
+// hand. The founder's member token drives the queue verbs through
+// the member verbs' plumbing:
 // $GUILD_TOKEN, the config's token or tokenfile (#226, #330), piped
 // stdin, or the masked prompt, never argv. The
 // hall holds the queue and the signing key; the verbs supply the
@@ -80,6 +82,29 @@ func newCatalogListCmd() *cobra.Command {
 	}
 	addMemberFlags(cmd)
 	cmd.Flags().Bool("json", false, "print the whole snapshot as JSON")
+	return cmd
+}
+
+func newCatalogDelistCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "delist <model>",
+		Short: "pull your own model out of the Book of Rates",
+		Long: `delist pulls one entry out of the catalog — the merge the
+founder's approve runs, in reverse, at the member's own hand. The
+member token gates the call; the hall answers "their own model"
+from the blessing's provenance, and an entry the founder added by
+hand has no owner and is refused.
+
+The nodes serving the model drop it from the advertisement within
+the catalog watch's poll interval, without a restart. The hall also
+tells the member's connected nodes to drop the model from their
+engine config, so a restart does not re-propose it. A machine that
+was offline keeps the model until it reconnects, and a config whose
+last model is the delisted one keeps it rather than leave the config
+unbootable — drop that model by hand.`,
+		RunE: wrap(runCatalogDelist),
+	}
+	addMemberFlags(cmd)
 	return cmd
 }
 
@@ -214,6 +239,35 @@ func runCatalogDeny(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 	if status != http.StatusOK {
 		return refused(log, "catalog deny", status, body)
+	}
+	fmt.Println(strings.TrimSpace(string(body)))
+	return 0
+}
+
+func runCatalogDelist(
+	cmd *cobra.Command, log *slog.Logger, args []string,
+) int {
+	cfg, cfgCode := applyMemberConfig(log, cmd)
+	if cfgCode != 0 {
+		return cfgCode
+	}
+	if len(args) != 1 {
+		_ = cmd.Usage()
+		return 2
+	}
+	model := args[0]
+	hall, _ := cmd.Flags().GetString("hall")
+	key, code := queueToken(log, "catalog delist", cfg)
+	if code != 0 {
+		return code
+	}
+	status, body, err := memberCall("POST", hallOf(hall),
+		"/catalog/delist", key, map[string]string{"model": model})
+	if err != nil {
+		return callFailed(log, "catalog delist", err)
+	}
+	if status != http.StatusOK {
+		return refused(log, "catalog delist", status, body)
 	}
 	fmt.Println(strings.TrimSpace(string(body)))
 	return 0

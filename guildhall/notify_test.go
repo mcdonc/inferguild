@@ -258,7 +258,7 @@ func TestFounderMailDeadRelay(t *testing.T) {
 		t.Fatalf("the proposal did not survive the dead relay: %v, %v", p, err)
 	}
 	if _, err := led.DecideProposal(ctx,
-		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
+		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", "", time.Now(),
 	); err != nil {
 		t.Fatalf("the queued draft is not approvable: %v", err)
 	}

@@ -172,3 +172,45 @@ func TestApproveHallBeforePair(t *testing.T) {
 		t.Fatalf("hall-first deny body lost its fields: %v", *got2)
 	}
 }
+
+func TestDelistVerb(t *testing.T) {
+	srv, got := captureHall(t, "POST /catalog/delist",
+		`{"delisted": true, "model": "qwen3-14b-q4", "catalog_version": 3}`,
+		http.StatusOK)
+	t.Setenv("GUILD_TOKEN", "mt_member_test")
+
+	code, out, _ := execGuild(t, "catalog", "delist",
+		"qwen3-14b-q4", "--hall", srv.URL)
+	if code != 0 {
+		t.Fatalf("delist exited %d — output %s", code, out)
+	}
+	if (*got)["model"] != "qwen3-14b-q4" {
+		t.Fatalf("delist body lost the model: %v", *got)
+	}
+	if (*got)["bearer"] != "Bearer mt_member_test" {
+		t.Fatalf("the member key did not ride the header: %v", *got)
+	}
+	if !strings.Contains(out, "delisted") {
+		t.Fatalf("delist output lost the reply: %s", out)
+	}
+
+	// A model-less delist is a usage error, not a call.
+	if code, _, _ := execGuild(t, "catalog", "delist",
+		"--hall", srv.URL); code != 2 {
+		t.Fatalf("a model-less delist exited %d, want 2", code)
+	}
+}
+
+func TestDelistRefusedReportsSentence(t *testing.T) {
+	srv, _ := captureHall(t, "POST /catalog/delist",
+		"the Book of Rates holds qwen3-14b-q4, but it did not come "+
+			"from your proposal — ask the founder to remove it",
+		http.StatusForbidden)
+	t.Setenv("GUILD_TOKEN", "mt_member_test")
+
+	code, _, errOut := execGuild(t, "catalog", "delist",
+		"qwen3-14b-q4", "--hall", srv.URL)
+	if code != 1 || !strings.Contains(errOut, "did not come") {
+		t.Fatalf("refused delist: exit %d, stderr %s", code, errOut)
+	}
+}

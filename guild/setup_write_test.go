@@ -869,3 +869,123 @@ func TestSetupWritePromotingASharedURLNotesTheMove(t *testing.T) {
 		t.Fatalf("the model kept its own url: %+v", cfg.Models)
 	}
 }
+
+// removeModelFixture writes a two-model engine config and returns its
+// path.
+func removeModelFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "engine.json")
+	if err := os.WriteFile(cfgPath, []byte(`{
+  "identity": "eng",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "m1", "container": "gguf", "path": "/w",
+     "quant": "q4", "context": 8},
+    {"id": "m2", "container": "gguf", "path": "/w2",
+     "quant": "q4", "context": 8}
+  ]
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return cfgPath
+}
+
+func readModelIDs(t *testing.T, cfgPath string) []string {
+	t.Helper()
+	b, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Models []struct {
+			ID string `json:"id"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, 0, len(cfg.Models))
+	for _, m := range cfg.Models {
+		ids = append(ids, m.ID)
+	}
+	return ids
+}
+
+// TestRemoveModelDropsIt: the delist directive's config drop removes
+// the model and keeps the rest, and the file still boots.
+func TestRemoveModelDropsIt(t *testing.T) {
+	cfgPath := removeModelFixture(t)
+	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "m1")
+	if err != nil {
+		t.Fatalf("drop: %v", err)
+	}
+	if !dropped || reason != "" {
+		t.Fatalf("drop = (%v, %q), want (true, \"\")", dropped, reason)
+	}
+	ids := readModelIDs(t, cfgPath)
+	if len(ids) != 1 || ids[0] != "m2" {
+		t.Fatalf("the config holds %v, want [m2]", ids)
+	}
+	// The remaining config still validates.
+	cfg, err := loadEngineConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("the dropped config no longer loads: %v", err)
+	}
+	if len(cfg.Models) != 1 {
+		t.Fatalf("the dropped config holds %d models", len(cfg.Models))
+	}
+}
+
+// TestRemoveModelAbsentIsANoOp: a model the config never held is not
+// an error — the directive found nothing to drop.
+func TestRemoveModelAbsentIsANoOp(t *testing.T) {
+	cfgPath := removeModelFixture(t)
+	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "nope")
+	if err != nil {
+		t.Fatalf("drop: %v", err)
+	}
+	if dropped {
+		t.Fatal("a missing model reported as dropped")
+	}
+	if !strings.Contains(reason, "no such model") {
+		t.Fatalf("the reason does not say so: %q", reason)
+	}
+	if ids := readModelIDs(t, cfgPath); len(ids) != 2 {
+		t.Fatalf("the config changed: %v", ids)
+	}
+}
+
+// TestRemoveModelLastStays: a config's last model is never dropped —
+// a zero-model config is a boot refusal, so the config keeps it and
+// says why.
+func TestRemoveModelLastStays(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "engine.json")
+	if err := os.WriteFile(cfgPath, []byte(`{
+  "identity": "eng",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "only", "container": "gguf", "path": "/w",
+     "quant": "q4", "context": 8}
+  ]
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "only")
+	if err != nil {
+		t.Fatalf("drop: %v", err)
+	}
+	if dropped {
+		t.Fatal("the last model reported as dropped")
+	}
+	if !strings.Contains(reason, "last model") {
+		t.Fatalf("the reason does not say so: %q", reason)
+	}
+	if ids := readModelIDs(t, cfgPath); len(ids) != 1 || ids[0] != "only" {
+		t.Fatalf("the last-model config changed: %v", ids)
+	}
+	if _, err := loadEngineConfig(cfgPath); err != nil {
+		t.Fatalf("the kept config no longer loads: %v", err)
+	}
+}

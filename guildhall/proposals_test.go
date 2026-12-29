@@ -104,7 +104,7 @@ func newSurface(t *testing.T) *surface {
 	if err != nil {
 		t.Fatalf("catalog service: %v", err)
 	}
-	q := proposalQueueOf(led, catPath, nil, discardLogger())
+	q := proposalQueueOf(led, catPath, nil, nil, discardLogger())
 	if q == nil {
 		t.Fatal("the queue did not wire")
 	}

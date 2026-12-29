@@ -986,6 +986,54 @@ its reason. A deny's node model stays unrouted, and the member
 sees the honest state in `guild status` — the model is simply
 not in the offer.
 
+### The member delist
+
+A member can pull their own entry back out (#473). `guild catalog
+delist <model>` posts to `POST /catalog/delist` under the member
+token. The hall answers "their own model" from the blessing's
+provenance. The entry id the approval chose is recorded at the
+decision. An entry the founder added by hand has no owner and is
+refused.
+
+The merge runs in reverse. The entry leaves the founder's catalog
+file and the version bumps. The watch re-signs and republishes
+catalog.update (§4), and the model's nodes drop it from the
+advertisement without a restart.
+
+The hall also sends a model.drop directive (below) to every
+connected node bound to the delisting member. The node drops the
+model from its engine config, so a restart does not re-propose it.
+The reply counts the machines reached and the machines the member
+holds. A machine that was offline keeps the model until it
+reconnects. A config whose last model is the delisted one keeps it
+rather than leave the config unbootable; that model must be removed
+by hand. Re-proposal is not sticky. A node that kept the model
+re-proposes the uncataloged model after a restart, and the founder
+decides again.
+
+### model.drop — guildhall → daemon
+
+```json
+{"v": 1, "type": "model.drop", "mid": "m_41H...",
+ "model": "qwen3-14b-q4"}
+```
+
+The delist's second half. The catalog.update (§4) stops the node
+advertising and serving the model; model.drop rewrites the engine
+config so a restart does not re-propose it. The directive carries no
+authority beyond the instruction: the node's own config validation
+decides what it can drop, and a config whose last model is the
+delisted one keeps it rather than leave the config unbootable. The
+frame is a directive, not a request: the node does not answer it. A
+node that cannot drop the model keeps it, and the member removes it
+by hand.
+
+The hall sends one model.drop per connected node bound to the
+delisting member, and counts the machines it reached against the
+machines the member holds. A node with no live session is not
+reached; it keeps the model until its next reconnect, when the
+catalog.update has already dropped it from the advertisement.
+
 ### The collision rule
 
 The digest is self-fulfilling for the proposing node and

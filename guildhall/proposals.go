@@ -15,6 +15,13 @@
 // total, the window's cache allowance, the quant family — so
 // "guild catalog approve <member> <model>" is the whole
 // ceremony. No technical field is founder-typed.
+//
+// The delist (#473) is the merge running in reverse, at the
+// member's own hand: the member token gates it, the provenance
+// table answers "their own model", and the entry leaves the book
+// the same way it entered — file rewrite, version bump, watch
+// republish. An entry the founder added by hand has no owner and
+// no member can pull it.
 package main
 
 import (
@@ -50,6 +57,24 @@ type proposalQueue struct {
 	// mails the member. Nil (no inbox configured) mails nothing;
 	// the decision itself is unaffected.
 	vm *verdictMail
+
+	// fm is the founder's doorbell (#121), reused by the delist
+	// (#473): the catalog file is the founder's, and a member's
+	// pull of their own entry out of it mails the founder once.
+	// Nil (no inbox configured) mails nothing; the delist itself
+	// is unaffected.
+	fm *founderMail
+
+	// dropNotifier reaches a member's connected nodes with the
+	// model.drop directive (#473) and reports how many accepted it
+	// and how many nodes the member holds. It runs after the file
+	// write, outside the decision mutex: a node's handshake must not
+	// hold the approves and delists behind it. Nil (the dev loop's
+	// hubless wiring, or no member surface) notifies nothing and
+	// reports zero of zero.
+	dropNotifier func(
+		ctx context.Context, member, model string,
+	) (reached, total int)
 
 	// decideMu serializes one founder decision: the pending read,
 	// the file merge (Load → validate → atomic write), and the
@@ -197,12 +222,15 @@ func proposalQueueOf(
 	led *ledger.Store,
 	catPath string,
 	vm *verdictMail,
+	fm *founderMail,
 	log *slog.Logger,
 ) *proposalQueue {
 	if led == nil || catPath == "" {
 		return nil
 	}
-	return &proposalQueue{led: led, path: catPath, vm: vm, log: log}
+	return &proposalQueue{
+		led: led, path: catPath, vm: vm, fm: fm, log: log,
+	}
 }
 
 func proposalNote(mounted bool) string {
@@ -369,7 +397,8 @@ func (q *proposalQueue) approveHandler() http.Handler {
 		fresh := true
 		if _, err := q.led.DecideProposal(
 			req.Context(),
-			body.Member, body.Model, ledger.ProposalApproved, "", time.Now(),
+			body.Member, body.Model, ledger.ProposalApproved, "", id,
+			time.Now(),
 		); err != nil {
 			if !errors.Is(err, ledger.ErrNotPending) {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -538,7 +567,7 @@ func (q *proposalQueue) denyHandler() http.Handler {
 		}
 		if _, err := q.led.DecideProposal(
 			req.Context(),
-			body.Member, body.Model, ledger.ProposalDenied, body.Reason,
+			body.Member, body.Model, ledger.ProposalDenied, body.Reason, "",
 			time.Now(),
 		); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

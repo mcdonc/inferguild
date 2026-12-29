@@ -551,24 +551,40 @@ func TestSweepRefusesBrokenStates(t *testing.T) {
 	}
 }
 
-// TestProposalActsRefuseBrokenWrites: the decide update and its
-// event, and the reads of a corrupt files column.
+// TestProposalActsRefuseBrokenWrites: the decide update, its
+// event, and the provenance write (#473), plus the reads of a
+// corrupt files column.
 func TestProposalActsRefuseBrokenWrites(t *testing.T) {
 	ctx := context.Background()
 
 	s := seedWide(t)
 	installFault(t, s, refuseUpdate("model_proposals", "decide"))
 	_, err := s.DecideProposal(
-		ctx, "brin", "wide-8b-q4", ProposalApproved, "ok", wideNow,
+		ctx, "brin", "wide-8b-q4", ProposalApproved, "ok", "", wideNow,
 	)
 	mustErr(t, "decide update", err, "decide proposal")
 
 	s = seedWide(t)
 	installFault(t, s, refuseInsert("member_events", "event"))
 	_, err = s.DecideProposal(
-		ctx, "brin", "wide-8b-q4", ProposalApproved, "ok", wideNow,
+		ctx, "brin", "wide-8b-q4", ProposalApproved, "ok", "", wideNow,
 	)
 	mustErr(t, "decide event", err, "record event")
+
+	// The provenance write (#473) rides the same transaction: a
+	// refused insert fails the whole decide, and the approval row
+	// stays pending with it.
+	s = seedWide(t)
+	installFault(t, s, refuseInsert("catalog_ownership", "provenance"))
+	_, err = s.DecideProposal(
+		ctx, "brin", "wide-8b-q4", ProposalApproved, "ok",
+		"wide-8b-q4", wideNow,
+	)
+	mustErr(t, "decide provenance", err, "provenance")
+	pending, err := s.PendingProposal(ctx, "brin", "wide-8b-q4")
+	if err != nil || pending == nil {
+		t.Fatalf("the refused decide left the row: %v %v", pending, err)
+	}
 
 	s = seedWide(t)
 	installFault(t, s, "UPDATE model_proposals SET files = 'not json'")

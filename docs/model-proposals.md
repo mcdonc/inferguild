@@ -38,6 +38,31 @@ The approval is not a check of your machine. The daemon already
 checked the bytes in place. The approval is the founder's word
 that the entry is right.
 
+## Pull your model back out
+
+You can take your own model out of the catalog.
+
+```bash
+guild catalog delist qwen3-14b-q4
+```
+
+The hall checks that the entry came from your proposal. If it did,
+the entry leaves the Book of Rates. The nodes serving it drop it
+from the advertisement within the catalog watch's poll interval. No
+restart. In-flight work finishes. The hall also tells your connected
+nodes to drop the model from their engine config, so a restart does
+not re-propose it. The reply counts the machines it reached. The
+founder hears about it by mail, when the hall has mail set up.
+
+An entry the founder added by hand has no owner. The hall refuses
+your delist. Only the founder can remove it.
+
+A machine that was offline keeps the model until it reconnects. If
+the delisted model is your last one, the config keeps it rather than
+leave the config unbootable. Drop that model by hand. A node that
+kept the model re-proposes it after a restart, like any other
+uncataloged model, and the founder decides again.
+
 ## Next
 
 - [Choosing a model](choosing-a-model.md)

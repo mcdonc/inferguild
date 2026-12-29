@@ -144,6 +144,54 @@ func (m *founderMail) proposed(
 	})
 }
 
+// delisted mails the founder once when a member pulls their own
+// entry out of the Book of Rates (#473). The catalog file is the
+// founder's and it just changed under their name; the mail is a
+// doorbell, not a workflow — a missed mail costs a delayed look,
+// never the delist, which already stands.
+func (m *founderMail) delisted(member, model string, version int) {
+	if m == nil {
+		return
+	}
+	subject, body := delistMail(m.guild, member, model, version)
+	m.senders.start("founder notice", func(ctx context.Context) {
+		if err := mail.SendWithRetry(
+			ctx, m.sender, m.to, subject, body, mail.RetryCfg{},
+		); err != nil {
+			m.log.Warn(
+				"founder notice failed — the delist stands, the Book of "+
+					"Rates is the truth",
+				"to", m.to, "member", member, "model", model,
+				"err", err,
+			)
+			return
+		}
+		m.log.Info(
+			"founder notice mailed",
+			"to", m.to, "member", member, "model", model,
+		)
+	})
+}
+
+func delistMail(
+	guild, member, model string, version int,
+) (string, string) {
+	subject := guild + ": a member delisted " + model
+	var b strings.Builder
+	fmt.Fprintf(&b,
+		"A member pulled their own model out of the Book of Rates.\n\n")
+	fmt.Fprintf(&b, "  member     %s\n", member)
+	fmt.Fprintf(&b, "  model      %s\n", model)
+	fmt.Fprintf(&b, "  version    %d\n", version)
+	fmt.Fprintf(&b,
+		"\nThe entry left the catalog at the member's hand; the nodes "+
+			"serving it drop it from their advertisement within the watch's "+
+			"poll interval.\n\nThis mail is a doorbell, not a workflow — the "+
+			"catalog file is the truth, and a missed mail never loses the "+
+			"delist.\n")
+	return subject, b.String()
+}
+
 func blessingMail(
 	guild, member, node string,
 	p *protocol.ModelPropose,

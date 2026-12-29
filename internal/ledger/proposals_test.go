@@ -72,7 +72,7 @@ func TestProposalLifecycle(t *testing.T) {
 	}
 
 	decided, err := s.DecideProposal(ctx,
-		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
+		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", "", time.Now(),
 	)
 	if err != nil {
 		t.Fatalf("approve: %v", err)
@@ -88,7 +88,7 @@ func TestProposalLifecycle(t *testing.T) {
 		t.Fatalf("approved row still answers the queue: %v %v", again, err)
 	}
 	if _, err := s.DecideProposal(ctx,
-		"daemon", "qwen3-14b-q4", ledger.ProposalDenied, "too late",
+		"daemon", "qwen3-14b-q4", ledger.ProposalDenied, "too late", "",
 		time.Now(),
 	); !errors.Is(err, ledger.ErrNotPending) {
 		t.Fatalf("deciding twice gave %v, want ErrNotPending", err)
@@ -116,7 +116,7 @@ func TestProposalReplacePinsNewestWord(t *testing.T) {
 	}
 
 	if _, err := s.DecideProposal(ctx,
-		"daemon", "glm-4.7-flash", ledger.ProposalApproved, "", time.Now(),
+		"daemon", "glm-4.7-flash", ledger.ProposalApproved, "", "", time.Now(),
 	); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
@@ -143,13 +143,13 @@ func TestProposalDenyCarriesReason(t *testing.T) {
 	proposeInto(t, s, "daemon", "mistral-7b-q4", "gguf", shaOf('a'), 32768)
 
 	if _, err := s.DecideProposal(ctx,
-		"daemon", "mistral-7b-q4", ledger.ProposalDenied, "", time.Now(),
+		"daemon", "mistral-7b-q4", ledger.ProposalDenied, "", "", time.Now(),
 	); err == nil {
 		t.Fatal("a deny without a reason was accepted")
 	}
 	decided, err := s.DecideProposal(ctx,
 		"daemon", "mistral-7b-q4", ledger.ProposalDenied,
-		"that id names a model the guild does not stand behind",
+		"that id names a model the guild does not stand behind", "",
 		time.Now(),
 	)
 	if err != nil {
@@ -176,7 +176,7 @@ func TestProposalDenyCarriesReason(t *testing.T) {
 		t.Fatalf("queue holds %d drafts after the deny, want 1", len(pending))
 	}
 	if _, err := s.DecideProposal(ctx,
-		"daemon", "mistral-7b-q4", ledger.ProposalApproved, "", time.Now(),
+		"daemon", "mistral-7b-q4", ledger.ProposalApproved, "", "", time.Now(),
 	); err != nil {
 		t.Fatalf("approve after deny: %v", err)
 	}
@@ -216,20 +216,108 @@ func TestProposalDecidedRowIsImmutable(t *testing.T) {
 	s := openStore(t)
 	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
 	if _, err := s.DecideProposal(ctx,
-		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
+		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", "", time.Now(),
 	); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
 	if _, err := s.DecideProposal(ctx,
-		"daemon", "qwen3-14b-q4", ledger.ProposalDenied, "rewrite",
+		"daemon", "qwen3-14b-q4", ledger.ProposalDenied, "rewrite", "",
 		time.Now(),
 	); !errors.Is(err, ledger.ErrNotPending) {
 		t.Fatalf("second decision gave %v, want ErrNotPending", err)
 	}
 
 	if _, err := s.DecideProposal(ctx,
-		"nobody", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
+		"nobody", "qwen3-14b-q4", ledger.ProposalApproved, "", "", time.Now(),
 	); !errors.Is(err, ledger.ErrNotPending) {
 		t.Fatalf("decision on another member gave %v, want ErrNotPending", err)
+	}
+}
+
+// TestCatalogOwnershipProvenance: the blessing's provenance rides
+// the decision. The entry id the approval chose — the model's own
+// or a namespaced --as id — answers "their own model", and only
+// for the member whose blessing put it there.
+func TestCatalogOwnershipProvenance(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+
+	if _, err := s.DecideProposal(ctx,
+		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "",
+		"daemon/qwen3-14b-q4", time.Now(),
+	); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	own, err := s.OwnsCatalogEntry(ctx, "daemon/qwen3-14b-q4", "daemon")
+	if err != nil || !own {
+		t.Fatalf("owner lookup: %v (own %v)", err, own)
+	}
+	// The namespaced id answers from the provenance table. The
+	// proposal's own id answers from the fallback read — the
+	// approved row's model — which is the migration bridge's word;
+	// the delist route's 404 gate keeps it from reaching an entry
+	// the book never held.
+	own, err = s.OwnsCatalogEntry(ctx, "qwen3-14b-q4", "daemon")
+	if err != nil || !own {
+		t.Fatalf("the proposal's own id should answer via fallback: %v (own %v)",
+			err, own)
+	}
+	own, err = s.OwnsCatalogEntry(ctx, "daemon/qwen3-14b-q4", "stranger")
+	if err != nil || own {
+		t.Fatalf("a stranger owns the entry: %v (own %v)", err, own)
+	}
+}
+
+// TestCatalogOwnershipFallback: an entry blessed before the
+// provenance table existed has no ownership row. An approved
+// proposal row under the entry's own id still answers for its
+// member — the fallback read — and for no one else.
+func TestCatalogOwnershipFallback(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+
+	// An empty entry id records no provenance: the shape a
+	// pre-migration ledger holds.
+	if _, err := s.DecideProposal(ctx,
+		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", "",
+		time.Now(),
+	); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	own, err := s.OwnsCatalogEntry(ctx, "qwen3-14b-q4", "daemon")
+	if err != nil || !own {
+		t.Fatalf("fallback owner lookup: %v (own %v)", err, own)
+	}
+	own, err = s.OwnsCatalogEntry(ctx, "qwen3-14b-q4", "stranger")
+	if err != nil || own {
+		t.Fatalf("a stranger owns the fallback entry: %v (own %v)",
+			err, own)
+	}
+}
+
+// TestRecordModelDelisted: the delist records itself in the
+// member's visible events, beside the blessing and the honest no.
+func TestRecordModelDelisted(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	if err := s.EnsureMember(ctx, "daemon"); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if err := s.RecordModelDelisted(
+		ctx, "daemon", "qwen3-14b-q4", time.Now(),
+	); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	events, err := s.MemberEvents(ctx, "daemon")
+	if err != nil {
+		t.Fatalf("events: %v", err)
+	}
+	if len(events) != 1 ||
+		events[0].Kind != ledger.EventModelDelisted ||
+		events[0].Detail != "qwen3-14b-q4" ||
+		events[0].Member != "daemon" {
+		t.Fatalf("the delist event is wrong: %+v", events)
 	}
 }

@@ -273,6 +273,8 @@ func (s *session) handle(msg protocol.Message) {
 		s.challenge(m)
 	case *protocol.CatalogUpdate:
 		s.catalog(m)
+	case *protocol.ModelDrop:
+		s.dropModel(m)
 	default:
 	}
 }
@@ -303,6 +305,35 @@ func (s *session) catalog(m *protocol.CatalogUpdate) {
 			err,
 		)
 	}
+}
+
+// dropModel answers one model.drop (#473): the member delisted the
+// model, so the config drops it and a restart does not re-propose it.
+// The catalog update that travels with the delist has already stopped
+// the node advertising and serving it; this only rewrites the config
+// file. A refused or unwired drop is logged, never fatal — the node
+// keeps serving what the catalog still vouches for.
+func (s *session) dropModel(m *protocol.ModelDrop) {
+	if err := protocol.ValidateModelDrop(m); err != nil {
+		s.d.log.Warn("model.drop refused; bad frame", "err", err)
+		return
+	}
+	if s.d.cfg.DropModel == nil {
+		s.d.log.Info(
+			"model.drop ignored; no engine config wired",
+			"model", m.Model,
+		)
+		return
+	}
+	if err := s.d.cfg.DropModel(m.Model); err != nil {
+		s.d.log.Warn(
+			"model.drop did not land; the config keeps the model",
+			"model", m.Model, "err", err,
+		)
+		return
+	}
+	s.d.log.Info("model dropped from the engine config",
+		"model", m.Model)
 }
 
 func (s *session) challenge(d *protocol.ChallengeDispatch) {

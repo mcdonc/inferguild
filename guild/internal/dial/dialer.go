@@ -157,6 +157,16 @@ type Config struct {
 	// catalog, ever).
 	Catalog func(version int, cat protocol.Catalog, signature string) error
 
+	// DropModel answers one model.drop (#473): a member delisted
+	// the model, so the daemon drops it from its engine config and a
+	// restart does not re-propose it. The callback runs on the
+	// session's read goroutine and owns the config rewrite; an error
+	// is logged, never fatal — the catalog update has already stopped
+	// the node advertising and serving the model. Nil = no config
+	// wired: directives are ignored (the unwired honesty of the
+	// other optional callbacks).
+	DropModel func(model string) error
+
 	// Challenges answers one challenge.dispatch (#91, §9): the
 	// guildhall's behavioral probe set for one model — logprob
 	// captures and canary completions through the engine's OpenAI

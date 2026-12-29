@@ -169,6 +169,23 @@ func (q *Queries) CosignInvitation(ctx context.Context, arg CosignInvitationPara
 	return id, err
 }
 
+const countCatalogOwnership = `-- name: CountCatalogOwnership :one
+SELECT COUNT(*) FROM catalog_ownership
+WHERE entry_id = ? AND member = ?
+`
+
+type CountCatalogOwnershipParams struct {
+	EntryID string
+	Member  string
+}
+
+func (q *Queries) CountCatalogOwnership(ctx context.Context, arg CountCatalogOwnershipParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCatalogOwnership, arg.EntryID, arg.Member)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countMemberEventsInWindow = `-- name: CountMemberEventsInWindow :one
 SELECT COUNT(*) FROM member_events
 WHERE member = ? AND kind = ? AND ts >= ? AND ts < ?
@@ -933,6 +950,20 @@ func (q *Queries) InsertApiKey(ctx context.Context, arg InsertApiKeyParams) erro
 	return err
 }
 
+const insertCatalogOwnership = `-- name: InsertCatalogOwnership :exec
+INSERT INTO catalog_ownership (entry_id, member) VALUES (?, ?)
+`
+
+type InsertCatalogOwnershipParams struct {
+	EntryID string
+	Member  string
+}
+
+func (q *Queries) InsertCatalogOwnership(ctx context.Context, arg InsertCatalogOwnershipParams) error {
+	_, err := q.db.ExecContext(ctx, insertCatalogOwnership, arg.EntryID, arg.Member)
+	return err
+}
+
 const insertMemberEvent = `-- name: InsertMemberEvent :one
 INSERT INTO member_events (ts, member, kind, detail) VALUES (?, ?, ?, ?)
 RETURNING id
@@ -1225,6 +1256,35 @@ func (q *Queries) ListAbsenceSeen(ctx context.Context) ([]AbsenceSeen, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listApprovedProposalsForModel = `-- name: ListApprovedProposalsForModel :many
+SELECT member FROM model_proposals
+WHERE model = ? AND status = 'approved'
+ORDER BY decided_at, id
+`
+
+func (q *Queries) ListApprovedProposalsForModel(ctx context.Context, model string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listApprovedProposalsForModel, model)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var member string
+		if err := rows.Scan(&member); err != nil {
+			return nil, err
+		}
+		items = append(items, member)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
