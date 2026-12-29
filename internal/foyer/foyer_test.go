@@ -279,6 +279,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"Membership is by invite",
 		"https://hall.example/v1",
 		"curl -fsSL https://hall.example/release/guild-$(uname -s",
+		`<a href="https://hall.example/release/">https://hall.example/release/</a>`,
 
 		"Share it, if you like",
 		"mock-8b-q4",
@@ -293,6 +294,9 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 	if v1 < 0 || gpu < 0 || v1 > gpu {
 		t.Errorf("the /v1 item (index %d) must come before "+
 			"the GPU item (index %d)", v1, gpu)
+	}
+	if strings.Contains(body, "Your engine stays yours") {
+		t.Error("the page still carries the retired engine line")
 	}
 }
 
@@ -397,6 +401,9 @@ func TestFrontDoorNoReleaseChannel(t *testing.T) {
 	_, body := get(t, srv.URL+"/")
 	if strings.Contains(body, "curl -fsSL") {
 		t.Error("no release channel, yet the page printed a fetch line")
+	}
+	if strings.Contains(body, `<a href="https://hall.example/release/">`) {
+		t.Error("no release channel, yet the page printed a release index link")
 	}
 	if !strings.Contains(body, "Ask the founder for the install command") {
 		t.Error("the no-channel page lost the ask-the-founder line")
