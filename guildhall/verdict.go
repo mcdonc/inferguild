@@ -33,6 +33,10 @@ type verdictMail struct {
 	guild  string
 	led    *ledger.Store
 	log    *slog.Logger
+	// senders tracks the verdict's send goroutines, so the
+	// shutdown cancels and joins them instead of abandoning them
+	// mid-retry (#453).
+	senders *mailSenders
 }
 
 func verdictMailOf(
@@ -40,6 +44,7 @@ func verdictMailOf(
 	smtpAddr, guild string,
 	led *ledger.Store,
 	log *slog.Logger,
+	senders *mailSenders,
 ) *verdictMail {
 	s := c.senderOf(smtpAddr)
 	if s == nil {
@@ -51,6 +56,7 @@ func verdictMailOf(
 	}
 	return &verdictMail{
 		sender: s, from: from, guild: guild, led: led, log: log,
+		senders: senders,
 	}
 }
 
@@ -74,10 +80,11 @@ func (m *verdictMail) denied(member, model, reason string) {
 }
 
 func (m *verdictMail) send(member, model, subject, body string) {
-	go func() {
-		// The send rides its own goroutine and outlives the request,
-		// so it roots a context of its own.
-		ctx := context.Background()
+	// The send rides its own goroutine and outlives the request;
+	// the senders' context bounds it, so the shutdown's cancel
+	// wakes the backoff instead of the process exiting under it
+	// (#453).
+	m.senders.start("verdict mail", func(ctx context.Context) {
 		to, ok, err := m.led.AddressOf(ctx, member)
 		if err != nil {
 			m.log.Warn(
@@ -109,7 +116,7 @@ func (m *verdictMail) send(member, model, subject, body string) {
 			"verdict mailed",
 			"to", to, "member", member, "model", model,
 		)
-	}()
+	})
 }
 
 func blessedMail(

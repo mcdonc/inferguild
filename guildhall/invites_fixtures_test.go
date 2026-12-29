@@ -198,6 +198,7 @@ func inviteMux(
 		memberTokens: memberTokens, led: led, base: "http://hall.example",
 		guild: "Longhall", limits: limits, founder: founder,
 		sender: sender, log: log, floorDefault: -100,
+		senders: newMailSenders(log),
 	}
 	mux := http.NewServeMux()
 	mountInvitationRoutes(mux, isurf)

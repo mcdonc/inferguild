@@ -18,7 +18,7 @@ func newVerdictSurface(t *testing.T, sender mail.Sender) *surface {
 	s := newSurface(t)
 	s.q.vm = &verdictMail{
 		sender: sender, from: "hall@g.example", guild: "testguild",
-		led: s.led, log: discardLogger(),
+		led: s.led, log: discardLogger(), senders: newMailSenders(discardLogger()),
 	}
 	return s
 }
@@ -301,19 +301,19 @@ func TestVerdictDeadRelay(t *testing.T) {
 
 func TestVerdictOffRidesTheDoorbell(t *testing.T) {
 	if vm := verdictMailOf(
-		notifyCfg{}, "", "g", nil, discardLogger(),
+		notifyCfg{}, "", "g", nil, discardLogger(), newMailSenders(discardLogger()),
 	); vm != nil {
 		t.Fatalf("an empty inbox built a verdict sender: %+v", vm)
 	}
 	if vm := verdictMailOf(
 		notifyCfg{email: "founder@g.example"},
-		"relay:2525", "g", nil, discardLogger(),
+		"relay:2525", "g", nil, discardLogger(), newMailSenders(discardLogger()),
 	); vm == nil || vm.from != "founder@g.example" {
 		t.Fatalf("the on shape did not resolve its From: %+v", vm)
 	}
 	if vm := verdictMailOf(
 		notifyCfg{email: "founder@g.example", from: "hall@g.example"},
-		"relay:2525", "g", nil, discardLogger(),
+		"relay:2525", "g", nil, discardLogger(), newMailSenders(discardLogger()),
 	); vm == nil || vm.from != "hall@g.example" {
 		t.Fatalf("the From override was ignored: %+v", vm)
 	}

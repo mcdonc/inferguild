@@ -277,17 +277,23 @@ func runServer(cfg serverCfg) int {
 	sched := challengeSchedulerOf(chal, challengeProfilesOf(cat), cfg, log)
 	base := linkBaseURL(cfg.addr, cfg.linkBase, cfg.tlsCert != "")
 
+	// The mail senders (#453): the tracker for the send
+	// goroutines that outlive the request — the invite mail,
+	// the founder's doorbell, the verdict mail — so the
+	// shutdown cancels and joins them instead of abandoning
+	// them mid-retry.
+	ms := newMailSenders(log)
 	// The model-proposal queue (#119): wired when a ledger and a
 	// catalog file are both open — the intake stores the daemon's
 	// drafts, the operator routes bless or refuse them. The verdict
 	// mail (#126) rides the queue's decisions; it reads the same
 	// notify flags the doorbell reads, and nil (no inbox) sends
 	// nothing.
-	vm := verdictMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, led, log)
+	vm := verdictMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, led, log, ms)
 	pq := proposalQueueOf(led, cfg.catalogPath, vm, log)
 	// The doorbell (#121): built from the notify flags, nil when no
 	// inbox is configured — the queue then runs exactly as before.
-	fm := founderMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, log)
+	fm := founderMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, log, ms)
 	warnDoorbellWithoutQueue(fm, pq, log)
 	// The commitment tracker (#270): the capacity ad is a commitment,
 	// and this is how the guildhall measures it. The hub's ads and
@@ -349,7 +355,7 @@ func runServer(cfg serverCfg) int {
 	// ledger alone (a public page, no auth): the attestation behind
 	// the mint's mail. The signup page (#120) mounts with the
 	// mint: the form beside the rules, the key shown once.
-	isurf := inviteWiringOf(cfg, memberTokens, led, base, log)
+	isurf := inviteWiringOf(cfg, memberTokens, led, base, log, ms)
 	inviteLookup := inviteLookupOf(led, log)
 
 	// New attaches the relay to the hub: node frames route to jobs,
@@ -487,6 +493,7 @@ func runServer(cfg serverCfg) int {
 		backupDone,
 		absenceDone,
 		sweepDone,
+		ms,
 		srv,
 		h,
 		tr,

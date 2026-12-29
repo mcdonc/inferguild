@@ -175,10 +175,11 @@ func TestFounderMailLane(t *testing.T) {
 	s := serveScratch(t)
 	nodes, led := laneFixtures(t)
 	fm := &founderMail{
-		sender: &mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"},
-		to:     "founder@g.example",
-		guild:  "testguild",
-		log:    discardLogger(),
+		sender:  &mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"},
+		to:      "founder@g.example",
+		guild:   "testguild",
+		log:     discardLogger(),
+		senders: newMailSenders(discardLogger()),
 	}
 	intake := proposalIntakeOf(nodes, led, discardLogger(), fm)
 	intake("n_daemon", laneFrame())
@@ -236,10 +237,11 @@ func TestFounderMailDeadRelay(t *testing.T) {
 	log := bufferLogger(&sink)
 	fm := &founderMail{
 
-		sender: &mail.SMTP{Addr: "127.0.0.1:1", From: "hall@g.example"},
-		to:     "founder@g.example",
-		guild:  "testguild",
-		log:    log,
+		sender:  &mail.SMTP{Addr: "127.0.0.1:1", From: "hall@g.example"},
+		to:      "founder@g.example",
+		guild:   "testguild",
+		log:     log,
+		senders: newMailSenders(log),
 	}
 	intake := proposalIntakeOf(nodes, led, log, fm)
 	intake("n_daemon", laneFrame())
@@ -269,7 +271,7 @@ func TestFounderMailDeadRelay(t *testing.T) {
 func TestFounderMailOff(t *testing.T) {
 	ctx := context.Background()
 	if fm := founderMailOf(
-		notifyCfg{}, "", "g", discardLogger(),
+		notifyCfg{}, "", "g", discardLogger(), newMailSenders(discardLogger()),
 	); fm != nil {
 		t.Fatalf("an empty inbox built a doorbell: %+v", fm)
 	}

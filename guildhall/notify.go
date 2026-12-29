@@ -90,18 +90,26 @@ type founderMail struct {
 	to     string
 	guild  string
 	log    *slog.Logger
+	// senders tracks the notice's send goroutines, so the
+	// shutdown cancels and joins them instead of abandoning them
+	// mid-retry (#453).
+	senders *mailSenders
 }
 
 func founderMailOf(
 	c notifyCfg,
 	smtpAddr, guild string,
 	log *slog.Logger,
+	senders *mailSenders,
 ) *founderMail {
 	s := c.senderOf(smtpAddr)
 	if s == nil {
 		return nil
 	}
-	return &founderMail{sender: s, to: c.email, guild: guild, log: log}
+	return &founderMail{
+		sender: s, to: c.email, guild: guild, log: log,
+		senders: senders,
+	}
 }
 
 func (m *founderMail) proposed(
@@ -112,10 +120,13 @@ func (m *founderMail) proposed(
 		return
 	}
 	subject, body := blessingMail(m.guild, member, node, p)
-	go func() {
+	// The send rides its own goroutine and outlives the request;
+	// the senders' context bounds it, so the shutdown's cancel
+	// wakes the backoff instead of the process exiting under it
+	// (#453).
+	m.senders.start("founder notice", func(ctx context.Context) {
 		if err := mail.SendWithRetry(
-			context.Background(),
-			m.sender, m.to, subject, body, mail.RetryCfg{},
+			ctx, m.sender, m.to, subject, body, mail.RetryCfg{},
 		); err != nil {
 			m.log.Warn(
 				"founder notice failed — the proposal stays queued, "+
@@ -130,7 +141,7 @@ func (m *founderMail) proposed(
 			"founder notice mailed",
 			"to", m.to, "member", member, "model", p.Model,
 		)
-	}()
+	})
 }
 
 func blessingMail(
