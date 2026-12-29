@@ -12,6 +12,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -31,23 +32,24 @@ func openTestLedger(t *testing.T) *ledger.Store {
 
 // waitMetered polls the store for a job's metering row — terminal
 // paths write it after the client's answer, so the test waits for
-// the row, not the response.
+// the row, not the response. The timeout is fatal: the row is the
+// return value, and a nil one would panic the callers that read
+// it straight after.
 func waitMetered(t *testing.T, s *ledger.Store, job string) *ledger.Metered {
 	ctx := context.Background()
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		m, err := s.Metered(ctx, job)
+	var m *ledger.Metered
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		got, err := s.Metered(ctx, job)
 		if err != nil {
 			t.Fatalf("metered %s: %v", job, err)
 		}
-		if m != nil {
-			return m
-		}
-		time.Sleep(2 * time.Millisecond)
+		m = got
+		return m != nil
+	}) {
+		t.Fatalf("job %s never got a metering row", job)
 	}
-	t.Fatalf("job %s never got a metering row", job)
-	return nil
+	return m
 }
 
 func wantCounts(

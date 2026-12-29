@@ -3,6 +3,7 @@ package hub_test
 import (
 	"testing"
 
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -24,7 +25,7 @@ func TestInvalidCapacityState(t *testing.T) {
 	}
 
 	c.send(t, testCapacity(protocol.NodeStateUnhealthy))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == protocol.NodeStateUnhealthy
 	})
@@ -52,7 +53,7 @@ func TestInvalidCapacityMemoryModel(t *testing.T) {
 	absent := testCapacity(protocol.NodeStateActive)
 	absent.GPU.MemoryModel = ""
 	c.send(t, absent)
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Capacity != nil && n.Capacity.GPU.MemoryModel == ""
 	})
@@ -61,7 +62,7 @@ func TestInvalidCapacityMemoryModel(t *testing.T) {
 	unified.GPU.Backend = "metal"
 	unified.GPU.MemoryModel = protocol.MemoryModelUnified
 	c.send(t, unified)
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Capacity != nil &&
 			n.Capacity.GPU.MemoryModel == protocol.MemoryModelUnified
@@ -89,7 +90,7 @@ func TestInvalidCapacityEngineMode(t *testing.T) {
 
 	old := testCapacity(protocol.NodeStateActive)
 	c.send(t, old)
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Capacity != nil && n.Capacity.Engine.Mode == ""
 	})
@@ -144,7 +145,7 @@ func TestInvalidCapacityAssurance(t *testing.T) {
 		framed.Models[0].Assurance = rung
 		c.send(t, framed)
 		want := rung
-		waitFor(t, func() bool {
+		testutil.WaitFor(t, func() bool {
 			n, _ := nodeState(t, h, testNodeID)
 			return n.Capacity != nil && n.Capacity.Models[0].Assurance == want
 		})

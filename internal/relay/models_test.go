@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -322,12 +323,10 @@ func TestModelsCatalogNoNodesEmpty(t *testing.T) {
 		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok",
 			Assurance: protocol.AssuranceHashVerified},
 	})
-	for i := 0; i < 100; i++ {
-		if _, ok := h.Get("n_a"); ok {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testutil.Poll(t, "node n_a to register", 2*time.Second, func() bool {
+		_, ok := h.Get("n_a")
+		return ok
+	})
 	if list := getModels(t, srv); len(list.Data) != 0 {
 		t.Fatalf("%d entries with only a paused node, want 0",
 			len(list.Data))
@@ -430,12 +429,11 @@ func TestModelsLabelSingularNode(t *testing.T) {
 	})
 	waitActive(t, h, "n_a")
 
-	for i := 0; i < 100; i++ {
-		if n, ok := h.Get("n_b"); ok && n.Capacity != nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testutil.Poll(t, "node n_b to register with capacity", 2*time.Second,
+		func() bool {
+			n, ok := h.Get("n_b")
+			return ok && n.Capacity != nil
+		})
 
 	ok := entryOf(t, getModels(t, srv), "m-ok")
 	if want := "M Ok · 1 node hot · queue 2"; ok.Label != want {

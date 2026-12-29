@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 // waitMemberEvent polls the store for one member event of a kind.
@@ -17,29 +18,29 @@ func waitMemberEvent(t *testing.T, s *ledger.Store) ledger.Event {
 }
 
 // waitMemberEventCount polls the store until a member carries n
-// events of one kind.
+// events of one kind. The timeout is fatal: the events are the
+// return value, and a nil slice would panic the callers that
+// index it straight after.
 func waitMemberEventCount(
 	t *testing.T, s *ledger.Store, member, kind string, n int,
 ) []ledger.Event {
 	ctx := context.Background()
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	var matched []ledger.Event
+	if !testutil.WaitUntil(2*time.Second, func() bool {
 		events, err := s.Events(ctx, member)
 		if err != nil {
 			t.Fatalf("events for %s: %v", member, err)
 		}
-		var matched []ledger.Event
+		matched = nil
 		for _, e := range events {
 			if e.Kind == kind {
 				matched = append(matched, e)
 			}
 		}
-		if len(matched) >= n {
-			return matched
-		}
-		time.Sleep(2 * time.Millisecond)
+		return len(matched) >= n
+	}) {
+		t.Fatalf("member %s never got %d %q events", member, n, kind)
 	}
-	t.Fatalf("member %s never got %d %q events", member, n, kind)
-	return nil
+	return matched
 }

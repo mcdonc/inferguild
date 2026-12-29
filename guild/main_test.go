@@ -28,6 +28,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/halladdr"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/mockengine"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -109,7 +110,7 @@ func TestEndToEndWiring(t *testing.T) {
 	t.Cleanup(dialCancel)
 	go func() { _ = d.Run(dialCtx) }()
 
-	poll(t, "node active in the registry", 3*time.Second, func() bool {
+	testutil.Poll(t, "node active in the registry", 3*time.Second, func() bool {
 		n, ok := h.Get("n_e2e")
 		return ok && n.Connected && n.State == protocol.NodeStateActive
 	})
@@ -138,7 +139,7 @@ func TestEndToEndWiring(t *testing.T) {
 	}
 
 	e.SetHealthy(false)
-	poll(
+	testutil.Poll(
 		t,
 		"node unhealthy in the registry after the engine dies",
 		3*time.Second,
@@ -154,26 +155,14 @@ func TestEndToEndWiring(t *testing.T) {
 	}
 
 	e.SetHealthy(true)
-	poll(t, "node active again after recovery", 3*time.Second, func() bool {
-		n, _ := h.Get("n_e2e")
-		return n.State == protocol.NodeStateActive
-	})
+	testutil.Poll(t, "node active again after recovery", 3*time.Second,
+		func() bool {
+			n, _ := h.Get("n_e2e")
+			return n.State == protocol.NodeStateActive
+		})
 	if n, _ := h.Get("n_e2e"); n.Capacity.Bench["mock-8b-q4_tok_s"] <= 0 {
 		t.Error("no fresh benchmark rate after recovery")
 	}
-}
-
-// poll waits for cond to hold, failing the test on deadline.
-func poll(t *testing.T, what string, deadline time.Duration, cond func() bool) {
-	t.Helper()
-	end := time.Now().Add(deadline)
-	for time.Now().Before(end) {
-		if cond() {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Errorf("timed out waiting for %s", what)
 }
 
 func TestLoadEngineConfig(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -67,7 +68,7 @@ func TestSendToNodeWithoutSession(t *testing.T) {
 
 	c := connectNode(t, srv)
 	c.close()
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected
 	})
@@ -101,7 +102,7 @@ func TestSendWaitsForHandshake(t *testing.T) {
 	t.Cleanup(held.unhold)
 	held.waitParked(t)
 	// Registered, handshake not finished: Send can find the session.
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, ok := h.Get(testNodeID)
 		return ok && n.Connected
 	})
@@ -186,19 +187,20 @@ func (f *frameRecorder) recorded() []string {
 	return append([]string(nil), f.frames...)
 }
 
-// waitForFrame polls until the recorder holds want.
+// waitForFrame polls until the recorder holds want; on timeout it
+// dumps the frames it did record.
 func (f *frameRecorder) waitForFrame(t *testing.T, want string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	if !testutil.WaitUntil(2*time.Second, func() bool {
 		for _, got := range f.recorded() {
 			if got == want {
-				return
+				return true
 			}
 		}
-		time.Sleep(2 * time.Millisecond)
+		return false
+	}) {
+		t.Fatalf("frame %q not recorded; have %v", want, f.recorded())
 	}
-	t.Fatalf("frame %q not recorded; have %v", want, f.recorded())
 }
 
 func TestOnFrameReceivesUnhandledFrames(t *testing.T) {
@@ -245,7 +247,7 @@ func TestOnFrameSeesUnknownTypes(t *testing.T) {
 		"v": protocol.Version, "type": "model.load", "mid": "bd_9",
 		"ts": time.Now().UTC().Format(time.RFC3339Nano), "model": "m-q4",
 	}))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		mu.Lock()
 		defer mu.Unlock()
 		return unknown == 1
@@ -283,12 +285,12 @@ func TestOnNodeDownFiresOnDisconnect(t *testing.T) {
 	})
 	c := connectNode(t, srv)
 	c.close()
-	waitFor(
+	testutil.WaitFor(
 		t,
 		func() bool { return down.count() == 1 },
 	)
 
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected
 	})
@@ -307,12 +309,12 @@ func TestOnNodeDownFiresOnReplacement(t *testing.T) {
 
 	c2 := connectNode(t, srv)
 	c2.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(
+	testutil.WaitFor(
 		t,
 		func() bool { return down.count() == 1 },
 	)
 
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, ok := nodeState(t, h, testNodeID)
 		return ok && n.Connected && n.State == protocol.NodeStateActive &&
 			n.Capacity != nil
@@ -336,7 +338,7 @@ func TestAttachRewiresHandlers(t *testing.T) {
 	})
 	rec.waitForFrame(t, testNodeID+":after attach")
 	c.close()
-	waitFor(
+	testutil.WaitFor(
 		t,
 		func() bool { return down.count() == 1 },
 	)

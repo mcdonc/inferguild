@@ -15,6 +15,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -127,7 +128,7 @@ func TestAuthFailureUnderLiveNodeIdDoesNotFireNodeDown(t *testing.T) {
 	// The live session: connected, advertising, carrying jobs.
 	c1 := connectNode(t, srv)
 	c1.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Connected && n.State == protocol.NodeStateActive
 	})
@@ -162,7 +163,7 @@ func TestAuthFailureUnderLiveNodeIdDoesNotFireNodeDown(t *testing.T) {
 	})
 	c1.recvNothing(t, 200*time.Millisecond)
 	c1.close()
-	waitFor(
+	testutil.WaitFor(
 		t,
 		func() bool { return down.count() == 1 },
 	)
@@ -285,7 +286,7 @@ func TestHelloEngineBuildRecorded(t *testing.T) {
 	c := dialNode(t, srv, true)
 	c.send(t, hl)
 	expectWelcome(t, c)
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, ok := nodeState(t, h, testNodeID)
 		return ok && n.EngineBuild == 1337
 	})
@@ -294,7 +295,7 @@ func TestHelloEngineBuildRecorded(t *testing.T) {
 	c2 := dialNode(t, srv, true)
 	c2.send(t, hl)
 	expectWelcome(t, c2)
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, ok := nodeState(t, h, testNodeID)
 		return ok && n.EngineBuild == 2000
 	})
@@ -304,7 +305,7 @@ func TestHelloEngineBuildRecorded(t *testing.T) {
 	hl2.Daemon.Engine = "engine-without-a-build"
 	c3.send(t, hl2)
 	expectWelcome(t, c3)
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, ok := nodeState(t, h, "n_other")
 		return ok && n.EngineBuild == 0
 	})

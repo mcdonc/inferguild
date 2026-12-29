@@ -1,6 +1,7 @@
 package relay_test
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -64,14 +66,8 @@ func (f *fakeReliability) disconnectedCount(nodeID string) int {
 
 func waitServed(t *testing.T, f *fakeReliability) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if f.servedCount() > 0 {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("the tracker never heard a receipt")
+	testutil.Poll(t, "the tracker to hear a receipt", 2*time.Second,
+		func() bool { return f.servedCount() > 0 })
 }
 
 // waitDisconnected waits for a session end to land. Disconnected is
@@ -80,14 +76,12 @@ func waitServed(t *testing.T, f *fakeReliability) {
 // overhead makes the feeding goroutines slow.
 func waitDisconnected(t *testing.T, f *fakeReliability, nodeID string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if f.disconnectedCount(nodeID) > 0 {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("the tracker never heard node %s disconnect", nodeID)
+	testutil.Poll(
+		t,
+		fmt.Sprintf("the tracker to hear node %s disconnect", nodeID),
+		10*time.Second,
+		func() bool { return f.disconnectedCount(nodeID) > 0 },
+	)
 }
 
 func TestCompletedJobFeedsTheTracker(t *testing.T) {
@@ -144,14 +138,8 @@ func TestNodeDeathFeedsInterruptions(t *testing.T) {
 	resp.Body.Close()
 
 	<-jobSeen
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if f.interruptedCount("n_a") > 0 {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("the tracker never heard an interruption")
+	testutil.Poll(t, "the tracker to hear an interruption", 2*time.Second,
+		func() bool { return f.interruptedCount("n_a") > 0 })
 }
 
 func TestNoReliabilityWiredIsSilent(t *testing.T) {

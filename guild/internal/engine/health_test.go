@@ -11,6 +11,7 @@ import (
 
 	"github.com/mcdonc/inferguild/guild/internal/engine"
 	"github.com/mcdonc/inferguild/internal/mockengine"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -48,9 +49,10 @@ func TestEmptyHealthBodyIsActive(t *testing.T) {
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
 
-	poll(t, "active behind an empty-body /health", 2*time.Second, func() bool {
-		return stateIs(s, protocol.NodeStateActive)
-	})
+	testutil.Poll(t, "active behind an empty-body /health", 2*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		})
 	c := s.Capacity()
 	if c.Engine.Version != "0.8.5" {
 		t.Errorf(
@@ -92,9 +94,10 @@ func TestTruncatedHealthBodyIsUnhealthy(t *testing.T) {
 
 	// The probe ran and failed it: the alert names the health probe,
 	// and the node never reaches active on a broken answer.
-	poll(t, "the truncated-body alert logged", 2*time.Second, func() bool {
-		return strings.Contains(logBuf.String(), "health probe")
-	})
+	testutil.Poll(t, "the truncated-body alert logged", 2*time.Second,
+		func() bool {
+			return strings.Contains(logBuf.String(), "health probe")
+		})
 	if c := s.Capacity(); c.State == protocol.NodeStateActive {
 		t.Errorf(
 			"state = %q, want not active — "+
@@ -135,7 +138,7 @@ func TestDeadConnectionHealthProbeFails(t *testing.T) {
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
 
-	poll(t, "the dead endpoint's health-probe alert logged", 2*time.Second,
+	testutil.Poll(t, "dead endpoint's health-probe alert logged", 2*time.Second,
 		func() bool {
 			return strings.Contains(logBuf.String(), "health probe")
 		})

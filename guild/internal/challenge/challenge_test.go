@@ -596,6 +596,7 @@ func TestRunnerFaults(t *testing.T) {
 		h.r.Run(ctx, dispatch("mock-8b-q4", profileProbe("p1")),
 			func(protocol.Message) {})
 	}()
+	// Let Run reach the request before the cancel lands.
 	time.Sleep(50 * time.Millisecond)
 	cancel()
 	select {
@@ -616,6 +617,7 @@ func TestRunnerFaults(t *testing.T) {
 		h.r.Run(ctx2, dispatch("mock-8b-q4", profileProbe("p1")),
 			func(protocol.Message) {})
 	}()
+	// Let Run reach the request before the cancel lands.
 	time.Sleep(50 * time.Millisecond)
 	cancel2()
 	select {

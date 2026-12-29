@@ -11,6 +11,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
+	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 func newVerdictSurface(t *testing.T, sender mail.Sender) *surface {
@@ -243,13 +244,11 @@ func TestVerdictNoAddressSkips(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("deny: %d: %s", status, body)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(sink.String(), "no address on file") {
-		if time.Now().After(deadline) {
-			t.Fatalf("no skip line for the addressless member:\n%s",
-				sink.String())
-		}
-		time.Sleep(20 * time.Millisecond)
+	if !testutil.WaitUntil(5*time.Second, func() bool {
+		return strings.Contains(sink.String(), "no address on file")
+	}) {
+		t.Fatalf("no skip line for the addressless member:\n%s",
+			sink.String())
 	}
 	fake := surf.q.vm.sender.(*fakeSender)
 	if fake.callCount() != 0 {
@@ -284,13 +283,10 @@ func TestVerdictDeadRelay(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("approve: %d: %s", status, body)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(sink.String(), "verdict mail failed") {
-		if time.Now().After(deadline) {
-			t.Fatalf("no warning line for the dead relay:\n%s",
-				sink.String())
-		}
-		time.Sleep(20 * time.Millisecond)
+	if !testutil.WaitUntil(5*time.Second, func() bool {
+		return strings.Contains(sink.String(), "verdict mail failed")
+	}) {
+		t.Fatalf("no warning line for the dead relay:\n%s", sink.String())
 	}
 	doc, err := catalog.Load(surf.catPath)
 	if err != nil || doc.Version != 2 || len(doc.Models) != 3 {

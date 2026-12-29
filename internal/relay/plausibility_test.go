@@ -479,6 +479,8 @@ func TestPacedStreamJudgedAtRealisticBand(t *testing.T) {
 				jobIDs <- job.Job
 				for _, text := range []string{"abcd", "efgh", "ijkl", "mnop"} {
 					n.send(&protocol.StreamDelta{Job: job.Job, Text: text})
+					// The sleep paces the deltas: the stream arrives over
+					// time, not in one burst.
 					time.Sleep(50 * time.Millisecond)
 				}
 				n.send(&protocol.StreamDone{Job: job.Job, FinishReason: "stop"})
@@ -697,6 +699,9 @@ func TestSlowClientDoesNotStretchTheWindow(t *testing.T) {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 
+	// The window is the node's, not the client's: let it elapse on
+	// the node's clock while the client still reads slow. No
+	// client-side observable marks the window's end.
 	time.Sleep(2500 * time.Millisecond)
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 1<<16), 1<<20)

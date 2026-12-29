@@ -40,6 +40,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -165,7 +166,7 @@ func startMisbehavStack(
 	}()
 
 	if wantActive {
-		poll(t, "node active in the registry", 5*time.Second, func() bool {
+		testutil.Poll(t, "node active in the registry", 5*time.Second, func() bool {
 			n, ok := h.Get("n_mb")
 			return ok && n.Connected && n.State == protocol.NodeStateActive
 		})
@@ -205,14 +206,14 @@ func findRow(t *testing.T, led *ledger.Store) (string, *ledger.Metered) {
 
 func waitForRow(t *testing.T, led *ledger.Store) (string, *ledger.Metered) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if id, row := findRow(t, led); row != nil {
-			return id, row
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return "", nil
+	var id string
+	var row *ledger.Metered
+	testutil.Poll(t, "a journal row to appear", 3*time.Second,
+		func() bool {
+			id, row = findRow(t, led)
+			return row != nil
+		})
+	return id, row
 }
 
 // waitForSpend polls the journal for the job's spend entry. The
@@ -223,19 +224,21 @@ func waitForRow(t *testing.T, led *ledger.Store) (string, *ledger.Metered) {
 // bill; the journal entry is the verdict.
 func waitForSpend(t *testing.T, led *ledger.Store, job string) (int64, bool) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		var kind string
-		var groats int64
-		err := led.DB().QueryRow(
-			`SELECT kind, groats FROM journal WHERE job = ?`, job,
-		).Scan(&kind, &groats)
-		if err == nil {
-			return groats, kind == "spend"
-		}
-		time.Sleep(20 * time.Millisecond)
+	var kind string
+	var groats int64
+	found := false
+	testutil.Poll(t, "the job's spend entry", 2*time.Second,
+		func() bool {
+			err := led.DB().QueryRow(
+				`SELECT kind, groats FROM journal WHERE job = ?`, job,
+			).Scan(&kind, &groats)
+			found = err == nil
+			return found
+		})
+	if !found {
+		return 0, false
 	}
-	return 0, false
+	return groats, kind == "spend"
 }
 
 // healthyMock lazily builds a healthy mock engine for the
@@ -286,6 +289,8 @@ func TestMisbehavingHangMidStream(t *testing.T) {
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
+		// The sleep paces the chunks: a real engine streams in
+		// pieces, not all at once.
 		time.Sleep(20 * time.Millisecond)
 		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":" there"}}]}`+"\n\n")
 		if f, ok := w.(http.Flusher); ok {
@@ -409,22 +414,21 @@ func TestMisbehavingWrongModelName(t *testing.T) {
 	// never went active would pass a bare "never active" check even
 	// with the benchmark skipped entirely. Poll for the alarm's own
 	// words — the self-benchmark's 404 on the config's model.
-	poll(t, "the self-benchmark's 404 alarm logged", 3*time.Second, func() bool {
-		return strings.Contains(s.log.String(), "self-benchmark failed")
-	})
+	testutil.Poll(t, "the self-benchmark's 404 alarm logged", 3*time.Second,
+		func() bool {
+			return strings.Contains(s.log.String(), "self-benchmark failed")
+		})
 
-	deadline := time.Now().Add(3 * time.Second)
 	gotState := ""
-	for time.Now().Before(deadline) {
-		n, ok := s.h.Get("n_mb")
-		if ok {
-			gotState = n.State
-			if n.State == protocol.NodeStateUnhealthy {
-				break
+	testutil.Poll(t, "the node to go unhealthy", 3*time.Second,
+		func() bool {
+			n, ok := s.h.Get("n_mb")
+			if ok {
+				gotState = n.State
+				return n.State == protocol.NodeStateUnhealthy
 			}
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+			return false
+		})
 	if gotState == protocol.NodeStateActive {
 		t.Fatal("node went active against an engine that does not serve the model")
 	}
@@ -559,7 +563,7 @@ func TestMisbehavingPauseDuringHang(t *testing.T) {
 	if respR, err := ctl.Call(s.ctlP, "pause"); err != nil || !respR.OK {
 		t.Fatalf("pause reply %+v, err %v", respR, err)
 	}
-	poll(t, "node paused in the registry", 3*time.Second, func() bool {
+	testutil.Poll(t, "node paused in the registry", 3*time.Second, func() bool {
 		node, _ := s.h.Get("n_mb")
 		return node.State == protocol.NodeStatePaused
 	})
@@ -585,7 +589,7 @@ func TestMisbehavingPauseDuringHang(t *testing.T) {
 	if respR, err := ctl.Call(s.ctlP, "resume"); err != nil || !respR.OK {
 		t.Fatalf("resume reply %+v, err %v", respR, err)
 	}
-	poll(t, "node active again after resume", 5*time.Second, func() bool {
+	testutil.Poll(t, "node active again after resume", 5*time.Second, func() bool {
 		node, _ := s.h.Get("n_mb")
 		return node.State == protocol.NodeStateActive
 	})

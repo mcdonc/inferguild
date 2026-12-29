@@ -21,6 +21,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -131,7 +132,7 @@ func (s *pauseStack) registryState() (string, bool) {
 
 func TestControlSocketPauseResume(t *testing.T) {
 	s := startPauseStack(t)
-	poll(t, "node active in the registry", 3*time.Second, func() bool {
+	testutil.Poll(t, "node active in the registry", 3*time.Second, func() bool {
 		st, conn := s.registryState()
 		return conn && st == protocol.NodeStateActive
 	})
@@ -145,7 +146,7 @@ func TestControlSocketPauseResume(t *testing.T) {
 		resp.Kind != "manual" {
 		t.Fatalf("pause response %+v", resp)
 	}
-	poll(t, "node paused in the registry", 3*time.Second, func() bool {
+	testutil.Poll(t, "node paused in the registry", 3*time.Second, func() bool {
 		st, _ := s.registryState()
 		return st == protocol.NodeStatePaused
 	})
@@ -163,7 +164,7 @@ func TestControlSocketPauseResume(t *testing.T) {
 	if !resp.OK || resp.State != protocol.NodeStateActive {
 		t.Fatalf("resume response %+v", resp)
 	}
-	poll(t, "node active again after resume", 3*time.Second, func() bool {
+	testutil.Poll(t, "node active again after resume", 3*time.Second, func() bool {
 		st, _ := s.registryState()
 		return st == protocol.NodeStateActive
 	})
@@ -319,7 +320,7 @@ func startInflightStack(t *testing.T, tokenDelay time.Duration) *inflightStack {
 		}
 	}()
 
-	poll(t, "node active in the registry", 3*time.Second, func() bool {
+	testutil.Poll(t, "node active in the registry", 3*time.Second, func() bool {
 		n, ok := h.Get("n_inf")
 		return ok && n.Connected && n.State == protocol.NodeStateActive
 	})
@@ -381,7 +382,7 @@ func TestPauseDuringInflightRequest(t *testing.T) {
 	}
 	// The drain (100ms) expired unclean while the generation ran; the
 	// registry still flips paused within the advertisement window.
-	poll(t, "node paused in the registry", 3*time.Second, func() bool {
+	testutil.Poll(t, "node paused in the registry", 3*time.Second, func() bool {
 		n, _ := s.h.Get("n_inf")
 		return n.State == protocol.NodeStatePaused
 	})
@@ -441,7 +442,7 @@ func TestPauseDuringInflightRequest(t *testing.T) {
 		!respR.OK || respR.State != protocol.NodeStateActive {
 		t.Fatalf("resume reply %+v, err %v", respR, err)
 	}
-	poll(t, "node active again after resume", 5*time.Second, func() bool {
+	testutil.Poll(t, "node active again after resume", 5*time.Second, func() bool {
 		n, _ := s.h.Get("n_inf")
 		return n.State == protocol.NodeStateActive
 	})

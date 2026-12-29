@@ -519,6 +519,7 @@ func TestRunTicksUntilCanceled(t *testing.T) {
 		sched.Run(ctx)
 	}()
 	clock.advance(2 * time.Hour)
+	// Let Run reach its wait before the cancel lands.
 	time.Sleep(50 * time.Millisecond)
 	cancel()
 	select {
@@ -578,6 +579,7 @@ func TestRunWithoutHubTicksAndEnds(t *testing.T) {
 		defer close(done)
 		sched.Run(ctx)
 	}()
+	// Let Run reach its wait before the cancel lands.
 	time.Sleep(50 * time.Millisecond)
 	cancel()
 	select {

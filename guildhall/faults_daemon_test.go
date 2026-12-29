@@ -19,6 +19,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -122,21 +123,22 @@ func bootServer(cfg serverCfg) int {
 	}
 }
 
-// waitServing polls the foyer until it answers.
+// waitServing polls the foyer until it answers. The condition is an
+// HTTP round trip, so it re-checks at the interval the daemon's own
+// boot pace justifies, not the helpers' 2ms in-memory floor.
 func waitServing(t *testing.T, base string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		resp, err := http.Get(base + "/")
-		if err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return
+	if !testutil.WaitUntilEvery(10*time.Second, 20*time.Millisecond,
+		func() bool {
+			resp, err := http.Get(base + "/")
+			if err != nil {
+				return false
 			}
-		}
-		time.Sleep(20 * time.Millisecond)
+			_ = resp.Body.Close()
+			return resp.StatusCode == http.StatusOK
+		}) {
+		t.Fatalf("the foyer never answered at %s", base)
 	}
-	t.Fatalf("the foyer never answered at %s", base)
 }
 
 func TestRunServerBootsAndServesUntilSignal(t *testing.T) {
@@ -281,15 +283,17 @@ func TestRunServerServesTLS(t *testing.T) {
 	exit := make(chan int, 1)
 	go func() { exit <- runServer(cfg) }()
 	// The TLS listener answers a plain handshake attempt.
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		c, err := net.DialTimeout("tcp", addr, time.Second)
-		if err == nil {
+	testutil.Poll(
+		t, "the TLS listener to accept a plain dial", 10*time.Second,
+		func() bool {
+			c, err := net.DialTimeout("tcp", addr, time.Second)
+			if err != nil {
+				return false
+			}
 			c.Close()
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+			return true
+		},
+	)
 	// The signal handler registers after the listener binds; give
 	// the boot its beat before the signal lands.
 	time.Sleep(300 * time.Millisecond)

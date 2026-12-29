@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/membertoken"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -450,19 +452,21 @@ func TestIntakeAttributes(t *testing.T) {
 	// contract), so the tests wait out the drain.
 	waitFor := func(want int) []ledger.ModelProposal {
 		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
-			pending, _ := s.led.PendingProposals(ctx)
-			if len(pending) == want {
-				return pending
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		pending, _ := s.led.PendingProposals(ctx)
+		var pending []ledger.ModelProposal
+		testutil.Poll(
+			t,
+			fmt.Sprintf("%d pending proposals", want),
+			2*time.Second,
+			func() bool {
+				pending, _ = s.led.PendingProposals(ctx)
+				return len(pending) == want
+			},
+		)
 		return pending
 	}
 
 	s.intake("n_ghost", p)
+	// The window in which an unbound draft would have queued.
 	time.Sleep(100 * time.Millisecond)
 	pending, _ := s.led.PendingProposals(ctx)
 	if len(pending) != 0 {

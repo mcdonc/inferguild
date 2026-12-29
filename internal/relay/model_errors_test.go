@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -133,13 +134,10 @@ func TestModelResolution(t *testing.T) {
 			h, srv := startRelay(t, nil)
 			n := dialFakeNode(t, srv, "n_a")
 			n.advertise(tc.state, "m-q4", tc.slots)
-			deadline := time.Now().Add(2 * time.Second)
-			for time.Now().Before(deadline) {
-				if nn, ok := h.Get("n_a"); ok && nn.Capacity != nil {
-					break
-				}
-				time.Sleep(2 * time.Millisecond)
-			}
+			testutil.Poll(t, "node n_a capacity", 2*time.Second, func() bool {
+				nn, ok := h.Get("n_a")
+				return ok && nn.Capacity != nil
+			})
 
 			resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 			if resp.StatusCode != http.StatusServiceUnavailable {
@@ -266,6 +264,9 @@ func TestRestartWindowExpiresToNotFound(t *testing.T) {
 	n.close()
 	waitOffline(t, h, "n_a")
 
+	// The restart window is the behavior under test: the model must
+	// be gone from the routing table once the window has passed, and
+	// the window is a wall-clock span no state flip marks.
 	time.Sleep(120 * time.Millisecond)
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
 	if resp.StatusCode != http.StatusNotFound {

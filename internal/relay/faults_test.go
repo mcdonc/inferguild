@@ -103,6 +103,8 @@ func serveFast(
 			seen <- job
 			for _, text := range []string{"a", "b", "c"} {
 				n.send(&protocol.StreamDelta{Job: job.Job, Text: text})
+				// The sleep paces the deltas: the stream arrives over
+				// time, not in one burst.
 				time.Sleep(10 * time.Millisecond)
 			}
 			n.send(&protocol.StreamDone{
@@ -549,6 +551,8 @@ func TestAStrayNodeFrameIsIgnored(t *testing.T) {
 		t.Fatalf("write stray: %v", err)
 	}
 	n.send(&protocol.StreamDelta{Job: "j_none", Text: "x"})
+	// Let the relay process the stray frame and the delta before the
+	// close lands.
 	time.Sleep(50 * time.Millisecond)
 	n.close()
 }

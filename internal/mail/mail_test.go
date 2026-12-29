@@ -324,6 +324,8 @@ func TestSendBoundsAHungRelay(t *testing.T) {
 		}
 		close(accepted)
 
+		// The relay hangs on purpose: the connection stays open past
+		// the sender's budget, and the budget is what the test pins.
 		time.Sleep(5 * time.Second)
 		conn.Close()
 	}()

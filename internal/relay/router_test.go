@@ -12,6 +12,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -57,14 +58,15 @@ func pinFixture(t *testing.T) *pinWorld {
 // waitOffline polls the registry until nodeID shows disconnected.
 func waitOffline(t *testing.T, h *hub.Hub, nodeID string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if n, ok := h.Get(nodeID); ok && !n.Connected {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("node %s never went offline", nodeID)
+	testutil.Poll(
+		t,
+		fmt.Sprintf("node %s to go offline", nodeID),
+		2*time.Second,
+		func() bool {
+			n, ok := h.Get(nodeID)
+			return ok && !n.Connected
+		},
+	)
 }
 
 func noJob(t *testing.T, jobs chan *protocol.JobStart, why string) {
@@ -91,31 +93,31 @@ func followUp(t *testing.T, srv *httptest.Server) {
 // that still shows it would unsynchronize the caller.
 func waitAdvertised(t *testing.T, h *hub.Hub, nodeID, model string, free int) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if n, ok := h.Get(nodeID); ok && n.Capacity != nil {
+	testutil.Poll(
+		t,
+		fmt.Sprintf("node %s to advertise %s with free=%d", nodeID, model, free),
+		2*time.Second,
+		func() bool {
+			n, ok := h.Get(nodeID)
+			if !ok || n.Capacity == nil {
+				return false
+			}
 			if free < 0 {
-				absent := true
 				for _, ms := range n.Capacity.Models {
 					if ms.ID == model {
-						absent = false
-						break
+						return false
 					}
 				}
-				if absent {
-					return
-				}
-			} else {
-				for _, ms := range n.Capacity.Models {
-					if ms.ID == model && ms.SlotsFree == free {
-						return
-					}
+				return true
+			}
+			for _, ms := range n.Capacity.Models {
+				if ms.ID == model && ms.SlotsFree == free {
+					return true
 				}
 			}
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("node %s never advertised %s with free=%d", nodeID, model, free)
+			return false
+		},
+	)
 }
 
 func TestPinnedHomeKeepsPinWhileFull(t *testing.T) {

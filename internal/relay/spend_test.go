@@ -12,6 +12,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -24,23 +25,24 @@ func groatsFor(tokens, rate int64) int64 {
 
 // waitEntries polls the journal until it holds n entries — the row
 // and its entry land in one terminal call, but the call is still
-// running between the two writes.
+// running between the two writes. The timeout is fatal: the
+// entries are the return value, and a nil slice would panic the
+// callers that index it straight after.
 func waitEntries(t *testing.T, s *ledger.Store, n int) []ledger.Entry {
 	ctx := context.Background()
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		es, err := s.Entries(ctx)
+	var es []ledger.Entry
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		got, err := s.Entries(ctx)
 		if err != nil {
 			t.Fatalf("entries: %v", err)
 		}
-		if len(es) >= n {
-			return es
-		}
-		time.Sleep(2 * time.Millisecond)
+		es = got
+		return len(es) >= n
+	}) {
+		t.Fatalf("journal never reached %d entries", n)
 	}
-	t.Fatalf("journal never reached %d entries", n)
-	return nil
+	return es
 }
 
 func wantSpendEntry(

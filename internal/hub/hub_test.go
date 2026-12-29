@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -52,6 +53,10 @@ type testClient struct {
 	conn   *websocket.Conn
 	frames chan protocol.Message
 	errs   chan error
+	// closed records that recvFrame consumed the read error that
+	// rode a frame: the reader has ended, so recvErr must not wait
+	// for an error that already arrived.
+	closed bool
 }
 
 func dialNode(t *testing.T, srv *httptest.Server, reader bool) *testClient {
@@ -125,13 +130,23 @@ func (c *testClient) sendBinary(t *testing.T, b []byte) {
 }
 
 // recvFrame returns the next server frame, failing on read error or
-// timeout.
+// timeout. A session error's close rides its own error frame — the
+// reader delivers the frame before the close — so a buffered frame
+// wins over the close error that lands with it: select picks
+// randomly when both channels are ready, and on a loaded runner the
+// close can land before the waiting goroutine wakes.
 func (c *testClient) recvFrame(t *testing.T, d time.Duration) protocol.Message {
 	t.Helper()
 	select {
 	case m := <-c.frames:
 		return m
 	case err := <-c.errs:
+		select {
+		case m := <-c.frames:
+			c.closed = true
+			return m
+		default:
+		}
 		t.Fatalf("read error while expecting a frame: %v", err)
 	case <-time.After(d):
 		t.Fatalf("no frame within %v", d)
@@ -152,6 +167,10 @@ func (c *testClient) recvNothing(t *testing.T, d time.Duration) {
 
 func (c *testClient) recvErr(t *testing.T) {
 	t.Helper()
+	if c.closed {
+		// recvFrame already read the close that rode its frame.
+		return
+	}
 	select {
 	case m := <-c.frames:
 		t.Fatalf("unexpected frame %T while expecting close", m)
@@ -188,19 +207,6 @@ func expectWelcome(t *testing.T, c *testClient) *protocol.Welcome {
 		t.Fatalf("want welcome frame, got %T", msg)
 	}
 	return w
-}
-
-// waitFor polls cond until it holds or the timeout dies.
-func waitFor(t *testing.T, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("condition not met within 2s")
 }
 
 // nodeState polls the registry for id's state.
@@ -287,7 +293,7 @@ func TestSessionHappyPath(t *testing.T) {
 	}
 
 	c.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.Connected && n.State == protocol.NodeStateActive
 	})
@@ -329,7 +335,7 @@ func TestSessionHappyPath(t *testing.T) {
 	}
 
 	c.close()
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected && n.State == hub.StateOffline
 	})
@@ -354,7 +360,7 @@ func TestBadFrameKeepsSession(t *testing.T) {
 	expectError(t, c, protocol.CodeBadMessage)
 
 	c.send(t, testCapacity(protocol.NodeStateActive))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == protocol.NodeStateActive
 	})
@@ -386,7 +392,7 @@ func TestUnknownTypeIgnored(t *testing.T) {
 	c.recvNothing(t, 150*time.Millisecond)
 
 	c.send(t, testCapacity(protocol.NodeStatePaused))
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return n.State == protocol.NodeStatePaused
 	})
@@ -409,7 +415,7 @@ func TestOversizeFrameKillsSession(t *testing.T) {
 	c.sendRaw(t, big)
 
 	c.recvErr(t)
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected && n.State == hub.StateOffline
 	})

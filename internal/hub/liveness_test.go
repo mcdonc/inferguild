@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -27,7 +28,7 @@ func TestLivenessMissedPingsMarkOffline(t *testing.T) {
 		t.Errorf("welcome.heartbeat_s = %d, want default", w.HeartbeatS)
 	}
 
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected && n.State == hub.StateOffline
 	})

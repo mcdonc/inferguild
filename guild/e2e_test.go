@@ -23,6 +23,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -274,15 +275,15 @@ func decodeChoice(t *testing.T, payload string) (string, string) {
 // advertising — the relay routes from that snapshot.
 func waitActive(t *testing.T, h *hub.Hub, nodeID string) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if n, ok := h.Get(nodeID); ok && n.Connected &&
-			n.State == protocol.NodeStateActive {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Fatalf("node %s never became active in the registry", nodeID)
+	testutil.Poll(
+		t,
+		fmt.Sprintf("node %s to become active in the registry", nodeID),
+		2*time.Second,
+		func() bool {
+			n, ok := h.Get(nodeID)
+			return ok && n.Connected && n.State == protocol.NodeStateActive
+		},
+	)
 }
 
 // identity is the deterministic jitter for the e2e dialer.
@@ -442,14 +443,11 @@ func TestE2EClientDisconnectCancelsEngine(t *testing.T) {
 	}
 	cancel()
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if s.engine.Stats().Canceled == 1 {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		return s.engine.Stats().Canceled == 1
+	}) {
+		t.Fatalf("engine cancellation not observed: %+v", s.engine.Stats())
 	}
-	t.Fatalf("engine cancellation not observed: %+v", s.engine.Stats())
 }
 
 // TestE2ENodeDeathFailsClient pins §1.4 end to end: the node's
@@ -501,14 +499,17 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 	// on a mac) — so the bound is generous; CI's Linux probes are
 	// instant.
 	var frame *protocol.Capacity
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if n, ok := s.hub.Get(e2eNodeID); ok && n.Capacity != nil {
-			frame = n.Capacity
-			break
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	testutil.Poll(
+		t, "the registry to store a capacity frame", 5*time.Second,
+		func() bool {
+			n, ok := s.hub.Get(e2eNodeID)
+			frame = nil
+			if ok {
+				frame = n.Capacity
+			}
+			return frame != nil
+		},
+	)
 	if frame == nil {
 		t.Fatal("the registry never stored a capacity frame")
 	}
@@ -583,19 +584,19 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 
 // waitQueueDepth polls the registry until the node's advertisement
 // reports the wanted queue depth — the poke and the 25ms heartbeat
-// both land it within the bound.
+// both land it within the bound. The timeout is fatal with the
+// last frame, the state a slow runner needs to see.
 func waitQueueDepth(t *testing.T, h *hub.Hub, want int) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if n, ok := h.Get(e2eNodeID); ok && n.Capacity != nil &&
-			n.Capacity.Queue.Depth == want {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
+	if !testutil.WaitUntil(2*time.Second, func() bool {
+		n, ok := h.Get(e2eNodeID)
+		return ok && n.Capacity != nil &&
+			n.Capacity.Queue.Depth == want
+	}) {
+		n, _ := h.Get(e2eNodeID)
+		t.Fatalf("queue depth never reached %d (last frame: %+v)",
+			want, n.Capacity)
 	}
-	n, _ := h.Get(e2eNodeID)
-	t.Fatalf("queue depth never reached %d (last frame: %+v)", want, n.Capacity)
 }
 
 type stubCreds struct{ id, tok string }
