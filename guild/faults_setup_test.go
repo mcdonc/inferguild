@@ -23,7 +23,6 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
-	"github.com/mcdonc/inferguild/internal/tripwire"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -601,7 +600,7 @@ func TestEngineConfigValidationFaults(t *testing.T) {
 		if err := os.WriteFile(path, b, 0600); err != nil {
 			t.Fatal(err)
 		}
-		_, err = loadEngineConfig(path, "")
+		_, err = loadEngineConfig(path)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("want %q: %v", want, err)
 		}
@@ -611,7 +610,7 @@ func TestEngineConfigValidationFaults(t *testing.T) {
 	if err := os.WriteFile(path, []byte("not json"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadEngineConfig(path, ""); err == nil ||
+	if _, err := loadEngineConfig(path); err == nil ||
 		!strings.Contains(err.Error(), "parse") {
 		t.Fatalf("corrupt: %v", err)
 	}
@@ -619,10 +618,6 @@ func TestEngineConfigValidationFaults(t *testing.T) {
 	f := good()
 	f.URL = "http://"
 	check(f, "names no host")
-	// A remote engine host.
-	f = good()
-	f.URL = "http://example.com:8000"
-	check(f, "not a local address")
 	// A model without an id.
 	f = good()
 	f.Models[0].ID = ""
@@ -734,7 +729,6 @@ func TestCatalogGateFaults(t *testing.T) {
 }
 
 var _ = errors.New
-var _ = tripwire.Default
 var _ = context.Background
 var _ = time.Second
 

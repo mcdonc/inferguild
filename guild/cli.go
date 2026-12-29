@@ -210,8 +210,7 @@ fresh identity even when one stands.`,
 	}
 	addMemberFlags(cmd)
 	cmd.Flags().String("engine-url", "",
-		"the engine's base URL — the local address of the AI server "+
-			"this machine runs")
+		"the engine's base URL — where the AI server listens")
 	cmd.Flags().String("state", defaultStateDir(),
 		"the state directory the daemon reads (node.json, engine.json, "+
 			"and catalog.pub live here)")
@@ -392,12 +391,6 @@ func newServeCmd() *cobra.Command {
 		"path to the guild catalog key's public half (PKCS#8/PKIX PEM); "+
 			"default <state>/catalog.pub — the trust root guild attach "+
 			"pinned. No key, no model loads: §4's verify-before-load")
-	cmd.Flags().String("allowed-hosts", "",
-		"path to the tripwire overlay file (#123): engine hosts the "+
-			"founder excepted from the local-address rule — JSON with an "+
-			`"engine_host_exceptions"`+" array, e.g. [\"10.0.0.5\"]; the "+
-			"rule itself is built in (engine urls must point at this "+
-			"machine)")
 	cmd.Flags().Bool("version", false, "print name and version, exit 0")
 	return cmd
 }

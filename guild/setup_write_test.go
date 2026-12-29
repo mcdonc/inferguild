@@ -77,7 +77,7 @@ func writeInputFor(
 
 func bootCheck(t *testing.T, path string) engineFile {
 	t.Helper()
-	cfg, err := loadEngineConfig(path, "")
+	cfg, err := loadEngineConfig(path)
 	if err != nil {
 		t.Fatalf("the written config does not boot: %v", err)
 	}
@@ -774,7 +774,7 @@ func TestRepointSameURLIsANoOp(t *testing.T) {
 	if note != "" {
 		t.Fatalf("a no-op re-point noted %q", note)
 	}
-	cfg, err := loadEngineConfig(cfgPath, "")
+	cfg, err := loadEngineConfig(cfgPath)
 	if err != nil {
 		t.Fatalf("the config does not boot: %v", err)
 	}

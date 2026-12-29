@@ -114,7 +114,6 @@ type daemonOpts struct {
 	stateDir       string
 	enginePath     string
 	catalogKeyPath string
-	allowedHosts   string
 }
 
 func resolveServeOpts(
@@ -140,13 +139,11 @@ func resolveDaemonOpts(cmd *cobra.Command) *daemonOpts {
 	stateDir, _ := cmd.Flags().GetString("state")
 	enginePath, _ := cmd.Flags().GetString("engine")
 	catalogKeyPath, _ := cmd.Flags().GetString("catalog-key")
-	allowedHosts, _ := cmd.Flags().GetString("allowed-hosts")
 	opts := &daemonOpts{
 		nodeURL:        halladdr.NodeURL(hallOf(hall)),
 		stateDir:       stateDir,
 		enginePath:     enginePath,
 		catalogKeyPath: catalogKeyPath,
-		allowedHosts:   allowedHosts,
 	}
 	// The state dir is the daemon's whole configuration (#252): an
 	// unset engine or catalog-key flag resolves to the state dir's
@@ -190,7 +187,7 @@ func daemonBoot(log *slog.Logger, opts *daemonOpts) daemonBootBits {
 		log.Error("guild: the node identity", "err", err)
 		return daemonBootBits{code: 1}
 	}
-	engCfg, err := loadEngineConfig(opts.enginePath, opts.allowedHosts)
+	engCfg, err := loadEngineConfig(opts.enginePath)
 	if err != nil {
 		log.Error("guild: the engine config", "err", err)
 		return daemonBootBits{code: 1}

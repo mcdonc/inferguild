@@ -137,17 +137,9 @@ func TestOwnerHelpers(t *testing.T) {
 	}
 }
 
-// The engine file's own validators: a nil tripwire list checks
-// nothing, a duplicate model id refuses, and a model with no url
-// and no shared url refuses.
+// The engine file's own validators: a duplicate model id refuses,
+// and a model with no url and no shared url refuses.
 func TestEngineFileValidators(t *testing.T) {
-	f := engineFile{
-		Identity: "llama.cpp b1", URL: "http://e",
-		Models: []engine.ModelSpec{{ID: "m"}},
-	}
-	if err := f.checkEngineHosts("/p", nil); err != nil {
-		t.Errorf("nil tripwire: %v", err)
-	}
 	dup := engineFile{
 		Identity: "llama.cpp b1", URL: "http://e",
 		Models: []engine.ModelSpec{
@@ -155,7 +147,7 @@ func TestEngineFileValidators(t *testing.T) {
 			{ID: "m", Container: "gguf", Path: "/models"},
 		},
 	}
-	if err := f.checkModes("/p"); err != nil {
+	if err := dup.checkModes("/p"); err != nil {
 		t.Fatalf("checkModes: %v", err)
 	}
 	if err := validateBootPath(&dup, "/p"); err == nil ||

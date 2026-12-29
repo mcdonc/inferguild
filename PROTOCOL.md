@@ -252,7 +252,9 @@ made from this message alone.
   a reference model), not what its nameplate says — a Vulkan 7900
   XTX and a badly-cooled 4090 both report honestly. Driver-level
   queries are for local-first signals; the engine's own slot/KV
-  reporting is the admission signal.
+  reporting is the admission signal. The gpu object describes the
+  daemon's own machine. A remote engine that reports no device of
+  its own carries the daemon machine's hardware (ENGINES.md).
 - `gpu.memory_model`: `discrete` or `unified`. Discrete is a card with
   its own VRAM. Unified is a GPU without a pool of its own, as on
   Apple: the OS grants it a share of system memory. On a unified node,
@@ -983,20 +985,6 @@ the approval at the blessed id, tier, and price, the deny with
 its reason. A deny's node model stays unrouted, and the member
 sees the honest state in `guild status` — the model is simply
 not in the offer.
-
-### The tripwire (#123)
-
-The intake carries one allow rule. It does not detect a determined
-cheat; it keeps an honest mistake from becoming a blessed lie.
-
-The member-side half is the daemon's own rule: the engine url must
-point at the member's machine. The config load refuses a remote
-host, because a remote endpoint is a forwarding endpoint, and its
-answers are bytes nobody verified (ENGINES.md, --allowed-hosts).
-A shim on the member's own loopback cannot be seen from the hall.
-The guild's measurements (#36's plausibility ceiling, #62's
-admission floor) are the checks behind it, and the founder's
-judgment is the rest.
 
 ### The collision rule
 

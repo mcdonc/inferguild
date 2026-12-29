@@ -178,8 +178,7 @@ func TestAttachFileFlagLands(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("attach --file: exit %d, stderr %s", code, errOut)
 	}
-	cfg, err := loadEngineConfig(
-		filepath.Join(e.state, "engine.json"), "")
+	cfg, err := loadEngineConfig(filepath.Join(e.state, "engine.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
