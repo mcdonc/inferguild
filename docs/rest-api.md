@@ -49,6 +49,7 @@ The member token authorizes every route here.
 | `GET /nodes`                    | the machines holding identities on your account      |
 | `POST /nodes/{id}/revoke`       | kill one of your node identities                     |
 | `GET /fleet`                    | the nodes online and the models they serve           |
+| `POST /catalog/delist`          | pull your own model out of the Book of Rates         |
 | `GET /leaderboard`              | the guild's one board                                |
 | `POST /login`                   | the board's browser login. Takes the member token.   |
 | `POST /logout`                  | end the browser session the cookie carries           |

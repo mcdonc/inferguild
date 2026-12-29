@@ -99,7 +99,7 @@ func TestStoreRefusesADeadContext(t *testing.T) {
 		}},
 		{"decide proposal", func() error {
 			_, err := s.DecideProposal(
-				dead, "brin", "wide-8b-q4", ProposalApproved, "ok", wideNow,
+				dead, "brin", "wide-8b-q4", ProposalApproved, "ok", "", wideNow,
 			)
 			return err
 		}},
@@ -488,7 +488,7 @@ func TestStoreRefusesBrokenArguments(t *testing.T) {
 		}, "snapshot needs a directory"},
 		{"decide bad status", func() error {
 			_, err := s.DecideProposal(
-				ctx, "brin", "wide-8b-q4", "maybe", "why", wideNow,
+				ctx, "brin", "wide-8b-q4", "maybe", "why", "", wideNow,
 			)
 			return err
 		}, "is not a decision"},

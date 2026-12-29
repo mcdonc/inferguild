@@ -290,10 +290,13 @@ func runServer(cfg serverCfg) int {
 	// notify flags the doorbell reads, and nil (no inbox) sends
 	// nothing.
 	vm := verdictMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, led, log, ms)
-	pq := proposalQueueOf(led, cfg.catalogPath, vm, log)
 	// The doorbell (#121): built from the notify flags, nil when no
 	// inbox is configured — the queue then runs exactly as before.
+	// The delist (#473) rides the same doorbell: the catalog file is
+	// the founder's, and a member's pull of their own entry mails
+	// them once.
 	fm := founderMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, log, ms)
+	pq := proposalQueueOf(led, cfg.catalogPath, vm, fm, log)
 	warnDoorbellWithoutQueue(fm, pq, log)
 	// The commitment tracker (#270): the capacity ad is a commitment,
 	// and this is how the guildhall measures it. The hub's ads and
@@ -314,6 +317,7 @@ func runServer(cfg serverCfg) int {
 	wireProposalIntake(&hubCfg, pq, store, led, log, fm)
 	h := hub.New(hubCfg)
 	sched.Attach(h)
+	wireModelDropNotifier(pq, h)
 
 	// The absence doorbell (#122): the sweep that rings the owner
 	// and the founder when quiet spells cross their holds. Nil (no
@@ -432,6 +436,10 @@ func runServer(cfg serverCfg) int {
 	// A nil surface (the dev loop's --auth=false) keeps the routes
 	// unauthenticated, the phase-0 posture the lanes run on.
 	mountProposalRoutes(mux, pq, founderGateOf(msurf))
+	// The member delist (#473): any member may pull their own entry
+	// out of the Book of Rates. The member token gates it; the queue
+	// holds the file merge and the decision mutex.
+	mountDelistRoute(mux, pq, msurf)
 	// The catalog read route (#180): the hall's accepted snapshot for
 	// `guild catalog list`, mounted beside the queue verbs — the
 	// phase-0 posture, the loopback or the proxy is the gate.

@@ -46,6 +46,7 @@ when it is not.
 | `fleet`          | the nodes online and the models they serve.               |
 | `nodes`          | the machines holding identities on your account.          |
 | `catalog list`   | the hall's accepted Book of Rates.                        |
+| `catalog delist` | pull your own model out of the Book of Rates.             |
 | `attach`         | mint this machine's identity and configure the engine.    |
 | `invite`         | draft, cosign, list, and show invitations.                |
 
@@ -101,6 +102,7 @@ The founder uses the same binary. The founder's token from
 - [Sharing your GPU](sharing-your-gpu.md) for `attach`, `serve`,
   `pause`, and `resume`.
 - [The foyer](the-foyer.md) for `leaderboard` and `fleet`.
+- [Model proposals](model-proposals.md) for `catalog delist`.
 - [Leaving](leaving.md) for `nodes revoke`.
 
 Run `guild <command> --help` for every flag.

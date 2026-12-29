@@ -1,7 +1,9 @@
 package hub
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -428,6 +430,57 @@ func (h *Hub) Send(nodeID string, msg protocol.Message) error {
 		// the honest answer, same as a node that never registered.
 		return ErrNodeOffline
 	}
+}
+
+// SendModelDrop delivers the model.drop directive (#473) to every
+// connected node bound to member, and reports how many accepted it
+// and how many nodes the member holds. The directive tells each node
+// to drop the delisted model from its engine config so a restart does
+// not re-propose it; the catalog update that follows already stops it
+// advertising. A node that is offline, or whose handshake is not yet
+// out, is not reached — Send answers ErrNodeOffline for it, and the
+// count falls short. The member's total is the identity store's bound
+// count, connected or not, so the report reads "reached of total".
+// When the identity store cannot be read, the error comes back with
+// zero counts: the caller must not report a machine count it could
+// not enumerate.
+func (h *Hub) SendModelDrop(
+	ctx context.Context, member, model string,
+) (int, int, error) {
+	if h.cfg.Store == nil || member == "" {
+		return 0, 0, nil
+	}
+	bindings, err := h.cfg.Store.List(ctx)
+	if err != nil {
+		return 0, 0, fmt.Errorf(
+			"hub: list the nodes of %s: %w", member, err,
+		)
+	}
+	var nodes []string
+	for _, b := range bindings {
+		if b.Member == member {
+			nodes = append(nodes, b.NodeID)
+		}
+	}
+	msg := &protocol.ModelDrop{
+		Envelope: protocol.Envelope{
+			V: protocol.Version, Type: protocol.TypeModelDrop,
+			MID: h.nextMID(), TS: h.cfg.Now().UTC(),
+		},
+		Model: model,
+	}
+	reached := 0
+	for _, id := range nodes {
+		if err := h.Send(id, msg); err == nil {
+			reached++
+		} else if !errors.Is(err, ErrNodeOffline) {
+			h.log.Warn(
+				"model.drop: the directive failed to a node",
+				"node_id", id, "model", model, "err", err,
+			)
+		}
+	}
+	return reached, len(nodes), nil
 }
 
 // register installs s as node_id's live session, returning the session

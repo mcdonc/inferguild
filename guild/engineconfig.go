@@ -372,6 +372,46 @@ func proposalEngineFamily(identity string) string {
 	return family
 }
 
+// removeModelFromEngineConfig drops one model from the engine config
+// after a delist (#473): the member pulled the model from the Book of
+// Rates, so the config loses it and a restart does not re-propose it.
+// It reports whether the model left, and when it did not, why.
+//
+// The config is never emptied: a zero-model config is a boot refusal
+// (the daemon's own validation), so a config whose last model is the
+// delisted one keeps it — the member re-attaches a model or removes
+// it by hand. The write is the CLI re-point's own typed round-trip,
+// and the boot-path validators run before it, so the config is never
+// left unbootable.
+func removeModelFromEngineConfig(
+	enginePath, model string,
+) (dropped bool, reason string, err error) {
+	cfg, err := readOrEmptyConfig(enginePath)
+	if err != nil {
+		return false, "", err
+	}
+	_, idx := specFor(cfg, model)
+	if idx < 0 {
+		return false, "the config holds no such model", nil
+	}
+	if len(cfg.Models) == 1 {
+		return false, "the config's last model — leaving it so the " +
+			"config stays bootable", nil
+	}
+	cfg.Models = append(cfg.Models[:idx], cfg.Models[idx+1:]...)
+	if err := validateBootPath(cfg, enginePath); err != nil {
+		return false, "", err
+	}
+	b, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return false, "", fmt.Errorf("engine config: %w", err)
+	}
+	if err := writeOwned(enginePath, append(b, '\n')); err != nil {
+		return false, "", err
+	}
+	return true, "", nil
+}
+
 // maxPauseDrainS bounds pause_drain_s against the control channel's
 // reply budget: the CLI waits for the transition's effects (the
 // drain included), so the two must stay related.

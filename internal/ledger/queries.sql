@@ -193,6 +193,16 @@ SELECT id, member, node, model, container, quant, context, engine,
 FROM model_proposals WHERE member = ?
 ORDER BY proposed_at DESC, id DESC;
 
+-- name: InsertCatalogOwnership :exec
+INSERT INTO catalog_ownership (entry_id, member) VALUES (?, ?);
+
+-- name: CountCatalogOwnership :one
+SELECT COUNT(*) FROM catalog_ownership
+WHERE entry_id = ? AND member = ?;
+
+-- name: DeleteCatalogOwnership :exec
+DELETE FROM catalog_ownership WHERE entry_id = ?;
+
 -- name: UpsertAbsenceSeen :exec
 INSERT INTO absence_seen (node, model, last_seen) VALUES (?, ?, ?)
 ON CONFLICT (node, model) DO UPDATE SET last_seen = excluded.last_seen;

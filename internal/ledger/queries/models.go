@@ -34,6 +34,12 @@ type ApiKey struct {
 	Issued    string
 }
 
+type CatalogOwnership struct {
+	ID      int64
+	EntryID string
+	Member  string
+}
+
 type CredstoreSeed struct {
 	Store  string
 	Seeded string

@@ -79,7 +79,8 @@ accepted snapshot, rendered from the daemon's verified file (#180).
 
 The subcommands are the founder's queue (#191): proposals, approve,
 deny, and list — the hall's accepted Book of Rates over HTTP, under
-the founder's member token.`,
+the founder's member token — and the member's own delist (#473),
+which pulls one entry back out under any member's token.`,
 		GroupID: servingGroup,
 		RunE:    wrapPlain(runCatalogView),
 		Args:    refuseUnknown,
@@ -91,6 +92,7 @@ the founder's member token.`,
 		newCatalogApproveCmd(),
 		newCatalogDenyCmd(),
 		newCatalogListCmd(),
+		newCatalogDelistCmd(),
 	)
 	return cmd
 }

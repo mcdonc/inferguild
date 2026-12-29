@@ -258,7 +258,7 @@ func TestFounderMailDeadRelay(t *testing.T) {
 		t.Fatalf("the proposal did not survive the dead relay: %v, %v", p, err)
 	}
 	if _, err := led.DecideProposal(ctx,
-		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", time.Now(),
+		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", "", time.Now(),
 	); err != nil {
 		t.Fatalf("the queued draft is not approvable: %v", err)
 	}
@@ -359,5 +359,58 @@ func TestNotifyNote(t *testing.T) {
 		notifyCfg{email: "founder@g.example"}, "relay:2525", true,
 	); got != want {
 		t.Errorf("note = %q, want %q", got, want)
+	}
+}
+
+// TestFounderMailDelisted pins the founder notice when a member
+// pulls their own model (#473): the mail reaches the founder's
+// inbox naming the member, the model, and the version, and a dead
+// relay is one warn line, never a panic — the delist stands.
+func TestFounderMailDelisted(t *testing.T) {
+	s := serveScratch(t)
+	fm := &founderMail{
+		sender: &mail.SMTP{
+			Addr: s.ln.Addr().String(), From: "hall@g.example",
+		},
+		to:      "founder@g.example",
+		guild:   "testguild",
+		log:     discardLogger(),
+		senders: newMailSenders(discardLogger()),
+	}
+	fm.delisted("daemon", "qwen3-14b-q4", 3)
+
+	msg := s.wait(t)
+	if msg.from != "<hall@g.example>" ||
+		msg.to != "<founder@g.example>" {
+		t.Fatalf("envelope = %q → %q", msg.from, msg.to)
+	}
+	for _, want := range []string{
+		"Subject: testguild: a member delisted qwen3-14b-q4",
+		"To: founder@g.example",
+		"member     daemon",
+		"model      qwen3-14b-q4",
+		"version    3",
+	} {
+		if !strings.Contains(msg.data, want) {
+			t.Errorf("delist mail lacks %q:\n%s", want, msg.data)
+		}
+	}
+
+	var sink lockedBuffer
+	log := bufferLogger(&sink)
+	fmDead := &founderMail{
+		sender: &mail.SMTP{
+			Addr: "127.0.0.1:1", From: "hall@g.example",
+		},
+		to:      "founder@g.example",
+		guild:   "testguild",
+		log:     log,
+		senders: newMailSenders(log),
+	}
+	fmDead.delisted("daemon", "qwen3-14b-q4", 3)
+	if !testutil.WaitUntil(5*time.Second, func() bool {
+		return strings.Contains(sink.String(), "founder notice failed")
+	}) {
+		t.Fatalf("no warning line for the dead relay:\n%s", sink.String())
 	}
 }

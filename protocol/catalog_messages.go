@@ -258,3 +258,36 @@ type ModelFile struct {
 	Bytes  int64  `json:"bytes"`
 	URL    string `json:"url"`
 }
+
+// ModelDrop is the guildhall's directive (#473): a member delisted
+// their own model, so the hall tells every connected node bound to
+// that member to drop the model from its engine config. The catalog
+// update that follows already stops the node advertising and serving
+// it; the drop is what makes the removal stick across a restart —
+// without it the daemon re-proposes the uncataloged model at its next
+// boot. The frame carries no authority beyond the instruction: the
+// daemon's own config validation still decides what it can drop (a
+// last model stays, rather than leaving the config unbootable).
+type ModelDrop struct {
+	Envelope
+	Model string `json:"model"`
+}
+
+// ValidateModelDrop checks one directive's shape. The model id is
+// the only field: it must be present and within the identity cap the
+// proposal lanes use, the same bound a catalog entry's id answers to.
+func ValidateModelDrop(m *ModelDrop) error {
+	if m == nil {
+		return fmt.Errorf("model.drop: nil")
+	}
+	switch {
+	case m.Model == "":
+		return fmt.Errorf("model.drop: empty model id")
+	case len(m.Model) > MaxProposalIDLen:
+		return fmt.Errorf(
+			"model.drop: model id is %d bytes — the cap is %d",
+			len(m.Model), MaxProposalIDLen,
+		)
+	}
+	return nil
+}

@@ -169,6 +169,23 @@ func (q *Queries) CosignInvitation(ctx context.Context, arg CosignInvitationPara
 	return id, err
 }
 
+const countCatalogOwnership = `-- name: CountCatalogOwnership :one
+SELECT COUNT(*) FROM catalog_ownership
+WHERE entry_id = ? AND member = ?
+`
+
+type CountCatalogOwnershipParams struct {
+	EntryID string
+	Member  string
+}
+
+func (q *Queries) CountCatalogOwnership(ctx context.Context, arg CountCatalogOwnershipParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countCatalogOwnership, arg.EntryID, arg.Member)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countMemberEventsInWindow = `-- name: CountMemberEventsInWindow :one
 SELECT COUNT(*) FROM member_events
 WHERE member = ? AND kind = ? AND ts >= ? AND ts < ?
@@ -359,6 +376,15 @@ func (q *Queries) DeleteApiKeysByMember(ctx context.Context, member string) (int
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const deleteCatalogOwnership = `-- name: DeleteCatalogOwnership :exec
+DELETE FROM catalog_ownership WHERE entry_id = ?
+`
+
+func (q *Queries) DeleteCatalogOwnership(ctx context.Context, entryID string) error {
+	_, err := q.db.ExecContext(ctx, deleteCatalogOwnership, entryID)
+	return err
 }
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
@@ -930,6 +956,20 @@ func (q *Queries) InsertApiKey(ctx context.Context, arg InsertApiKeyParams) erro
 		arg.Label,
 		arg.Issued,
 	)
+	return err
+}
+
+const insertCatalogOwnership = `-- name: InsertCatalogOwnership :exec
+INSERT INTO catalog_ownership (entry_id, member) VALUES (?, ?)
+`
+
+type InsertCatalogOwnershipParams struct {
+	EntryID string
+	Member  string
+}
+
+func (q *Queries) InsertCatalogOwnership(ctx context.Context, arg InsertCatalogOwnershipParams) error {
+	_, err := q.db.ExecContext(ctx, insertCatalogOwnership, arg.EntryID, arg.Member)
 	return err
 }
 

@@ -386,6 +386,17 @@ var schemaV18SQL string
 //go:embed schema_v19.sql
 var schemaV19SQL string
 
+// schemaV20SQL is migration v20 (#473): the catalog's provenance —
+// which member's blessed proposal put an entry in the Book of Rates,
+// and under which id it landed. The approval row keeps the proposal's
+// own model, but the entry can land under a namespaced --as id, and
+// this table is the only record of that choice. The member delist
+// reads it to answer "their own model". Frozen at release like every
+// migration text; schema.sql is the current shape this composes into.
+//
+//go:embed schema_v20.sql
+var schemaV20SQL string
+
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
 // owner-mail daily cap, persisted so a restart loses nothing.
@@ -429,7 +440,7 @@ var migrations = []string{
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
 	schemaV10SQL, schemaV11SQL, schemaV12SQL, schemaV13SQL,
 	schemaV14SQL, schemaV15SQL, schemaV16SQL, schemaV17SQL,
-	schemaV18SQL, schemaV19SQL,
+	schemaV18SQL, schemaV19SQL, schemaV20SQL,
 }
 
 func (s *Store) migrate(ctx context.Context) error {
