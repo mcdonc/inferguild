@@ -206,7 +206,34 @@ jobs:
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
       - name: Build the guildhall and guild packages
-        run: nix build .#guildhall .#guild .#releaseSet
+        run: nix build --keep-failed .#guildhall .#guild .#releaseSet
+
+      # The build step's log shows only the last 25 lines of a
+      # failed derivation, and the suites' fault-injection noise
+      # buries the failing test's name (issue #478). The check
+      # phase tees its full output into go-test-output.log inside
+      # the build directory; --keep-failed leaves that directory
+      # behind. Print the log of every failed build. The kept
+      # directory's home varies by nix install: the system daemon
+      # keeps it under /nix/var/nix/builds, a user-level one under
+      # the store's own builds directory, and older nix under /tmp.
+      - name: Dump the failed build's full test log
+        if: failure()
+        run: |
+          found=0
+          for root in /tmp /nix/var/nix/builds "$HOME/.nix/var/nix/builds"; do
+            [ -d "$root" ] || continue
+            while IFS= read -r f; do
+              found=1
+              echo "===== $f ====="
+              cat "$f"
+            done < <(find "$root" -maxdepth 6 -name go-test-output.log -type f 2>/dev/null)
+          done
+          if [ "$found" = "1" ]; then
+            echo "dumped the kept build logs"
+          else
+            echo "no kept build directory with a test log found"
+          fi
 
       - name: Check the flake (the modules' eval checks)
         run: nix flake check

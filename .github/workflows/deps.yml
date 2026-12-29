@@ -236,7 +236,25 @@ jobs:
       - name: Flake builds and checks (the flake.lock surface)
         if: steps.changed.outputs.changed == 'true'
         run: |
-          nix build .#guildhall .#guild .#releaseSet
+          # --keep-failed plus the dump below: nix shows only the
+          # last 25 log lines of a failed build, and the suites'
+          # fault-injection noise buries the failing test's name
+          # (issue #478). The check phase tees its full output
+          # into go-test-output.log inside the build directory.
+          # The kept directory's home varies by nix install.
+          if ! nix build --keep-failed .#guildhall .#guild .#releaseSet; then
+            found=0
+            for root in /tmp /nix/var/nix/builds "$HOME/.nix/var/nix/builds"; do
+              [ -d "$root" ] || continue
+              while IFS= read -r f; do
+                found=1
+                echo "===== $f ====="
+                cat "$f"
+              done < <(find "$root" -maxdepth 6 -name go-test-output.log -type f 2>/dev/null)
+            done
+            [ "$found" = "1" ] || echo "no kept build directory with a test log found"
+            exit 1
+          fi
           nix flake check
 
       # Green and changed: commit the diff on a dated branch and

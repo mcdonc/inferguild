@@ -128,6 +128,13 @@ type Store struct {
 
 	jobs chan catalogJob // the worker's queue: full snapshots, FIFO
 
+	// closed is set by Close under mu: the store refuses new
+	// catalogs, and the worker's stamp writes stop. The daemon
+	// closes the store when its loops stop, so a pass still
+	// running at that moment banks nothing into a state dir the
+	// daemon has left (#478).
+	closed bool
+
 	mu      sync.Mutex
 	gen     uint64        // bumps when the verified set moves
 	passes  uint64        // bumps when the worker finishes a pass
@@ -251,6 +258,19 @@ func New(cfg Config) (*Store, error) {
 	return s, nil
 }
 
+// Close stops the store. It refuses new catalogs, and every stamp
+// write after the call is suppressed: a pass still in flight
+// finishes its checks and moves the in-memory sets, but banks no
+// stamps. The daemon closes the store when its loops stop, so the
+// last persist cannot land in a state dir the daemon has left
+// (#478) — in the tests that run the daemon in-process, that late
+// write races the temp dir's cleanup.
+func (s *Store) Close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+}
+
 // SetCatalog accepts or refuses one full catalog snapshot (§4's
 // catalog.update payload). The signature is checked here, against
 // the pinned key, and the version against monotonicity — an
@@ -286,6 +306,8 @@ func (s *Store) SetCatalog(
 	s.mu.Lock()
 	refuse := ""
 	switch {
+	case s.closed:
+		refuse = "the store is closed"
 	case version < 1:
 		refuse = "catalog versions start at 1"
 	case s.version > version:

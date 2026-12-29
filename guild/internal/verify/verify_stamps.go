@@ -105,6 +105,16 @@ func (s *Store) persistStamps(verified map[string]verification) {
 	if s.cfg.StampPath == "" {
 		return
 	}
+	// The lock is held across the whole write, and Close flips
+	// closed under the same lock: a write in flight finishes
+	// before Close returns, and no write starts after it. The
+	// stamp file never appears in a state dir the daemon has
+	// left (#478).
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
 	prior, perr := readStampFile(s.cfg.StampPath)
 	if perr != nil && !errors.Is(perr, os.ErrNotExist) {
 		// The bank cannot merge what it cannot read. The write
