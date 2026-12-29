@@ -22,7 +22,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -328,12 +327,10 @@ func (q *proposalQueue) approveHandler() http.Handler {
 			return
 		}
 		var body approveBody
-		if err := json.NewDecoder(io.LimitReader(req.Body, 1<<16)).
-			Decode(&body); err != nil {
-			http.Error(w,
-				"the approve call is one JSON object: member, model, and "+
-					"optionally tier, price_in, price_out, as",
-				http.StatusBadRequest)
+		if !decodeBody(w, req, &body,
+			"the approve call is one JSON object: member, model, and "+
+				"optionally tier, price_in, price_out, as",
+		) {
 			return
 		}
 		body.Member = strings.TrimSpace(body.Member)
@@ -516,11 +513,9 @@ func (q *proposalQueue) denyHandler() http.Handler {
 			return
 		}
 		var body denyBody
-		if err := json.NewDecoder(io.LimitReader(req.Body, 1<<16)).
-			Decode(&body); err != nil {
-			http.Error(w,
-				"the deny call is one JSON object: member, model, reason",
-				http.StatusBadRequest)
+		if !decodeBody(w, req, &body,
+			"the deny call is one JSON object: member, model, reason",
+		) {
 			return
 		}
 		body.Member = strings.TrimSpace(body.Member)

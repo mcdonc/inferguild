@@ -33,7 +33,7 @@ func (s *memberSurface) tokenIssueHandler(
 		return
 	}
 	var body tokenIssueBody
-	if !decodeBody(w, req, &body) {
+	if !decodeBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
 	// The store's own label rule routes a bad label to the client's
@@ -76,7 +76,7 @@ func (s *memberSurface) tokenRevokeHandler(
 		return
 	}
 	var body tokenRevokeBody
-	if !decodeBody(w, req, &body) {
+	if !decodeBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
 	tok := strings.TrimSpace(body.Token)
@@ -154,7 +154,7 @@ func (s *memberSurface) memberTokenIssueHandler(
 		return
 	}
 	var body tokenIssueBody
-	if !decodeBody(w, req, &body) {
+	if !decodeBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
 	label := strings.TrimSpace(body.Label)
@@ -199,7 +199,7 @@ func (s *memberSurface) memberTokenRevokeHandler(
 		return
 	}
 	var body memberTokenRevokeBody
-	if !decodeBody(w, req, &body) {
+	if !decodeBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
 	label := strings.TrimSpace(body.Label)
