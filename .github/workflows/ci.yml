@@ -141,6 +141,9 @@ jobs:
 
       # The Go gate from #2: vet, format check (fail on diff), test —
       # all inside the same lock-pinned shell as the build above.
+      # The test step carries -race (#452): a data race fails the
+      # job. The suite is order-independent, so -shuffle=on runs
+      # with it.
       # The gofmt check runs its whole pipeline inside one
       # `devenv shell -- bash -c` so the captured stdout is gofmt's
       # alone, and it propagates gofmt's exit code (parse errors) and
@@ -161,8 +164,8 @@ jobs:
             fi
           '
 
-      - name: go test ./...
-        run: devenv shell -- go test ./...
+      - name: go test ./... (race, shuffled)
+        run: devenv shell -- go test ./... -race -shuffle=on
 
       # The coverage gate (issue #438): no uncovered statement in the
       # tree outside scripts/coverage-exclusions.txt. The gate re-runs

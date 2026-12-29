@@ -6,7 +6,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/mcdonc/inferguild/guild/internal/verify"
@@ -35,7 +37,11 @@ func writeFile(t *testing.T, dir, name, body string) {
 	}
 }
 
+// sent is the fake Sender. CatalogChanged's scan runs on its own
+// goroutine while the test reads the frames, so the recorder and
+// the readers synchronize on mu.
 type sent struct {
+	mu     sync.Mutex
 	frames []*protocol.ModelPropose
 	fail   error
 }
@@ -45,9 +51,25 @@ func sender(s *sent) Sender {
 		if s.fail != nil {
 			return s.fail
 		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		s.frames = append(s.frames, p)
 		return nil
 	}
+}
+
+// count reports how many frames the sender has taken.
+func (s *sent) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.frames)
+}
+
+// snapshot copies the frames taken so far.
+func (s *sent) snapshot() []*protocol.ModelPropose {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.frames)
 }
 
 // newProposer builds a proposer over the fake sender — the test
@@ -78,10 +100,10 @@ func TestProposesMeasuredContainer(t *testing.T) {
 	p := newProposer(t, []Lane{lane("qwen3-14b-q4", "gguf", dir)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 1 {
-		t.Fatalf("sent %d proposals, want 1", len(s.frames))
+	if s.count() != 1 {
+		t.Fatalf("sent %d proposals, want 1", s.count())
 	}
-	d := s.frames[0]
+	d := s.snapshot()[0]
 	if d.Model != "qwen3-14b-q4" || d.Container != "gguf" ||
 		d.Quant != "q4_k_m" || d.Context != 32768 ||
 		d.Engine != "llama.cpp" {
@@ -131,7 +153,7 @@ func TestSkips(t *testing.T) {
 		}
 		p := newProposer(t, []Lane{tc.lane}, cat, s)
 		p.scan()
-		if len(s.frames) != 0 {
+		if s.count() != 0 {
 			t.Errorf("%s: a proposal went out", name)
 		}
 	}
@@ -143,7 +165,7 @@ func TestGGUFAmbiguityRefuses(t *testing.T) {
 	p := newProposer(t, []Lane{lane("m", "gguf", empty)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 0 {
+	if s.count() != 0 {
 		t.Fatal("an empty directory proposed")
 	}
 
@@ -154,7 +176,7 @@ func TestGGUFAmbiguityRefuses(t *testing.T) {
 	p = newProposer(t, []Lane{lane("m", "gguf", two)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 0 {
+	if s.count() != 0 {
 		t.Fatal("two containers proposed as one")
 	}
 }
@@ -169,13 +191,13 @@ func TestNamedFileResolvesAmbiguity(t *testing.T) {
 	p := newProposer(t, []Lane{l},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 1 {
-		t.Fatalf("sent %d proposals, want 1", len(s.frames))
+	if s.count() != 1 {
+		t.Fatalf("sent %d proposals, want 1", s.count())
 	}
-	if len(s.frames[0].Files) != 1 ||
-		s.frames[0].Files[0].Name != "new-model.rad" {
+	if len(s.snapshot()[0].Files) != 1 ||
+		s.snapshot()[0].Files[0].Name != "new-model.rad" {
 		t.Fatalf("draft measured the wrong file: %+v",
-			s.frames[0].Files)
+			s.snapshot()[0].Files)
 	}
 }
 
@@ -224,10 +246,10 @@ func TestSafetensorsSet(t *testing.T) {
 	p := newProposer(t, []Lane{lane("m", "safetensors", dir)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 1 {
-		t.Fatalf("sent %d proposals, want 1", len(s.frames))
+	if s.count() != 1 {
+		t.Fatalf("sent %d proposals, want 1", s.count())
 	}
-	files := s.frames[0].Files
+	files := s.snapshot()[0].Files
 	if len(files) != 3 {
 		t.Fatalf("set carries %d files, want 3", len(files))
 	}
@@ -245,7 +267,7 @@ func TestSafetensorsSet(t *testing.T) {
 	p = newProposer(t, []Lane{lane("m", "safetensors", broken)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 0 {
+	if s.count() != 0 {
 		t.Fatal("an incomplete set proposed")
 	}
 
@@ -255,9 +277,9 @@ func TestSafetensorsSet(t *testing.T) {
 	p = newProposer(t, []Lane{lane("m", "safetensors", bare)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 1 || len(s.frames[0].Files) != 1 {
+	if s.count() != 1 || len(s.snapshot()[0].Files) != 1 {
 		t.Fatalf("bare safetensors did not propose as one file: %+v",
-			s.frames)
+			s.snapshot())
 	}
 }
 
@@ -271,9 +293,9 @@ func TestQuantFormatSets(t *testing.T) {
 	p := newProposer(t, []Lane{lane("m", "exl2", exl2)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 1 || len(s.frames[0].Files) != 2 ||
-		s.frames[0].Files[0].Name != "model.safetensors.index.json" {
-		t.Fatalf("the exl2 set is not index-first: %+v", s.frames)
+	if s.count() != 1 || len(s.snapshot()[0].Files) != 2 ||
+		s.snapshot()[0].Files[0].Name != "model.safetensors.index.json" {
+		t.Fatalf("the exl2 set is not index-first: %+v", s.snapshot())
 	}
 
 	exl3 := t.TempDir()
@@ -289,9 +311,10 @@ func TestQuantFormatSets(t *testing.T) {
 	p = newProposer(t, []Lane{lane("m", "exl3", exl3)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 1 || len(s.frames[0].Files) != 4 ||
-		s.frames[0].Files[0].Name != "quantization_config.json" {
-		t.Fatalf("the exl3 set does not lead with its quant config: %+v", s.frames)
+	if s.count() != 1 || len(s.snapshot()[0].Files) != 4 ||
+		s.snapshot()[0].Files[0].Name != "quantization_config.json" {
+		t.Fatalf("the exl3 set does not lead with its quant config: "+
+			"%+v", s.snapshot())
 	}
 
 	nvfp4 := t.TempDir()
@@ -303,9 +326,10 @@ func TestQuantFormatSets(t *testing.T) {
 	p = newProposer(t, []Lane{lane("m", "nvfp4", nvfp4)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 1 || len(s.frames[0].Files) != 3 ||
-		s.frames[0].Files[0].Name != "hf_quant_config.json" {
-		t.Fatalf("the nvfp4 set does not lead with its quant config: %+v", s.frames)
+	if s.count() != 1 || len(s.snapshot()[0].Files) != 3 ||
+		s.snapshot()[0].Files[0].Name != "hf_quant_config.json" {
+		t.Fatalf("the nvfp4 set does not lead with its quant config: "+
+			"%+v", s.snapshot())
 	}
 
 	for _, container := range []string{"exl3", "nvfp4"} {
@@ -315,7 +339,7 @@ func TestQuantFormatSets(t *testing.T) {
 		p = newProposer(t, []Lane{lane("m", container, plain)},
 			map[string]protocol.ModelEntry{}, s)
 		p.scan()
-		if len(s.frames) != 0 {
+		if s.count() != 0 {
 			t.Fatalf("a marker-less directory proposed as %s", container)
 		}
 	}
@@ -329,15 +353,15 @@ func TestNoResendOfSameBytes(t *testing.T) {
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
 	p.scan()
-	if len(s.frames) != 1 {
-		t.Fatalf("the same bytes were sent %d times, want 1", len(s.frames))
+	if s.count() != 1 {
+		t.Fatalf("the same bytes were sent %d times, want 1", s.count())
 	}
 
 	writeFile(t, dir, "m.gguf", "weights-v2")
 	p.scan()
-	if len(s.frames) != 2 {
+	if s.count() != 2 {
 		t.Fatalf("changed bytes were not re-proposed (%d sends)",
-			len(s.frames))
+			s.count())
 	}
 }
 
@@ -348,14 +372,14 @@ func TestFailedSendNotRemembered(t *testing.T) {
 	p := newProposer(t, []Lane{lane("m", "gguf", dir)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 0 {
+	if s.count() != 0 {
 		t.Fatal("a failed send was counted as sent")
 	}
 
 	s.fail = nil
 	p.send = sender(s)
 	p.scan()
-	if len(s.frames) != 1 {
+	if s.count() != 1 {
 		t.Fatal("the unsent draft was not retried on the next catalog")
 	}
 }
@@ -426,7 +450,7 @@ func TestCollapseGuard(t *testing.T) {
 			Log:  slog.New(slog.NewTextHandler(&buf, nil)),
 		})
 		p.scan()
-		if len(s.frames) != 0 {
+		if s.count() != 0 {
 			t.Errorf("%s: a proposal went out for a cataloged id", name)
 		}
 		log := buf.String()

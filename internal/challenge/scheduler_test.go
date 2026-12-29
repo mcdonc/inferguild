@@ -47,10 +47,25 @@ func nodeAt(id, state string, connected bool, models ...string) hub.Node {
 		Capacity: &protocol.Capacity{Models: slots}}
 }
 
-type fakeClock struct{ t time.Time }
+// fakeClock is the scheduler's clock. Run ticks on its own
+// goroutine and reads the clock while the test advances it on the
+// test goroutine, so both sides take the mutex.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
 
-func (c *fakeClock) Now() time.Time          { return c.t }
-func (c *fakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
 
 func newTestScheduler(t *testing.T) (*Scheduler, *fakeClock) {
 	t.Helper()
