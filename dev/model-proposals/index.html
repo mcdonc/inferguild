@@ -565,6 +565,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#pull-your-model-back-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Pull your model back out
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#next" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -928,6 +939,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#pull-your-model-back-out" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Pull your model back out
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#next" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -985,6 +1007,26 @@ it. A model not yet blessed is not in the offer.</p>
 <p>The approval is not a check of your machine. The daemon already
 checked the bytes in place. The approval is the founder's word
 that the entry is right.</p>
+<h2 id="pull-your-model-back-out">Pull your model back out<a class="headerlink" href="#pull-your-model-back-out" title="Permanent link">&para;</a></h2>
+<p>You can take your own model out of the catalog.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>guild<span class="w"> </span>catalog<span class="w"> </span>delist<span class="w"> </span>qwen3-14b-q4
+</span></code></pre></div>
+<p>The hall checks that the entry came from your proposal. If it did,
+the entry leaves the Book of Rates. The nodes serving it drop it
+from the advertisement within the catalog watch's poll interval. No
+restart. In-flight work finishes. The hall also tells your connected
+nodes to drop the model from their engine config, so a restart does
+not re-propose it. The reply counts the machines it reached. The
+founder hears about it by mail, when the hall has mail set up.</p>
+<p>An entry the founder added by hand has no owner. The hall refuses
+your delist. Only the founder can remove it.</p>
+<p>A machine that was offline is not reached. When it reconnects, the
+catalog update stops it advertising the model. Its engine config
+still keeps the model, until you remove it by hand. If the delisted
+model is your last one, the config keeps it rather than leave the
+config unbootable. Drop that model by hand. A node that kept the
+model re-proposes it after a restart, like any other uncataloged
+model, and the founder decides again.</p>
 <h2 id="next">Next<a class="headerlink" href="#next" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../choosing-a-model/">Choosing a model</a></li>
