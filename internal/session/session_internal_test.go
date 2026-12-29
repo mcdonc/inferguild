@@ -112,3 +112,41 @@ func TestMapRevokeMember(t *testing.T) {
 		t.Errorf("empty RevokeMember = (%d, %v), want (0, nil)", n, err)
 	}
 }
+
+// TestMapZeroValue: the zero Map mints and looks up — the nil map
+// and the nil clock are filled on first use, the zero value's
+// promise.
+func TestMapZeroValue(t *testing.T) {
+	ctx := context.Background()
+	var s Map
+	id, err := s.Mint(ctx, "alice")
+	if err != nil {
+		t.Fatalf("zero-value Mint: %v", err)
+	}
+	if member, ok := s.Lookup(ctx, id); !ok || member != "alice" {
+		t.Errorf("zero-value Lookup = (%q, %v), want (alice, true)",
+			member, ok)
+	}
+	// A second zero value: the mint above set the first clock, so
+	// the lookup's own nil-clock fill needs its own zero value.
+	var s2 Map
+	if _, ok := s2.Lookup(ctx, "gs_nobody"); ok {
+		t.Error("the zero Map looked up a session")
+	}
+}
+
+// TestMapArgumentRefusals: the empty arguments the store refuses
+// before touching storage.
+func TestMapArgumentRefusals(t *testing.T) {
+	ctx := context.Background()
+	s := NewMap()
+	if _, err := s.Mint(ctx, ""); err == nil {
+		t.Error("Mint(\"\") succeeded, want an error")
+	}
+	if err := s.Revoke(ctx, ""); err == nil {
+		t.Error("Revoke(\"\") succeeded, want an error")
+	}
+	if _, err := s.RevokeMember(ctx, ""); err == nil {
+		t.Error("RevokeMember(\"\") succeeded, want an error")
+	}
+}

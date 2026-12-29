@@ -512,3 +512,7 @@ guild/setup_locate.go:/return dirs, truncated/
 # picks ctx.Done and the ticker at random when both are ready, and
 # no test can force the ticker side deterministically.
 internal/hub/session.go:/The session is ending/
+# internal/session: the crypto/rand.Read error arm is defensive —
+# the OS CSPRNG does not fail on a healthy system, and no test can
+# force it. The same posture as the generated layer's scan arms.
+internal/session/session.go:/session: mint: %w/

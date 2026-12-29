@@ -303,3 +303,130 @@ func TestDisableMemberSweepsSessions(t *testing.T) {
 			mt, ak, nt, st, err)
 	}
 }
+
+// The session store's transaction-internal fault paths: the arms a
+// dead context cannot reach, because the transaction's begin fails
+// first. Each fault is a broken sessions table or a refusing
+// delete trigger on a healthy store, and the act that crosses it
+// reports the fault.
+
+// refuseSessionDeletes installs a trigger that refuses every
+// delete on the sessions table.
+func refuseSessionDeletes(t *testing.T, led *ledger.Store) {
+	t.Helper()
+	ddl := "CREATE TRIGGER refuse_sessions_del BEFORE DELETE ON sessions" +
+		" BEGIN SELECT RAISE(ABORT, 'fault: session delete'); END"
+	if _, err := led.DB().Exec(ddl); err != nil {
+		t.Fatalf("install fault: %v", err)
+	}
+}
+
+func TestSessionsMintRefusesAnEmptyMember(t *testing.T) {
+	ctx := context.Background()
+	_, s := sessionStore(t)
+	if _, err := s.Mint(ctx, ""); err == nil {
+		t.Fatal("Mint(\"\") succeeded, want an error")
+	}
+}
+
+func TestSessionsMintRefusesABrokenSessionsTable(t *testing.T) {
+	ctx := context.Background()
+	led, s := sessionStore(t)
+	if _, err := led.DB().Exec("DROP TABLE sessions"); err != nil {
+		t.Fatalf("drop sessions: %v", err)
+	}
+	if _, err := s.Mint(ctx, "cy"); err == nil {
+		t.Fatal("Mint over a dropped sessions table succeeded," +
+			" want an error")
+	}
+}
+
+func TestSessionsMintRefusesACountItCannotRun(t *testing.T) {
+	ctx := context.Background()
+	led, s := sessionStore(t)
+	// The count reads the member column; without it the delete of
+	// expired rows still runs and the count fails.
+	if _, err := led.DB().Exec(
+		"ALTER TABLE sessions DROP COLUMN member",
+	); err != nil {
+		t.Fatalf("drop member column: %v", err)
+	}
+	if _, err := s.Mint(ctx, "cy"); err == nil {
+		t.Fatal("Mint without a member column succeeded, want an error")
+	}
+}
+
+func TestSessionsMintRefusesAnEvictionItCannotRun(t *testing.T) {
+	ctx := context.Background()
+	led, s := sessionStore(t)
+	// The eviction reads id_hash; rebuild the table without it so
+	// the count succeeds and the oldest-row read fails.
+	for _, stmt := range []string{
+		"CREATE TABLE sessions_no_hash (member TEXT NOT NULL," +
+			" issued TEXT NOT NULL, expires TEXT NOT NULL)",
+		"INSERT INTO sessions_no_hash SELECT member, issued, expires" +
+			" FROM sessions",
+		"DROP TABLE sessions",
+		"ALTER TABLE sessions_no_hash RENAME TO sessions",
+	} {
+		if _, err := led.DB().Exec(stmt); err != nil {
+			t.Fatalf("rebuild sessions: %v", err)
+		}
+	}
+	for i := 0; i < 5; i++ {
+		if _, err := led.DB().Exec(
+			"INSERT INTO sessions (member, issued, expires)" +
+				" VALUES ('cy', 'x', '2099-01-01T00:00:00.000000000Z')",
+		); err != nil {
+			t.Fatalf("seed session row: %v", err)
+		}
+	}
+	if _, err := s.Mint(ctx, "cy"); err == nil {
+		t.Fatal("Mint whose eviction cannot read succeeded," +
+			" want an error")
+	}
+}
+
+func TestSessionsMintRefusesAnEvictionDelete(t *testing.T) {
+	ctx := context.Background()
+	led, s := sessionStore(t)
+	for i := 0; i < 5; i++ {
+		if _, err := s.Mint(ctx, "cy"); err != nil {
+			t.Fatalf("Mint %d: %v", i, err)
+		}
+	}
+	refuseSessionDeletes(t, led)
+	if _, err := s.Mint(ctx, "cy"); err == nil {
+		t.Fatal("Mint whose eviction delete is refused succeeded," +
+			" want an error")
+	}
+}
+
+func TestSessionsRevokeRefusesABrokenDelete(t *testing.T) {
+	ctx := context.Background()
+	led, s := sessionStore(t)
+	id, err := s.Mint(ctx, "cy")
+	if err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	refuseSessionDeletes(t, led)
+	if err := s.Revoke(ctx, id); err == nil {
+		t.Fatal("Revoke over a refused delete succeeded, want an error")
+	}
+}
+
+func TestSessionsRevokeMemberRefusesABrokenDelete(t *testing.T) {
+	ctx := context.Background()
+	led, s := sessionStore(t)
+	if _, err := s.Mint(ctx, "cy"); err != nil {
+		t.Fatalf("Mint: %v", err)
+	}
+	if _, err := s.RevokeMember(ctx, ""); err == nil {
+		t.Error("RevokeMember(\"\") succeeded, want an error")
+	}
+	refuseSessionDeletes(t, led)
+	if _, err := s.RevokeMember(ctx, "cy"); err == nil {
+		t.Fatal("RevokeMember over a refused delete succeeded," +
+			" want an error")
+	}
+}
