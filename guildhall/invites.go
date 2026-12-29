@@ -11,10 +11,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -402,10 +400,8 @@ func (s *inviteSurface) draftHandler(
 		return
 	}
 	var body draftBody
-	if err := json.NewDecoder(io.LimitReader(req.Body, 1<<16)).
-		Decode(&body); err != nil {
-		http.Error(w, "the draft is one JSON object: invitee, email, "+
-			"reason", http.StatusBadRequest)
+	if !decodeBody(w, req, &body, "the draft is one JSON object: invitee, email, "+
+		"reason") {
 		return
 	}
 	body.Invitee = strings.TrimSpace(body.Invitee)

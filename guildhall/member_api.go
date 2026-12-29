@@ -198,25 +198,36 @@ func (s *memberSurface) needTokens(w http.ResponseWriter) bool {
 	return false
 }
 
-func decodeBody(w http.ResponseWriter, req *http.Request, v any) bool {
-	dec := json.NewDecoder(io.LimitReader(req.Body, 1<<16))
+// maxJSONBody is the cap on every JSON request body the hall
+// decodes (#455): one policy number, named once, so no handler
+// carries its own literal.
+const maxJSONBody = 1 << 16
+
+// decodeBody decodes the request's one JSON object into v. msg is
+// the 400's sentence: a route keeps its field-specific wording
+// while the limit stays shared (#455).
+func decodeBody(
+	w http.ResponseWriter, req *http.Request, v any, msg string,
+) bool {
+	dec := json.NewDecoder(io.LimitReader(req.Body, maxJSONBody))
 	if err := dec.Decode(v); err != nil {
-		http.Error(w, "the body is one JSON object", http.StatusBadRequest)
+		http.Error(w, msg, http.StatusBadRequest)
 		return false
 	}
 	return true
 }
 
+// decodeOptionalBody is decodeBody with the empty body allowed:
+// EOF decodes as no body, and the handler continues.
 func decodeOptionalBody(
-	w http.ResponseWriter, req *http.Request, v any,
+	w http.ResponseWriter, req *http.Request, v any, msg string,
 ) bool {
-	dec := json.NewDecoder(io.LimitReader(req.Body, 1<<16))
+	dec := json.NewDecoder(io.LimitReader(req.Body, maxJSONBody))
 	if err := dec.Decode(v); err != nil {
 		if errors.Is(err, io.EOF) {
 			return true
 		}
-		http.Error(w, "the body is one JSON object",
-			http.StatusBadRequest)
+		http.Error(w, msg, http.StatusBadRequest)
 		return false
 	}
 	return true
@@ -258,7 +269,7 @@ func (s *memberSurface) redeemHandler() http.Handler {
 			return
 		}
 		var body redeemBody
-		if !decodeBody(w, req, &body) {
+		if !decodeBody(w, req, &body, "the body is one JSON object") {
 			return
 		}
 		name := strings.TrimSpace(body.Name)
@@ -430,7 +441,7 @@ func (s *memberSurface) nodeMintHandler(
 		return
 	}
 	var body nodeMintBody
-	if !decodeOptionalBody(w, req, &body) {
+	if !decodeOptionalBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
 	nodeID, token, err := hub.NewNodeCredentials()
@@ -591,7 +602,7 @@ func (s *memberSurface) addressHandler(
 		return
 	}
 	var body addressBody
-	if !decodeBody(w, req, &body) {
+	if !decodeBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
 	addr := strings.TrimSpace(body.Address)
