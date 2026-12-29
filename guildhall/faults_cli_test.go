@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 // The CLI commands, flag validations, and the background loops
@@ -515,21 +516,24 @@ func TestBackupLoopSnapshotsAndCancels(t *testing.T) {
 	cfg := serverCfg{backupDir: dir, backupInterval: time.Hour,
 		backupKeep: 3}
 	cancel, done = startBackupLoop(led, cfg, log)
+	// The first snapshot lands asynchronously; a fixed wait for it
+	// races the snapshot, which under load can outlast any fixed
+	// delay. Poll for it with a deadline instead.
+	testutil.Poll(t, "the first snapshot to land", 5*time.Second,
+		func() bool {
+			entries, err := os.ReadDir(dir)
+			return err == nil && len(entries) > 0
+		})
 	select {
 	case <-done:
 		t.Fatal("the backup loop ended before cancel")
-	case <-time.After(100 * time.Millisecond):
+	default:
 	}
 	cancel()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("the backup loop did not end on cancel")
-	}
-	// The first snapshot landed.
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) == 0 {
-		t.Fatalf("snapshots: %v (%d)", err, len(entries))
 	}
 }
 
