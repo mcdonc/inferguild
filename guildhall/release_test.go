@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 
@@ -135,5 +134,3 @@ func TestMountReleaseChannelWithoutDirRegistersNothing(t *testing.T) {
 		t.Errorf("no-channel /guild.sh: status %d, want 404", resp.StatusCode)
 	}
 }
-
-var _ = sort.Strings
