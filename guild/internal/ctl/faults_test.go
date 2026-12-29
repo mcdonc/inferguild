@@ -211,6 +211,8 @@ func TestReplyWriteFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	close(block)
+	// Let the daemon process the failed reply write before the
+	// test ends.
 	time.Sleep(100 * time.Millisecond)
 }
 

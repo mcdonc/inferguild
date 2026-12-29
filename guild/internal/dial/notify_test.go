@@ -75,6 +75,8 @@ func TestNotifyCoalescesWhileDisconnected(t *testing.T) {
 		return capacity.Load() >= 2
 	})
 
+	// The window in which a double-send would have surfaced as a
+	// third advertisement.
 	time.Sleep(150 * time.Millisecond)
 	if got := capacity.Load(); got != 2 {
 		t.Errorf(

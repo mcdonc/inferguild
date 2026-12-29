@@ -317,7 +317,13 @@ func TestBenchFailureIsUnhealthyWhileHealthIsGreen(t *testing.T) {
 	s := engine.New(cfg)
 	stop, _ := runSupervisor(t, s)
 
-	time.Sleep(150 * time.Millisecond)
+	// The node starts unhealthy and stays so while generation is
+	// broken, so the state is not the signal: the benchmark
+	// failure's log line is.
+	testutil.Poll(t, "the benchmark failure logged", 2*time.Second,
+		func() bool {
+			return strings.Contains(logBuf.String(), "self-benchmark failed")
+		})
 	c := s.Capacity()
 	if c.State != protocol.NodeStateUnhealthy {
 		t.Errorf("state = %q, want unhealthy — generation is broken", c.State)

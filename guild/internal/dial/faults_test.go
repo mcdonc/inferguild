@@ -127,6 +127,9 @@ func TestPingSuccessKeepsConnection(t *testing.T) {
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
 	defer stop()
+	// The window: with a 10ms ping interval and MaxMisses=3, three
+	// unanswered pings would have reconnected inside 150ms.
+	// Answered pings leave no counter of their own.
 	time.Sleep(150 * time.Millisecond)
 	if n := f.conns.Load(); n != 1 {
 		t.Errorf("connections = %d, want 1 — pings are answered", n)
@@ -417,6 +420,8 @@ func TestDrainWhileDisconnected(t *testing.T) {
 		d := dial.New(deadURL())
 		done := make(chan error, 1)
 		go func() { done <- d.Run(context.Background()) }()
+		// Let the first dial fail and the backoff start before the
+		// drain lands.
 		time.Sleep(5 * time.Millisecond)
 		d.Drain()
 		select {

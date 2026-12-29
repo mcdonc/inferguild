@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -161,12 +162,6 @@ func TestCatalogChangedAbsorbsPoke(t *testing.T) {
 	p.CatalogChanged() // absorbed: the scan is running
 	close(block)
 	// The scan is a goroutine; wait for the frame to land.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if s.count() == 1 {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("the scan never proposed: %+v", s.snapshot())
+	testutil.Poll(t, "the scan to propose", 2*time.Second,
+		func() bool { return s.count() == 1 })
 }

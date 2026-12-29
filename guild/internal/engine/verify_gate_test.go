@@ -83,6 +83,8 @@ func TestSlotChurnDoesNotUnproveTheNode(t *testing.T) {
 			eng.SetSlotsBusy(0)
 		}
 		flip++
+		// The flap period is the stimulus: the gate must see the
+		// slots flip to catch the unhealthy window.
 		time.Sleep(20 * time.Millisecond)
 		if stateIs(s, protocol.NodeStateUnhealthy) {
 			unhealthy++
@@ -147,6 +149,8 @@ func TestUnverifiedBenchIsNotMeasured(t *testing.T) {
 			t.Fatalf("a refused model was asked to generate: %s", b)
 		default:
 		}
+		// The loop is the window: a refused model asked to generate
+		// would surface on the channel inside it.
 		time.Sleep(5 * time.Millisecond)
 	}
 	stop()

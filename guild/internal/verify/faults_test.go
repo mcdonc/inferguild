@@ -13,6 +13,7 @@ import (
 
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -251,14 +252,11 @@ func TestSupersededMidHash(t *testing.T) {
 	}
 	close(block)
 	// The v2 pass runs after the stalled v1; the generation moves.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	for ctx.Err() == nil {
-		if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	testutil.Poll(t, "the superseding catalog to verify", 5*time.Second,
+		func() bool {
+			_, _, ok := f.store.Verified("mock-8b-q4")
+			return ok
+		})
 	if _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
 		t.Fatal("the superseding catalog never verified")
 	}

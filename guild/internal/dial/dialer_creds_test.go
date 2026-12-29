@@ -252,6 +252,8 @@ func TestRejectedTokenIsDiscarded(t *testing.T) {
 		return f.conns.Load() >= 4
 	})
 	spent := tokens.count("spent-token")
+	// The window in which a re-hello carrying the discarded token
+	// would show up.
 	time.Sleep(200 * time.Millisecond)
 	if got := tokens.count("spent-token"); got != spent {
 		t.Errorf(

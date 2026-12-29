@@ -30,6 +30,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/mockengine"
 	"github.com/mcdonc/inferguild/internal/relay"
+	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -216,28 +217,12 @@ func startStatusStack(t *testing.T) *statusStack {
 		sock: sockSrv.Path(), srv: srv,
 		tokKey: spenderTok, earnerKey: earnerKey, stop: stop}
 
-	statusPoll(t, "node active in the registry", func() bool {
-		n, ok := h.Get(stNodeID)
-		return ok && n.Connected && n.State == protocol.NodeStateActive
-	})
+	testutil.Poll(t, "node active in the registry", 5*time.Second,
+		func() bool {
+			n, ok := h.Get(stNodeID)
+			return ok && n.Connected && n.State == protocol.NodeStateActive
+		})
 	return s
-}
-
-// statusPoll waits for cond to hold, failing the test on deadline.
-func statusPoll(
-	t *testing.T,
-	what string,
-	cond func() bool,
-) {
-	t.Helper()
-	end := time.Now().Add(5 * time.Second)
-	for time.Now().Before(end) {
-		if cond() {
-			return
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	t.Errorf("timed out waiting for %s", what)
 }
 
 func runStatusCapture(t *testing.T, args []string) (int, string) {
@@ -307,18 +292,20 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 	s := startStatusStack(t)
 
 	s.postChat(t)
-	statusPoll(
+	testutil.Poll(
 		t,
 		"the first spend entry in the journal",
+		5*time.Second,
 		func() bool {
 			bal, err := s.led.Balance(ctx, stSpender)
 			return err == nil && bal < 0
 		},
 	)
 	s.postChat(t)
-	statusPoll(
+	testutil.Poll(
 		t,
 		"the second spend entry in the journal",
+		5*time.Second,
 		func() bool {
 			e := earnedBy(t, s.led, stEarner)
 			return e >= 2
@@ -364,9 +351,10 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 
 	t.Run("CLI serving state agrees with the capacity ad", func(t *testing.T) {
 
-		statusPoll(
+		testutil.Poll(
 			t,
 			"control-socket state to agree with the registry",
+			5*time.Second,
 			func() bool {
 				resp, err := ctl.Call(s.sock, "status")
 				if err != nil || !resp.OK {

@@ -48,6 +48,7 @@ func TestCancelMidStream(t *testing.T) {
 			_ = m
 		})
 	}()
+	// Let the burst buffer before the cancel lands.
 	time.Sleep(60 * time.Millisecond)
 	cancel()
 	select {

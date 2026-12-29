@@ -29,6 +29,10 @@ func TestStampRefusesSubstitutedBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The stamp carries ctime, and a filesystem's ctime granularity
+	// can be a full second: the forged write must land in a later
+	// second than the honest stat, or the two stamps are
+	// indistinguishable.
 	time.Sleep(1500 * time.Millisecond)
 
 	forged := append([]byte("forged"), make([]byte, len(content)-6)...)

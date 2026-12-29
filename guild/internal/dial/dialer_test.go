@@ -180,6 +180,9 @@ func TestHeartbeatCadence(t *testing.T) {
 		return ok && n.State == protocol.NodeStateActive
 	})
 	first, _ := h.Get(testNodeID)
+	// The cadence is the behavior: a 25ms heartbeat must land
+	// LastSeen inside this 120ms window. Polling for the advance
+	// would drop the rate.
 	time.Sleep(120 * time.Millisecond)
 	second, _ := h.Get(testNodeID)
 	if !second.LastSeen.After(first.LastSeen) {
@@ -205,6 +208,8 @@ func TestHeartbeatCadence(t *testing.T) {
 		return ok && n.Capacity != nil && n.Capacity.GPU.Name == "slow-control"
 	})
 	a, _ := h.Get(testNodeID)
+	// The negative window: with a 10s heartbeat, no LastSeen advance
+	// may land inside 150ms.
 	time.Sleep(150 * time.Millisecond)
 	b, _ := h.Get(testNodeID)
 	if !b.LastSeen.Equal(a.LastSeen) {
@@ -241,6 +246,9 @@ func TestRetryAfterDialFailure(t *testing.T) {
 	d := dial.New(cfg)
 	stop, exitErr := runDialer(t, d)
 
+	// The retry rate is the behavior: with a 10-40ms backoff, six
+	// attempts must fit inside this window. Polling for the count
+	// would drop the rate.
 	time.Sleep(500 * time.Millisecond)
 	got := conns.Load()
 
@@ -275,6 +283,9 @@ func TestBackoffResetsAfterCleanSession(t *testing.T) {
 	d := dial.New(cfg)
 	stop, _ := runDialer(t, d)
 
+	// The window pins the reset: a clean session must not compound
+	// the backoff, so fifteen connections must fit inside 250ms.
+	// Polling for the count would drop the rate.
 	time.Sleep(250 * time.Millisecond)
 	got := f.conns.Load()
 
@@ -749,6 +760,8 @@ func TestInvalidCapacityFrameSkipped(t *testing.T) {
 				return ok && n.Connected
 			})
 
+			// The window in which an invalid frame would have been
+			// stored.
 			time.Sleep(100 * time.Millisecond)
 			if n, _ := h.Get(testNodeID); n.Capacity != nil {
 				t.Fatalf("registry stored the invalid frame: %+v", n.Capacity)
@@ -792,6 +805,8 @@ func TestRejectedFrameLogsOncePerStreak(t *testing.T) {
 		2*time.Second,
 		func() bool { return count() == 1 },
 	)
+	// The window in which a Debug-level rejection would have
+	// surfaced as an Error.
 	time.Sleep(80 * time.Millisecond)
 	if got := count(); got != 1 {
 		t.Errorf(

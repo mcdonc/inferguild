@@ -216,7 +216,8 @@ func TestBenchPausedDiscardsResult(t *testing.T) {
 	}
 	s.Pause()
 	// The handler's reply now lands on a paused supervisor: the
-	// result is dropped, not written.
+	// result is dropped, not written. The window is how long a
+	// kept result would have been written.
 	time.Sleep(200 * time.Millisecond)
 	if c := s.Capacity(); len(c.Bench) != 0 {
 		t.Errorf("bench = %v, want empty — the paused result was kept",
