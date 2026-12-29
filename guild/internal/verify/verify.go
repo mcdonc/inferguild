@@ -128,14 +128,13 @@ type Store struct {
 
 	jobs chan catalogJob // the worker's queue: full snapshots, FIFO
 
-	// closed is set by Close under mu: the store refuses new
-	// catalogs, and the worker's stamp writes stop. The daemon
-	// closes the store when its loops stop, so a pass still
-	// running at that moment banks nothing into a state dir the
-	// daemon has left (#478). The worker goroutine itself keeps
-	// running — Close silences it, it does not join it (#478
-	// review); a queued job is still applied in memory, it just
-	// banks no stamps.
+	// closed is set by Close under mu. Close silences the store
+	// rather than stopping it: the worker goroutine keeps running,
+	// a queued job is still applied in memory, and a snapshot
+	// already past the gate when Close lands is still accepted —
+	// but every stamp write after the call is suppressed, so a
+	// pass still running when the daemon's loops stop banks
+	// nothing into a state dir the daemon has left (#478).
 	closed bool
 
 	mu      sync.Mutex
