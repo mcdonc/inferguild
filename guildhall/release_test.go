@@ -100,13 +100,14 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 		t.Errorf("unlisted path: status %d, want 404", resp.StatusCode)
 	}
 
-	// The bare /release redirects to the index directory (#464).
+	// The bare /release redirects to the index directory, query
+	// and all (#464).
 	noFollow := &http.Client{
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	resp, err = noFollow.Get(srv.URL + "/release")
+	resp, err = noFollow.Get(srv.URL + "/release?x=1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +115,8 @@ func TestMountReleaseChannelServesTheStableURLs(t *testing.T) {
 	if resp.StatusCode != http.StatusMovedPermanently {
 		t.Errorf("bare /release: status %d, want 301", resp.StatusCode)
 	}
-	if loc := resp.Header.Get("Location"); loc != "/release/" {
-		t.Errorf("location %q, want /release/", loc)
+	if loc := resp.Header.Get("Location"); loc != "/release/?x=1" {
+		t.Errorf("location %q, want /release/?x=1", loc)
 	}
 }
 

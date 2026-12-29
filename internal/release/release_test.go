@@ -535,6 +535,10 @@ func TestIndexHandlerListsTheServedSet(t *testing.T) {
 		// the derived manifest and the served version
 		`<a href="manifest.json">manifest.json</a>`,
 		"v0.1.0-3-gf0a2f63",
+		// the page's stylesheet href is a walk-up, so the channel
+		// serves styled under a prefix-keeping or prefix-stripping
+		// proxy alike (#464)
+		`<link rel="stylesheet" href="../style.css">`,
 		// the listing groups the set shapes into
 		"guild bundles",
 		"guildhall bundles",
@@ -562,7 +566,9 @@ func TestIndexHandlerRedirectsAndRefuses(t *testing.T) {
 
 	// The bare path is a permanent redirect to the directory, so
 	// the page's relative links resolve against the right base.
-	resp, err := noFollow.Get(srv.URL + "/release")
+	// The query travels the redirect the way OldRouteHandler's
+	// does — the package's one shape.
+	resp, err := noFollow.Get(srv.URL + "/release?x=1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -570,8 +576,8 @@ func TestIndexHandlerRedirectsAndRefuses(t *testing.T) {
 	if resp.StatusCode != http.StatusMovedPermanently {
 		t.Errorf("bare /release: status %d, want 301", resp.StatusCode)
 	}
-	if loc := resp.Header.Get("Location"); loc != "/release/" {
-		t.Errorf("location %q, want /release/", loc)
+	if loc := resp.Header.Get("Location"); loc != "/release/?x=1" {
+		t.Errorf("location %q, want /release/?x=1", loc)
 	}
 
 	// Deeper paths are not the set's shape.

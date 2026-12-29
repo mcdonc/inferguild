@@ -39,7 +39,13 @@ func (c *Channel) IndexHandler() http.Handler {
 		}
 		switch r.URL.Path {
 		case "/release":
-			http.Redirect(w, r, "/release/", http.StatusMovedPermanently)
+			target := "/release/"
+			if q := r.URL.RawQuery; q != "" {
+				target += "?" + q
+			}
+			// The query travels the redirect the same way
+			// OldRouteHandler's does: the package's one shape.
+			http.Redirect(w, r, target, http.StatusMovedPermanently)
 		case "/release/":
 			indexPage.Execute(w, http.StatusOK, indexData{
 				// The stylesheet href is a walk-up, not the mount
@@ -124,8 +130,7 @@ func (c *Channel) indexGroups() []indexGroup {
 }
 
 // humanBytes renders a size the way a directory index would: bytes
-// under a kilobyte as-is, above it in KB, MB, GB, or TB with one
-// decimal.
+// under 1000 as-is, above it in KB, MB, GB, or TB with one decimal.
 func humanBytes(n int64) string {
 	units := []string{"B", "KB", "MB", "GB", "TB"}
 	value := float64(n)
