@@ -303,6 +303,14 @@ func TestDisableRefusesBrokenWrites(t *testing.T) {
 	mustErr(t, "disable node delete", err, "disable brin")
 
 	s = seedWide(t)
+	installFault(t, s,
+		"INSERT INTO sessions (id_hash, member, issued, expires) "+
+			"VALUES ('s_cy', 'cy', 'x', '2099-01-01T00:00:00.000000000Z')")
+	installFault(t, s, refuseDelete("sessions", "session delete"))
+	_, _, _, _, err = s.DisableMember(ctx, "cy")
+	mustErr(t, "disable session delete", err, "disable cy")
+
+	s = seedWide(t)
 	installFault(t, s, refuseUpdate("members", "mark"))
 	_, _, _, _, err = s.DisableMember(ctx, "cy")
 	mustErr(t, "disable mark", err, "mark cy disabled")

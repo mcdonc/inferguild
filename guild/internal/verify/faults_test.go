@@ -197,17 +197,28 @@ func TestQueueOverflowRefused(t *testing.T) {
 	if err := send(1); err != nil {
 		t.Fatalf("first catalog: %v", err)
 	}
+	enqueued := 1
 	var lastErr error
 	for v := 2; v < 40; v++ {
 		if err := send(v); err != nil {
 			lastErr = err
 			break
 		}
+		enqueued++
 	}
 	close(block)
 	if lastErr == nil || !strings.Contains(lastErr.Error(),
 		"queue full") {
 		t.Fatalf("overflow: %v", lastErr)
+	}
+	// The worker runs a pass for every accepted job, and the last
+	// pass banks the stamps to disk. Wait for it to drain, or the
+	// worker's stamp write races the temp-dir cleanup.
+	ctx, cancel := context.WithTimeout(context.Background(),
+		10*time.Second)
+	defer cancel()
+	if !f.store.WaitPass(ctx, uint64(enqueued-1)) {
+		t.Fatal("the verification passes never drained")
 	}
 }
 
