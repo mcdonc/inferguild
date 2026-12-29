@@ -63,6 +63,13 @@ type Config struct {
 	// is refused, and the scheduler learns from the silence.
 	Resolve func(model string) (baseURL string, ok bool)
 
+	// Key returns the credential the engine serving the dispatch's
+	// model demands (#153), or "" for none. Optional: a nil Key — or
+	// an empty answer — sends no Authorization header. The key is
+	// transport detail, stamped on the engine request and nothing
+	// else.
+	Key func(model string) string
+
 	// Verify checks the dispatch's guild signature — main wires
 	// catalog.VerifyChallenge against the pinned key's public half.
 	// Nil is the fail-closed shape, the same as a dialer with no
@@ -140,6 +147,12 @@ func (r *Runner) Run(
 			"challenge", d.Challenge, "model", d.Model)
 		return
 	}
+	// The engine's credential (#153), when the model's engine demands
+	// one. A nil Key resolver or an empty answer sends no header.
+	apiKey := ""
+	if r.cfg.Key != nil {
+		apiKey = r.cfg.Key(d.Model)
+	}
 	ctx, cancel := context.WithTimeout(ctx, r.cfg.Timeout)
 	defer cancel()
 
@@ -147,7 +160,7 @@ func (r *Runner) Run(
 		"challenge", d.Challenge, "model", d.Model, "probes", len(d.Probes))
 	results := make([]protocol.ProbeResult, 0, len(d.Probes))
 	for i := range d.Probes {
-		res := r.runProbe(ctx, baseURL, d.Model, &d.Probes[i])
+		res := r.runProbe(ctx, baseURL, apiKey, d.Model, &d.Probes[i])
 		if ctx.Err() != nil {
 			r.log.Info("challenge run abandoned",
 				"challenge", d.Challenge, "model", d.Model, "err", ctx.Err())
@@ -166,7 +179,7 @@ func (r *Runner) Run(
 
 func (r *Runner) runProbe(
 	ctx context.Context,
-	baseURL, model string,
+	baseURL, apiKey, model string,
 	p *protocol.ChallengeProbe,
 ) protocol.ProbeResult {
 	res := protocol.ProbeResult{Probe: p.ID}
@@ -182,6 +195,9 @@ func (r *Runner) runProbe(
 		return res
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
 	resp, err := r.cfg.Client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {

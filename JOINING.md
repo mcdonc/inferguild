@@ -274,12 +274,13 @@ stands in for `sha256sum`.
 The attach is the same four facts; only the path separators
 change.
 
-One requirement sits here. The daemon speaks plain HTTP to your engine and
-sends no credentials. An engine that demands an API key cannot join yet
-(#153). If yours is key-protected, exempt loopback (`127.0.0.1`) at your
-front proxy, or point the daemon at a listener that needs no key. A
-key-protected engine refuses the health check, and nothing
-attaches.
+One requirement sits here. The daemon speaks plain HTTP to your engine.
+An engine that demands an API key can join. Name the key with
+`--engine-api-key-env <VAR>`, where the variable holds the key in
+the engine's launcher. The daemon records `$VAR` in the attach config.
+It resolves the key at boot and stamps it on every engine call. The
+secret never enters the config or the advertisement. An engine with
+no key needs nothing.
 
 The one-liner runs on Linux, on Apple Silicon Macs, and on
 Windows. An Intel Mac

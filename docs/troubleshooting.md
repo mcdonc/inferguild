@@ -38,9 +38,10 @@ explains.
 
 ## Your daemon will not attach
 
-**The engine URL refuses.** Your engine must speak plain HTTP with
-no API key. Exempt loopback at your engine's front proxy, or point
-the daemon at a listener that needs no key.
+**The engine URL refuses.** Your engine may demand an API key. Name
+it with `--engine-api-key-env <VAR>`. The daemon records `$VAR` in
+the attach config and stamps it on every engine call. An open
+engine needs nothing.
 
 **The model has no container.** Every model needs `--container`,
 `--path`, and `--quant`. `--context` is read from your engine when

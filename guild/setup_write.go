@@ -80,6 +80,7 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 	identity, _ := cmd.Flags().GetString("engine-identity")
 	state, _ := cmd.Flags().GetString("state")
 	enginePath, _ := cmd.Flags().GetString("engine")
+	apiKeyEnv, _ := cmd.Flags().GetString("engine-api-key-env")
 	if id == "" {
 		setupNote("write needs --id")
 		return 2
@@ -103,6 +104,7 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 		identity:       identity,
 		state:          state,
 		enginePath:     enginePath,
+		apiKeyEnv:      apiKeyEnv,
 	})
 	if err != nil {
 		setupPrint(struct {
@@ -131,6 +133,11 @@ type writeInput struct {
 	context             int
 	engineURL, identity string
 	state, enginePath   string
+	// apiKeyEnv names the environment variable holding the engine's
+	// API key (#153). writeConfig records it as the config's
+	// $-form api_key, so the secret stays out of the file. Empty
+	// leaves any standing key in place.
+	apiKeyEnv string
 }
 
 // writeConfig is write's whole logic on one input, so tests can
@@ -147,6 +154,9 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	if cfg.Identity == "" && in.identity != "" {
 		cfg.Identity = in.identity
 		res.Warnings = append(res.Warnings, "identity set: "+in.identity)
+	}
+	if in.apiKeyEnv != "" {
+		cfg.APIKey = "$" + in.apiKeyEnv
 	}
 	pc, linked, err := readPersistedCatalog(in.state)
 	if err != nil {

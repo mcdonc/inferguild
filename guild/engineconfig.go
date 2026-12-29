@@ -34,10 +34,17 @@ import (
 // own, at Run: here the goal is a file a member can read and edit
 // without learning the Go types.
 type engineFile struct {
-	Identity string             `json:"identity"`
-	URL      string             `json:"url"`
-	Command  []string           `json:"command"` // refused: attach-only (#110)
-	Models   []engine.ModelSpec `json:"models"`
+	Identity string `json:"identity"`
+	URL      string `json:"url"`
+	// APIKey is the top-level engine credential (#153): the key every
+	// attached model resolves to unless it names its own. It may name
+	// an environment variable ($VAR), so the secret stays in the
+	// engine's own launcher. Endpoint and credential live together,
+	// here with the URL, because auth is a property of the engine
+	// process exactly like the port is.
+	APIKey  string             `json:"api_key,omitempty"`
+	Command []string           `json:"command"` // refused: attach-only (#110)
+	Models  []engine.ModelSpec `json:"models"`
 
 	// Parallel is attach mode's engine-level concurrency (#82): the
 	// slots_free the advertisement carries when the engine speaks no
@@ -102,6 +109,56 @@ func loadEngineConfig(path string) (engineFile, error) {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+// resolveAPIKeys is the runtime half of #153's credential. It returns
+// the model list with each model's api_key resolved: the model's own,
+// else the top-level one, with $VAR interpolated. A value naming an
+// unset variable refuses here, at config load — the daemon cannot
+// reach an auth'd engine without the key, and a silent empty
+// credential would surface later as a confusing 401. The on-disk
+// engineFile keeps its raw values, so a config the daemon rewrites
+// (a delist, say) carries the variable name, never the secret the
+// variable holds.
+func (f engineFile) resolveAPIKeys() ([]engine.ModelSpec, error) {
+	out := make([]engine.ModelSpec, len(f.Models))
+	for i, m := range f.Models {
+		raw := m.APIKey
+		if raw == "" {
+			raw = f.APIKey
+		}
+		key, err := interpolateAPIKey(raw)
+		if err != nil {
+			return nil, fmt.Errorf("model %q: %w", m.ID, err)
+		}
+		m.APIKey = key
+		out[i] = m
+	}
+	return out, nil
+}
+
+// interpolateAPIKey resolves one raw api_key value. $VAR is the whole
+// interpolation: the name is everything after the $, no braces, and an
+// unset or empty variable is an error. Any other value is a literal
+// key, carried as-is.
+func interpolateAPIKey(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	if !strings.HasPrefix(raw, "$") {
+		return raw, nil
+	}
+	name := raw[1:]
+	if name == "" {
+		return "", fmt.Errorf("api_key %q names no variable", raw)
+	}
+	val := os.Getenv(name)
+	if val == "" {
+		return "", fmt.Errorf(
+			"api_key %q names the variable %s, which is unset", raw, name,
+		)
+	}
+	return val, nil
 }
 
 // checkEngineHosts refuses a config url that names no host: the

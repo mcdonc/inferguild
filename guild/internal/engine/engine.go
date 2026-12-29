@@ -96,6 +96,14 @@ type ModelSpec struct {
 	// Config.URL (#81)
 	URL string `json:"url"`
 
+	// APIKey is the credential this model's engine process demands
+	// (#153), resolved at config load: the model's own api_key, else
+	// the config's top-level one, with $VAR interpolated. Empty means
+	// the engine takes no credential and the beadle stamps no header.
+	// It is transport detail, the same class as URL: it never enters
+	// the advertisement, the proposal, or any wire frame.
+	APIKey string `json:"api_key,omitempty"`
+
 	// Container is the hash lane (#89): the catalog artifact set's
 	// format the member's engine loads — "safetensors" (the index
 	// plus its shards), "rad" (one .rad container), or "gguf" (one
@@ -191,6 +199,7 @@ type Supervisor struct {
 type endpoint struct {
 	baseURL  string
 	parallel int
+	apiKey   string // the endpoint's resolved credential (#153), from its models
 	models   []ModelSpec
 }
 
@@ -202,6 +211,13 @@ type endpoint struct {
 // through. The sentinel says where the error came from — the body,
 // not the wire.
 var errEmptyBody = errors.New("empty body")
+
+// errRefusedCredentials marks an engine that answered 401 or 403
+// (#153): the member's api_key is wrong or rotated. It is its own
+// unhealthy reason, not a generic flap, because the guildhall sees
+// nothing of the engine's auth and only the member can fix it. The
+// message is what the journal and `beadle status` carry.
+var errRefusedCredentials = errors.New("engine refused credentials")
 
 // slotProbe is one endpoint's /slots answer, trimmed to the two
 // counts the daemon uses. total is the slot count: the admission
@@ -307,6 +323,7 @@ func (s *Supervisor) deriveEndpoints() []endpoint {
 			endpoint{
 				baseURL:  u,
 				parallel: s.cfg.Parallel,
+				apiKey:   m.APIKey,
 				models:   []ModelSpec{m},
 			},
 		)
@@ -393,7 +410,7 @@ func (s *Supervisor) scanEndpoints(
 ) {
 	epCounts = make(map[string]int, len(s.endpoints))
 	for _, ep := range s.endpoints {
-		sp, dev, err := s.probeEndpoint(ctx, ep.baseURL)
+		sp, dev, err := s.probeEndpoint(ctx, ep.baseURL, ep.apiKey)
 		if err != nil {
 			problems = append(
 				problems,
@@ -454,7 +471,7 @@ func (s *Supervisor) verifiedSlots(
 
 func (s *Supervisor) probeEndpoint(
 	ctx context.Context,
-	baseURL string,
+	baseURL, apiKey string,
 ) (sp slotProbe, dev gpu.Device, err error) {
 	var health struct {
 		Status string `json:"status"`
@@ -467,6 +484,7 @@ func (s *Supervisor) probeEndpoint(
 		ctx,
 		http.MethodGet,
 		baseURL+"/health",
+		apiKey,
 		&health,
 	); err != nil {
 		// The health answer is the 200 itself. The contract's table
@@ -495,6 +513,7 @@ func (s *Supervisor) probeEndpoint(
 		ctx,
 		http.MethodGet,
 		baseURL+"/slots",
+		apiKey,
 		&slots,
 	); err != nil {
 		return slotProbe{total: -1, free: -1}, dev, nil // healthy; slots unknown
@@ -510,7 +529,7 @@ func (s *Supervisor) probeEndpoint(
 
 func (s *Supervisor) getJSON(
 	ctx context.Context,
-	method, url string,
+	method, url, apiKey string,
 	out any,
 ) error {
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.RequestTimeout)
@@ -519,11 +538,18 @@ func (s *Supervisor) getJSON(
 	if err != nil {
 		return err
 	}
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
 	resp, err := s.http.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized ||
+		resp.StatusCode == http.StatusForbidden {
+		return errRefusedCredentials
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("status %s", resp.Status)
 	}

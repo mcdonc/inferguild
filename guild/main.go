@@ -169,6 +169,10 @@ func resolveDaemonOpts(cmd *cobra.Command) *daemonOpts {
 type daemonBootBits struct {
 	ident  dial.Credentials
 	engCfg engineFile
+	// models is engCfg's model list with each api_key resolved (#153):
+	// the runtime list engine.New serves from. engCfg keeps the raw
+	// config for the fields that are not per-model credentials.
+	models []engine.ModelSpec
 	store  *verify.Store
 	code   int
 }
@@ -192,6 +196,16 @@ func daemonBoot(log *slog.Logger, opts *daemonOpts) daemonBootBits {
 		log.Error("guild: the engine config", "err", err)
 		return daemonBootBits{code: 1}
 	}
+	// The credential resolution (#153): each model's api_key, else the
+	// top-level one, $VAR interpolated. A value naming an unset variable
+	// refuses the boot here — the daemon cannot reach an auth'd engine
+	// without the key, and a silent empty credential would surface later
+	// as a confusing 401.
+	models, err := engCfg.resolveAPIKeys()
+	if err != nil {
+		log.Error("guild: the engine config's api_key", "err", err)
+		return daemonBootBits{code: 1}
+	}
 	// The trust boundary (#43, §4): every configured model is gated
 	// on the signed catalog before it may load, advertise, or serve.
 	// Without a pinned key nothing can verify — a node that cannot
@@ -210,7 +224,7 @@ func daemonBoot(log *slog.Logger, opts *daemonOpts) daemonBootBits {
 	}
 	return daemonBootBits{
 		ident:  ident,
-		engCfg: engCfg, store: store,
+		engCfg: engCfg, models: models, store: store,
 	}
 }
 
@@ -229,6 +243,9 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 	engCfg, store, ident :=
 		boot.engCfg, boot.store, boot.ident
+	// models is the credential-resolved model list (#153) engine.New
+	// serves from; engCfg keeps the raw config for the rest.
+	models := boot.models
 	// The proposal lane's handle, declared before the dialer's config
 	// (the catalog gate closes over it) and built after the dialer
 	// (its Send is the dialer's Propose). Run starts below, after the
@@ -252,7 +269,7 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	sup := engine.New(engine.Config{
 		Identity: engCfg.Identity,
 		URL:      engCfg.URL,
-		Models:   engCfg.Models,
+		Models:   models,
 		// #82: the attach engine's concurrency, the no-/slots fallback
 		Parallel: engCfg.Parallel,
 		// §3's gpu object: engine device, OS label, honest VRAM
@@ -268,7 +285,11 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	// answer becomes guild stream events. The advertisement's
 	// queue.depth is the session's live job count, stamped per
 	// frame where the count lives (dial.session).
-	runner := jobs.New(jobs.Config{Resolve: sup.EngineURL, Log: log})
+	runner := jobs.New(jobs.Config{
+		Resolve: sup.EngineURL,
+		Key:     sup.EngineKey,
+		Log:     log,
+	})
 	// The challenge runner (#91, §9): the guildhall's signed probe
 	// sets — logprob captures and canary completions — answered
 	// through the engine's OpenAI surface, over the same model→URL
@@ -277,6 +298,7 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	// the guildhall's to mint, never this side's to claim.
 	challenger := challenge.New(challenge.Config{
 		Resolve: sup.EngineURL,
+		Key:     sup.EngineKey,
 		Verify: func(d *protocol.ChallengeDispatch) error {
 			return catalog.VerifyChallenge(d, store.PublicKey())
 		},

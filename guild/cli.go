@@ -225,6 +225,9 @@ fresh identity even when one stands.`,
 	cmd.Flags().String("engine-identity", "",
 		"the engine's label, when the config does not carry one yet "+
 			"(default: attached)")
+	cmd.Flags().String("engine-api-key-env", "",
+		"name of the environment variable holding the engine's API key "+
+			"(#153); stored as $VAR so the secret stays out of the config")
 	cmd.Flags().String("model", "",
 		"the model this engine serves (one per run; the config keeps "+
 			"prior models)")

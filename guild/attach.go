@@ -75,6 +75,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	gpuBackend, _ := cmd.Flags().GetString("gpu-backend")
 	gpuMemoryModel, _ := cmd.Flags().GetString("gpu-memory-model")
 	gpuVRAM, _ := cmd.Flags().GetInt("gpu-vram")
+	apiKeyEnv, _ := cmd.Flags().GetString("engine-api-key-env")
 	hall, _ := cmd.Flags().GetString("hall")
 	if enginePath == "" {
 		enginePath = filepath.Join(state, "engine.json")
@@ -91,7 +92,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 
 	if code := attachConfig(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, state, enginePath, gpuIntake{
+		path, file, quant, context, state, enginePath, apiKeyEnv, gpuIntake{
 			name:        gpuName,
 			backend:     gpuBackend,
 			memoryModel: gpuMemoryModel,
@@ -123,7 +124,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 func attachConfig(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, file, quant string,
-	context int, state, enginePath string, gpu gpuIntake,
+	context int, state, enginePath, apiKeyEnv string, gpu gpuIntake,
 ) int {
 	// The trim happens once, here: both intake halves write the
 	// config's URL in the same shape — every trailing slash goes,
@@ -169,13 +170,13 @@ func attachConfig(
 		return 0
 	}
 	return attachNewModel(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, state, enginePath, gpu)
+		path, file, quant, context, state, enginePath, apiKeyEnv, gpu)
 }
 
 func attachNewModel(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, file, quant string,
-	context int, state, enginePath string, gpu gpuIntake,
+	context int, state, enginePath, apiKeyEnv string, gpu gpuIntake,
 ) int {
 	if engineURL == "" {
 		log.Error("guild: attach needs --engine-url — the guild meters an " +
@@ -207,6 +208,7 @@ func attachNewModel(
 		identity:       identity,
 		state:          state,
 		enginePath:     enginePath,
+		apiKeyEnv:      apiKeyEnv,
 	})
 	if err != nil {
 		log.Error("guild: attach", "err", err)

@@ -215,6 +215,19 @@ model. The proposal the founder sees carries no files: quant and
 context are the whole draft, and both are still required. The
 box's gpu goes out in the node's advertisement, not the draft.
 
+## Key-protected engines
+
+An engine that demands an API key joins the same way. Name the key
+with ` + "`--engine-api-key-env <VAR>`" + `. The variable holds the key in the
+engine's launcher. The config records ` + "`$VAR`" + `, so the secret stays
+off the command line and out of the file.
+
+The probe and the context derivation do not carry the key. They
+will not reach a protected engine on their own. Read the model id
+and the context from the engine's admin, and state ` + "`--context`" + ` on
+the attach. The daemon resolves the key at boot and stamps it on
+every engine call.
+
 ## 6. Add or correct models
 
     guild setup write --id <id> \

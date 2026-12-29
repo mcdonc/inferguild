@@ -113,6 +113,9 @@ func newSetupWriteCmd() *cobra.Command {
 	cmd.Flags().String("engine-url", "", "the engine's base URL")
 	cmd.Flags().String("engine-identity", "",
 		"the engine's label, when the config does not carry one yet")
+	cmd.Flags().String("engine-api-key-env", "",
+		"name of the environment variable holding the engine's API key "+
+			"(#153); stored as $VAR so the secret stays out of the config")
 	cmd.Flags().String("state", defaultStateDir(), "the state directory")
 	cmd.Flags().String("engine", "",
 		"the engine config path (default <state>/engine.json)")

@@ -152,6 +152,24 @@ gpu facts, and the OS probe never labels a node that states one.
 A URL that stops answering drops its own ids
 from the advertisement, and the node goes unhealthy with it.
 
+An engine may demand a credential. The config carries it as
+`api_key`, the same class as the url: transport detail that stays
+on the node. A top-level `api_key` covers every model, and a model
+may name its own for a process that demands a different key. The
+value may name an environment variable, `$LLAMA_KEY`. The secret
+then stays in the engine's launcher, and the config carries the
+name. The installer records the variable with `--engine-api-key-env`.
+The daemon resolves the key at config load and stamps it as
+`Authorization: Bearer` on every engine call. A variable that names
+nothing refuses the boot. The key appears in no advertisement, no
+proposal, and no guildhall store.
+
+One caveat is the member's to weigh. The engine cannot tell the
+member's own calls from guild calls. Both carry the same key. An
+engine that rate-limits per key makes personal use and guild load
+contend above the slot layer. The TTFT contention probe still
+catches the squeeze.
+
 The installer runs on Linux and on Apple Silicon Macs (#107): a Mac
 attaches its own engine (llama-server, Ollama, oMLX) and runs the
 daemon as a LaunchDaemon. Intel Macs are refused at the door. The
