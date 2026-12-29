@@ -63,4 +63,14 @@ func TestEngineHostNoHostRefusal(t *testing.T) {
 		!strings.Contains(err.Error(), "names no host") {
 		t.Fatalf("a broken url loaded clean: %v", err)
 	}
+
+	// A per-model url that names no host refuses the same way.
+	perModel := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8098",` +
+		`"models":[{"id":"m","container":"gguf","path":"/srv/m",` +
+		`"quant":"q4_0","context":8192,"url":"http://"}]}`
+	path = writeHostConfig(t, dir, "permodel.json", perModel)
+	if _, err := loadEngineConfig(path); err == nil ||
+		!strings.Contains(err.Error(), "names no host") {
+		t.Fatalf("a hostless per-model url loaded clean: %v", err)
+	}
 }
