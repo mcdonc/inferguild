@@ -18,8 +18,8 @@ func TestUnknownContainerRefused(t *testing.T) {
 	p := newProposer(t, []Lane{lane("m", "zip", dir)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 0 {
-		t.Fatalf("unknown container proposed: %+v", s.frames)
+	if s.count() != 0 {
+		t.Fatalf("unknown container proposed: %+v", s.snapshot())
 	}
 }
 
@@ -32,8 +32,8 @@ func TestZeroByteShardRefused(t *testing.T) {
 	p := newProposer(t, []Lane{lane("m", "gguf", dir)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 0 {
-		t.Fatalf("zero-byte shard proposed: %+v", s.frames)
+	if s.count() != 0 {
+		t.Fatalf("zero-byte shard proposed: %+v", s.snapshot())
 	}
 }
 
@@ -49,8 +49,8 @@ func TestBrokenSymlinkStatFails(t *testing.T) {
 	p := newProposer(t, []Lane{lane("m", "gguf", dir)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 0 {
-		t.Fatalf("broken symlink proposed: %+v", s.frames)
+	if s.count() != 0 {
+		t.Fatalf("broken symlink proposed: %+v", s.snapshot())
 	}
 }
 
@@ -65,8 +65,8 @@ func TestHashFailureRefused(t *testing.T) {
 		return "", errors.New("disk gone")
 	}
 	p.scan()
-	if len(s.frames) != 0 {
-		t.Fatalf("failed hash proposed: %+v", s.frames)
+	if s.count() != 0 {
+		t.Fatalf("failed hash proposed: %+v", s.snapshot())
 	}
 }
 
@@ -82,8 +82,8 @@ func TestMarkerSetAmbiguousRefused(t *testing.T) {
 	p := newProposer(t, []Lane{lane("m", "exl3", dir)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 0 {
-		t.Fatalf("ambiguous marker set proposed: %+v", s.frames)
+	if s.count() != 0 {
+		t.Fatalf("ambiguous marker set proposed: %+v", s.snapshot())
 	}
 }
 
@@ -111,8 +111,8 @@ func TestSafetensorsIndexFaults(t *testing.T) {
 	p := newProposer(t, []Lane{lane("m", "safetensors", dir)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 0 {
-		t.Fatalf("unreadable index proposed: %+v", s.frames)
+	if s.count() != 0 {
+		t.Fatalf("unreadable index proposed: %+v", s.snapshot())
 	}
 	// The index is not JSON.
 	dir = t.TempDir()
@@ -121,8 +121,8 @@ func TestSafetensorsIndexFaults(t *testing.T) {
 	p = newProposer(t, []Lane{lane("m", "safetensors", dir)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 0 {
-		t.Fatalf("garbage index proposed: %+v", s.frames)
+	if s.count() != 0 {
+		t.Fatalf("garbage index proposed: %+v", s.snapshot())
 	}
 	// The index names no shards.
 	dir = t.TempDir()
@@ -132,8 +132,8 @@ func TestSafetensorsIndexFaults(t *testing.T) {
 	p = newProposer(t, []Lane{lane("m", "safetensors", dir)},
 		map[string]protocol.ModelEntry{}, s)
 	p.scan()
-	if len(s.frames) != 0 {
-		t.Fatalf("empty index proposed: %+v", s.frames)
+	if s.count() != 0 {
+		t.Fatalf("empty index proposed: %+v", s.snapshot())
 	}
 }
 
@@ -163,10 +163,10 @@ func TestCatalogChangedAbsorbsPoke(t *testing.T) {
 	// The scan is a goroutine; wait for the frame to land.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(s.frames) == 1 {
+		if s.count() == 1 {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("the scan never proposed: %+v", s.frames)
+	t.Fatalf("the scan never proposed: %+v", s.snapshot())
 }

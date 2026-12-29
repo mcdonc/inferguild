@@ -555,7 +555,11 @@ func TestAStrayNodeFrameIsIgnored(t *testing.T) {
 
 func TestAFloodedBufferKillsTheJob(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.JobTimeout = 10 * time.Second
+		// The timeout must outlast the cancel deadline at the end
+		// of this test. Otherwise the timeout path can issue the
+		// JobCancel this test waits for, and the test passes with
+		// the overflow kill broken.
+		cfg.JobTimeout = 60 * time.Second
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
@@ -598,9 +602,14 @@ func TestAFloodedBufferKillsTheJob(t *testing.T) {
 	if _, err := conn.Write([]byte(head + body)); err != nil {
 		t.Fatal(err)
 	}
+	// The kill itself is deterministic: the event buffer fills on
+	// bytes, not on the clock. The deadline is wide because the
+	// race detector slows the flood about twentyfold — under a
+	// second without -race, eight to ten with it — and a slow
+	// runner still has to see the cancel inside the bound.
 	select {
 	case <-cancelled:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the flooded job was never cancelled at the node")
 	}
 }
