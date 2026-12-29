@@ -15,3 +15,8 @@ tagged `vX.Y.Z`.
   `guild`'s state-dir probe uses a create-and-remove check), and
   the docs' platform lists and download instructions cover
   Windows.
+- The release channel's index page (#464): `GET /release/` lists
+  every artifact the channel serves. The listing covers the guild
+  and guildhall bundles per platform, the checksums, the version
+  stamp, and the trust root. Each entry links to its file. The
+  bare `/release` redirects to the index.

@@ -1,8 +1,9 @@
 // Package release is the guildhall's release channel (issue #54):
 // it serves the artifact set CI produced — the guild and guildhall
 // binaries per GOOS/GOARCH, and their checksums — at
-// stable URLs. Attach-only (#110): the set is serving binaries; no
-// engine bundles exist.
+// stable URLs. The set's index page (#464) lists what the channel
+// serves at the bare /release. Attach-only (#110): the set is
+// serving binaries; no engine bundles exist.
 //
 // The integrity rule is boot-time and total: Open verifies the whole
 // directory before the guildhall serves a byte of it. Every listed
@@ -67,10 +68,12 @@ type Channel struct {
 }
 
 // artifact is one servable file: a whitelist entry pinned by
-// SHA256SUMS at Open time, or one of the metadata files.
+// SHA256SUMS at Open time, or one of the metadata files. The size
+// is the boot-time stat the index page (#464) lists.
 type artifact struct {
 	path    string
 	modtime time.Time
+	size    int64
 }
 
 // Open reads, verifies, and indexes the release dir. Every failure
@@ -428,7 +431,11 @@ func statArtifact(dir, name string) (artifact, error) {
 	if err != nil {
 		return artifact{}, fmt.Errorf("release: %s: %w", name, err)
 	}
-	return artifact{path: filepath.Join(dir, name), modtime: st.ModTime()}, nil
+	return artifact{
+		path:    filepath.Join(dir, name),
+		modtime: st.ModTime(),
+		size:    st.Size(),
+	}, nil
 }
 
 func sumsNames() []string {

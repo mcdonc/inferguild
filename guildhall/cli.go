@@ -492,7 +492,8 @@ func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 		"",
 		"path to the staged release dir (guild tarballs per platform, "+
 			"SHA256SUMS, the pinned public key, guild.version; enables the "+
-			"release channel: /release/<file> at stable URLs. "+
+			"release channel: an index at /release/ and /release/<file> at "+
+			"stable URLs. "+
 			"Integrity is checksum coverage at boot — the set's provenance "+
 			"lives in wherever it came from (a Nix closure, or your staging)",
 	)

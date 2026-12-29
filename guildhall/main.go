@@ -32,7 +32,8 @@
 // backend, SHA256SUMS) that is verified whole at boot — checksum
 // coverage, no signature; the set's provenance lives in its source
 // (a Nix closure or the operator's staging) — and served at stable
-// URLs (/release/<file> and /release/manifest.json) — the recipe
+// URLs (/release/<file> and /release/manifest.json), with an index
+// page at /release/ listing the set (#464) — the recipe
 // pointer beside them (#148). guild.sh is retired (#242): the
 // binary the member runs `guild attach` from is the installer.
 // #90 adds the challenge
@@ -506,6 +507,12 @@ func mountReleaseChannel(
 		return
 	}
 	mux.Handle("/release/{file}", rel.Handler())
+	// The index (#464): the bare /release redirects to the
+	// directory and the directory renders the listing of the
+	// served set. The {file} route keeps the whitelist for the
+	// artifacts themselves.
+	mux.Handle("/release", rel.IndexHandler())
+	mux.Handle("/release/", rel.IndexHandler())
 	// The agent recipe (#148): the canonical intake walkthrough,
 	// versioned with the guild this channel serves — the invite
 	// mail carries the pointer, never the recipe.
@@ -558,7 +565,8 @@ func openRelease(cfg serverCfg) (*release.Channel, error) {
 	fmt.Fprintf(
 		os.Stderr,
 		"guildhall: release channel open: %s (serving "+
-			"/release/<file>; the set matched its checksums at boot)\n",
+			"/release/ and /release/<file>; the set matched its "+
+			"checksums at boot)\n",
 		cfg.releaseDir,
 	)
 	return ch, nil
@@ -568,7 +576,7 @@ func releaseNote(rel *release.Channel) string {
 	if rel == nil {
 		return ""
 	}
-	return "release channel at GET /release/<file>"
+	return "release channel at GET /release/ (index) and /release/<file>"
 }
 
 func accountNote(memberTokens membertoken.Store) string {

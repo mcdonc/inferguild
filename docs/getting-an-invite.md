@@ -48,7 +48,8 @@ You are a member now.
 ## Get the guild binary
 
 The member verbs live in the `guild` binary. The hall serves a
-release set under `/release`. The set holds one `guild` and one
+release set under `/release`. The index page at `/release/` lists
+it. The set holds one `guild` and one
 `guildhall` tarball per platform, plus the `SHA256SUMS` checksum
 file. Linux x86, Linux ARM, Apple Silicon Macs, and Windows x86
 and ARM machines get a tarball. An Intel Mac does not.
