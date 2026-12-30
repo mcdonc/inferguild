@@ -402,6 +402,8 @@ func TestMail(t *testing.T) {
 		"http://127.0.0.1:8080/invite/inv_ABCDEFGHIJ",
 		"http://127.0.0.1:8080/guild-recipe",
 		"agent recipe",
+		"The guild's docs live at:",
+		"https://mcdonc.github.io/inferguild",
 		"4 July 2025",
 	} {
 		if !strings.Contains(body, want) {
