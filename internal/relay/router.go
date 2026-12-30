@@ -1,8 +1,9 @@
 package relay
 
 import (
+	"cmp"
 	"net/http"
-	"sort"
+	"slices"
 
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/protocol"
@@ -291,23 +292,26 @@ func (r *Relay) pickPinned(
 // discounted node still routes when it is the only candidate, and
 // a node missing from the weight map weighs neutral — unproven is
 // not untrustworthy. The comparator is a total order — registry
-// ids are unique — so sort.Slice's instability cannot change the
+// ids are unique — so slices.SortFunc's instability cannot change the
 // result; keep it that way.
 func (r *Relay) orderCandidates(
 	nodes []hub.Node, model string, routine map[string]bool,
 ) {
 	weights := r.placementWeights()
-	sort.Slice(nodes, func(i, j int) bool {
-		ri, rj := routine[nodes[i].ID], routine[nodes[j].ID]
-		if ri != rj {
-			return rj // the steady first; the routine rejecters sink
+	slices.SortFunc(nodes, func(a, b hub.Node) int {
+		ra, rb := routine[a.ID], routine[b.ID]
+		if ra != rb {
+			if ra {
+				return 1 // the steady first; the routine rejecters sink
+			}
+			return -1
 		}
-		ki := benchOf(nodes[i], model) * weightOf(weights, nodes[i].ID)
-		kj := benchOf(nodes[j], model) * weightOf(weights, nodes[j].ID)
-		if ki != kj {
-			return ki > kj
+		ka := benchOf(a, model) * weightOf(weights, a.ID)
+		kb := benchOf(b, model) * weightOf(weights, b.ID)
+		if ka != kb {
+			return cmp.Compare(kb, ka)
 		}
-		return nodes[i].ID < nodes[j].ID
+		return cmp.Compare(a.ID, b.ID)
 	})
 }
 

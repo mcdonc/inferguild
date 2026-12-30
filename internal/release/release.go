@@ -24,6 +24,7 @@
 package release
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -33,7 +34,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -231,7 +232,7 @@ func dirFileNames(dir string) ([]string, error) {
 		}
 		names = append(names, e.Name())
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	return names, nil
 }
 
@@ -422,7 +423,9 @@ func parseGuildNames(sums map[string]string) []bundleRef {
 }
 
 func sortRefs(refs []bundleRef) {
-	sort.Slice(refs, func(i, j int) bool { return refs[i].File < refs[j].File })
+	slices.SortFunc(refs, func(a, b bundleRef) int {
+		return cmp.Compare(a.File, b.File)
+	})
 }
 
 func statArtifact(dir, name string) (artifact, error) {
@@ -446,7 +449,7 @@ func mapKeys(sums map[string]string) []string {
 	for name := range sums {
 		names = append(names, name)
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	return names
 }
 

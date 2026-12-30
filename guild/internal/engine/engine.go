@@ -26,6 +26,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,7 +34,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -374,7 +375,7 @@ func (s *Supervisor) probe(ctx context.Context) {
 	if len(problems) > 0 {
 		s.bench, s.benchOK, s.benchErr = nil, false, ""
 	}
-	changed := !equalModels(s.models, models) || s.device != device ||
+	changed := !slices.Equal(s.models, models) || s.device != device ||
 		s.engineVersion != version
 	// A moved verified set invalidates the benchmark too (#43): the
 	// rates measured the verified set as it was — a model that just
@@ -387,7 +388,12 @@ func (s *Supervisor) probe(ctx context.Context) {
 	// keying, a serving node flaps unhealthy under load: every slot
 	// movement would drop the bench, recompute would read "not yet
 	// passed", and §3 would bar routing until the re-bench landed.
-	if !equalModelIdentity(s.models, models) || s.device != device {
+	if !slices.EqualFunc(
+		s.models, models,
+		func(a, b protocol.ModelSlot) bool {
+			return a.ID == b.ID && a.Digest == b.Digest
+		},
+	) || s.device != device {
 		s.bench, s.benchOK, s.benchErr = nil, false, ""
 	}
 	s.models = models
@@ -456,9 +462,11 @@ func (s *Supervisor) scanEndpoints(
 			models,
 			s.verifiedSlots(sp.free, ep.parallel, ep.models)...)
 	}
-	sort.Slice(
+	slices.SortFunc(
 		models,
-		func(i, j int) bool { return models[i].ID < models[j].ID },
+		func(a, b protocol.ModelSlot) int {
+			return cmp.Compare(a.ID, b.ID)
+		},
 	)
 	return models, problems, device, epCounts
 }
@@ -623,7 +631,7 @@ func (s *Supervisor) recompute(contentChanged bool) {
 	paused := s.paused
 	s.mu.Unlock()
 
-	if !equalStrings(problems, prevProblems) {
+	if !slices.Equal(problems, prevProblems) {
 		switch {
 		case alarm:
 			s.log.Error(

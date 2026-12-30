@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -95,7 +95,7 @@ func (f *fakeRates) Entries() []protocol.ModelEntry {
 	for id := range f.entries {
 		ids = append(ids, id)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	out := make([]protocol.ModelEntry, 0, len(ids))
 	for _, id := range ids {
 		e := f.entries[id]

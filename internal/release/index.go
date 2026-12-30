@@ -11,7 +11,7 @@ import (
 	"embed"
 	"fmt"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/mcdonc/inferguild/internal/web"
@@ -93,7 +93,7 @@ func (c *Channel) indexGroups() []indexGroup {
 	for name := range c.artifacts {
 		names = append(names, name)
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 
 	var guild, hall, rest []indexRow
 	for _, name := range names {

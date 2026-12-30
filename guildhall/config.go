@@ -32,7 +32,7 @@ package main
 import (
 	"fmt"
 	"os"
-	"sort"
+	"slices"
 
 	"github.com/spf13/pflag"
 	"gopkg.in/yaml.v3"
@@ -77,7 +77,7 @@ func applyConfigFile(
 	for key := range nodes {
 		keys = append(keys, key)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	for _, key := range keys {
 		if explicit[key] {
 			continue

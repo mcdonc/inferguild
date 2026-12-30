@@ -3,6 +3,8 @@ package relay
 import (
 	"math"
 	"testing"
+
+	"github.com/mcdonc/inferguild/internal/hub"
 )
 
 // TestWeightOfDefensivePaths pins the weight read's contract
@@ -44,5 +46,27 @@ func TestWeightOfDefensivePaths(t *testing.T) {
 
 	if got := weightOf(nil, "anything"); got != 1 {
 		t.Errorf("weightOf(nil, ...) = %v, want 1", got)
+	}
+}
+
+// TestOrderCandidatesSinksRoutine pins #276's sink arm in both
+// call directions: the routine rejecter ends up behind the steady
+// node no matter which one arrives first. The routing tests reach
+// only one of the comparator's two routine arms; this covers both.
+func TestOrderCandidatesSinksRoutine(t *testing.T) {
+	r := &Relay{}
+	routine := map[string]bool{"n_routine": true}
+	for _, in := range [][]hub.Node{
+		{{ID: "n_steady"}, {ID: "n_routine"}},
+		{{ID: "n_routine"}, {ID: "n_steady"}},
+	} {
+		r.orderCandidates(in, "m", routine)
+		if in[0].ID != "n_steady" || in[1].ID != "n_routine" {
+			t.Fatalf(
+				"orderCandidates = [%s %s], want the routine rejecter "+
+					"sunk behind the steady node",
+				in[0].ID, in[1].ID,
+			)
+		}
 	}
 }

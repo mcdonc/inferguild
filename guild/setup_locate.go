@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/mcdonc/inferguild/guild/internal/propose"
@@ -302,7 +302,7 @@ func walkDirs(
 	if err != nil {
 		return dirs, truncated
 	}
-	sort.Strings(dirs)
+	slices.Sort(dirs)
 	return dirs, truncated
 }
 

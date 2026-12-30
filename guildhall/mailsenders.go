@@ -14,7 +14,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -112,7 +112,7 @@ func (m *mailSenders) stop(limit time.Duration) {
 	for kind := range m.inflight {
 		kinds = append(kinds, kind)
 	}
-	sort.Strings(kinds)
+	slices.Sort(kinds)
 	var parts []string
 	for _, kind := range kinds {
 		if n := m.inflight[kind]; n > 0 {

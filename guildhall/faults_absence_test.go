@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -510,7 +510,7 @@ func TestAbsenceCatalogIDsOf(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := catalogIDsOf(svc)()
-	sort.Strings(got)
+	slices.Sort(got)
 	if !reflect.DeepEqual(got, []string{"m-a", "m-b"}) {
 		t.Fatalf("ids %v", got)
 	}

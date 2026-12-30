@@ -18,7 +18,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
@@ -210,7 +210,7 @@ func PruneSnapshots(dir string, keep int) error {
 	if len(files) <= keep {
 		return nil
 	}
-	sort.Strings(files)
+	slices.Sort(files)
 	for _, f := range files[:len(files)-keep] {
 		if err := os.Remove(f); err != nil {
 			return fmt.Errorf("ledger: prune %s: %w", f, err)

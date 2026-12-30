@@ -31,7 +31,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -143,7 +143,7 @@ func parseMemberConfig(data []byte, path string) (*memberConfig, error) {
 	for key := range nodes {
 		keys = append(keys, key)
 	}
-	sort.Strings(keys)
+	slices.Sort(keys)
 	for _, key := range keys {
 		node := nodes[key]
 		if !knownMemberConfigKey(key) {
