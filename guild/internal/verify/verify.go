@@ -128,6 +128,15 @@ type Store struct {
 
 	jobs chan catalogJob // the worker's queue: full snapshots, FIFO
 
+	// closed is set by Close under mu. Close silences the store
+	// rather than stopping it: the worker goroutine keeps running,
+	// a queued job is still applied in memory, and a snapshot
+	// already past the gate when Close lands is still accepted —
+	// but every stamp write after the call is suppressed, so a
+	// pass still running when the daemon's loops stop banks
+	// nothing into a state dir the daemon has left (#478).
+	closed bool
+
 	mu      sync.Mutex
 	gen     uint64        // bumps when the verified set moves
 	passes  uint64        // bumps when the worker finishes a pass
@@ -251,6 +260,25 @@ func New(cfg Config) (*Store, error) {
 	return s, nil
 }
 
+// Close stops the store's writes. It refuses catalogs that arrive
+// after the call, and every stamp write after it is suppressed: a
+// pass still in flight finishes its checks and moves the in-memory
+// sets, but banks no stamps. (A snapshot already past the gate when
+// Close lands can still be accepted and applied in memory; only its
+// stamp write is suppressed.) The worker goroutine is not joined —
+// it drains whatever is queued and then parks until the process
+// exits; Close silences it rather than stopping it, because joining
+// it would make shutdown wait out a possibly-gigabyte hash in
+// flight. The daemon closes the store when its loops stop, so the
+// last persist cannot land in a state dir the daemon has left
+// (#478) — in the tests that run the daemon in-process, that late
+// write races the temp dir's cleanup.
+func (s *Store) Close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+}
+
 // SetCatalog accepts or refuses one full catalog snapshot (§4's
 // catalog.update payload). The signature is checked here, against
 // the pinned key, and the version against monotonicity — an
@@ -286,6 +314,8 @@ func (s *Store) SetCatalog(
 	s.mu.Lock()
 	refuse := ""
 	switch {
+	case s.closed:
+		refuse = "the store is closed"
 	case version < 1:
 		refuse = "catalog versions start at 1"
 	case s.version > version:
@@ -392,6 +422,10 @@ func (s *Store) apply(job catalogJob) {
 	s.mu.Lock()
 	superseded := job.version < s.version ||
 		(job.version == s.version && job.signature != s.signature)
+	// The accepted version is read under the same lock as the
+	// superseded check: the log line below runs after the unlock,
+	// and SetCatalog moves version under mu (#478 review).
+	accepted := s.version
 	if !superseded {
 		if !sameVerified(s.verified, verified) {
 			s.gen++
@@ -418,7 +452,7 @@ func (s *Store) apply(job catalogJob) {
 
 	if superseded {
 		s.log.Info("catalog pass superseded; results dropped",
-			"catalog_version", job.version, "accepted_version", s.version)
+			"catalog_version", job.version, "accepted_version", accepted)
 		return
 	}
 	s.log.Info("catalog verified",

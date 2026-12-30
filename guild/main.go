@@ -246,6 +246,12 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	// models is the credential-resolved model list (#153) engine.New
 	// serves from; engCfg keeps the raw config for the rest.
 	models := boot.models
+	// The store's worker can still be mid-pass when the loops
+	// stop, and a finished pass banks its stamps into the state
+	// dir. The store closes as runDaemon returns — after
+	// waitShutdown has stopped the loops — so the last persist
+	// cannot land in a state dir the daemon has left (#478).
+	defer store.Close()
 	// The proposal lane's handle, declared before the dialer's config
 	// (the catalog gate closes over it) and built after the dialer
 	// (its Send is the dialer's Propose). Run starts below, after the

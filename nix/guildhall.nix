@@ -35,6 +35,39 @@ buildGoModule {
     "-X main.version=${version}"
   ];
 
+  # The check phase tees the suite's full output into
+  # go-test-output.log in the build directory, as well as into the
+  # build log: nix shows only the last 25 log lines of a failed
+  # build, and the suite's fault-injection noise buries the failing
+  # test's name (issue #478). On failure a digest prints last, so
+  # it survives the truncation, and CI's flake job builds with
+  # --keep-failed and dumps the full file from the kept build
+  # directory.
+  checkPhase = ''
+    runHook preCheck
+    # We do not set trimpath for tests, in case they reference test assets
+    export GOFLAGS=''${GOFLAGS//-trimpath/}
+
+    # The loop stays out of a pipeline: a pipe runs its left side
+    # in a subshell, and the status captured there never reaches
+    # the shell below.
+    status=0
+    for pkg in $(getGoDirs test); do
+      buildGoDir test "$pkg" || status=$?
+    done > go-test-output.log 2>&1
+    cat go-test-output.log
+
+    if [ "$status" != "0" ]; then
+      echo "===== failing-test digest (full output: go-test-output.log) ====="
+      grep -E '^( *--- FAIL|panic:|FAIL)' go-test-output.log | tail -8
+      grep -E '^ +[^ ].*_test\.go:[0-9]+:' go-test-output.log | tail -12
+      echo "===== end of digest ====="
+      exit "$status"
+    fi
+
+    runHook postCheck
+  '';
+
   vendorHash = "sha256-C7h7hOxpHXcbnJpKRn0vh35vS/iG3kuV33QToAoVCSM=";
 
   # The stamping rev, for consumers that want it declaratively

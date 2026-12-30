@@ -5,8 +5,10 @@ package verify_test
 // re-hashes and refuses, a refused pass keeps the banked stamps
 // for the next restart, a substituted file still misses on the
 // kernel identity, a stamp file that does not load is a miss and
-// never a refusal, and the hashing window names itself in the
-// journal before the first byte is read.
+// never a refusal, the hashing window names itself in the
+// journal before the first byte is read, and a store the daemon
+// closed banks nothing — a pass still in flight at close writes
+// no stamps (#478).
 
 import (
 	"context"
@@ -17,7 +19,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -334,4 +338,74 @@ func readStamps(t *testing.T, path string) persistedStamps {
 		t.Fatalf("the stamp file is not valid JSON: %v", err)
 	}
 	return doc
+}
+
+// TestClosedStoreBanksNothing pins #478's daemon-side half: the
+// daemon closes the store when its loops stop, and a pass still
+// in flight at that moment finishes without banking its stamps —
+// the stamp file never appears in a state dir the daemon has left
+// — and the closed store refuses the next catalog.
+func TestClosedStoreBanksNothing(t *testing.T) {
+	f := newFixture(t)
+
+	// A hash that holds the worker's pass mid-flight until the
+	// test releases it: Close lands while the pass runs.
+	blocked := &blockHash{
+		release: make(chan struct{}),
+		entered: make(chan struct{}, 1),
+	}
+	store, err := verify.New(verify.Config{
+		KeyPath:   f.keyPath,
+		Models:    f.models(),
+		StampPath: f.stampPath,
+		Hash:      blocked.hash,
+		Log:       discardLogger(),
+	})
+	if err != nil {
+		t.Fatalf("verify.New: %v", err)
+	}
+
+	signed := f.mustSign(1, f.entries)
+	if err := store.SetCatalog(
+		signed.Version, signed.Catalog, signed.Signature,
+	); err != nil {
+		t.Fatalf("SetCatalog: %v", err)
+	}
+	<-blocked.entered
+	store.Close()
+	close(blocked.release)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if !store.WaitPass(ctx, 0) {
+		t.Fatal("the blocked pass never landed")
+	}
+	if _, err := os.Stat(f.stampPath); !os.IsNotExist(err) {
+		t.Fatalf("the closed store banked stamps: %v", err)
+	}
+
+	// The closed store refuses a well-signed catalog: the only
+	// refusal left for a valid version-2 snapshot is the close.
+	next := f.mustSign(2, f.entries)
+	if err := store.SetCatalog(
+		next.Version, next.Catalog, next.Signature,
+	); err == nil {
+		t.Fatal("the closed store accepted a catalog")
+	}
+	store.Close() // idempotent
+}
+
+// blockHash is a Hash that signals on its first call and then
+// blocks every call until release: the worker's pass is held
+// mid-flight while the test closes the store.
+type blockHash struct {
+	release chan struct{}
+	entered chan struct{}
+	once    sync.Once
+}
+
+func (b *blockHash) hash(path string) (string, error) {
+	b.once.Do(func() { close(b.entered) })
+	<-b.release
+	return verifyHash(path)
 }
