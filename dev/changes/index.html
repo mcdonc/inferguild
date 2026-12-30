@@ -953,6 +953,13 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
+<li>The member roster (#509): <code>guild members</code> lists the guild's current
+  members — the name and who vouched for each. The hall answers
+  <code>GET /members</code> to any valid member token: visibility is not
+  eligibility, and the row carries no address, email, groats, or
+  standing. The common box, the dev member, and disabled members are
+  out of the roster. <code>guildhall member list</code> stays the founder's
+  richer read.</li>
 <li>Windows builds for <code>guild</code> and <code>guildhall</code> (#418): the release
   set gains <code>windows/amd64</code> and <code>windows/arm64</code> tarballs (holding
   a <code>.exe</code>), the POSIX-only syscalls gained platform seams
