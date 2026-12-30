@@ -38,8 +38,8 @@ tagged `vX.Y.Z`.
 - Every guildhall page shares one visual language (#501). The
   stylesheet in `internal/web` holds the palette in CSS custom
   properties, with a dark scheme under `prefers-color-scheme`.
-  Links, buttons, inputs, and code blocks share one accent and
-  border treatment. Text inputs stack under their labels. The
-  three tables gain a header row with the heavier rule. The
-  layout carries `lang="en"` and a viewport meta. No page adds
-  inline styles or per-page CSS.
+  Links, buttons, and code blocks share one accent. Inputs get a
+  border that clears 3:1 against their fill. Text inputs stack
+  under their labels. The three tables' header rows take a rule in
+  the text colour. The layout carries `lang="en"` and a viewport
+  meta. No page adds inline styles or per-page CSS.

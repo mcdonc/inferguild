@@ -1,5 +1,5 @@
 /* The guildhall pages' one stylesheet (issue #142). The markup is
- * semantic — headings, lists, tables, one form — so a few element
+ * semantic — headings, lists, tables, forms — so a few element
  * rules dress every page; no classes to keep in step with the
  * templates. The palette lives in custom properties, so the light
  * and dark schemes (#501) share one rule set. Self-hosted by
@@ -20,7 +20,7 @@
   --muted: #ecebe8;
   --border: #d8d6d2;
   --surface: #ffffff;
-  --input-border: #8a8781;
+  --input-border: #85827c;
   --accent: #0a5b74;
   --accent-hover: #084a5e;
   --btn-bg: #0a5b74;
@@ -82,7 +82,8 @@ input:focus-visible {
 }
 
 /* The button's fill is the accent, so an accent ring would vanish
- * against it; the text colour stands off the fill in both schemes. */
+ * against it; the ring is offset onto the page, and the text colour
+ * stands off the page in both schemes. */
 button:focus-visible {
   outline: 2px solid var(--fg);
   outline-offset: 2px;
