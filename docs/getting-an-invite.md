@@ -55,7 +55,11 @@ file. Linux x86, Linux ARM, Apple Silicon Macs, and Windows x86
 and ARM machines get a tarball. An Intel Mac does not.
 
 The invite mail carries a signup link. The link starts with
-the hall's URL. The page after you join shows a one-liner for
+the hall's URL. It also points at the agent recipe — the
+`/guild-recipe` page on the hall's URL — which a coding agent
+follows to set up the machine after you sign up. Halls with no
+release set serve no recipe, and their mail omits the pointer.
+The page after you join shows a one-liner for
 the fetch. Swap the hall's URL in:
 
 ```bash

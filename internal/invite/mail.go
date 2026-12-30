@@ -19,9 +19,10 @@ import (
 // invitee sees exactly who answered for them. A founder's
 // self-executed invitation has cosigner == sponsor, and the body
 // says that honestly instead of printing the founder twice.
-// recipeURL is the hall's agent recipe (#482): the mail carries
-// the pointer, never the recipe, so the steps age with the
-// software.
+// recipeURL is the pointer to the hall's agent recipe (#482): the
+// mail carries the pointer, never the recipe, so the steps age
+// with the software. Empty omits the paragraph: a hall with no
+// release channel serves no recipe.
 func Mail(
 	guild, invitee, sponsor, cosigner, reason, signupURL, recipeURL string,
 	expires time.Time,
@@ -51,12 +52,14 @@ func Mail(
 			"accept.\n\n",
 	)
 	fmt.Fprintf(&b, "Open this link to sign up:\n\n  %s\n\n", signupURL)
-	fmt.Fprintf(
-		&b,
-		"Let your coding agent do the joining. The agent recipe "+
-			"lives at:\n\n  %s\n\n",
-		recipeURL,
-	)
+	if recipeURL != "" {
+		fmt.Fprintf(
+			&b,
+			"After you sign up, let your coding agent set up the "+
+				"machine. The agent recipe lives at:\n\n  %s\n\n",
+			recipeURL,
+		)
+	}
 	fmt.Fprintf(
 		&b,
 		"The invitation expires %s. The link is yours alone — whoever "+

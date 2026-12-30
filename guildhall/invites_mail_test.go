@@ -15,11 +15,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
 	"github.com/mcdonc/inferguild/internal/testutil"
 )
@@ -85,6 +88,46 @@ func TestInviteMailLane(t *testing.T) {
 	}
 }
 
+// TestInviteMailNoReleaseChannel pins #482's review: a hall with
+// no release channel serves no /guild-recipe —
+// mountReleaseChannel mounts nothing when the channel is nil — so
+// its invite mail carries no recipe pointer. The joined page
+// hides the URL in the same case; the mail must not contradict
+// it.
+func TestInviteMailNoReleaseChannel(t *testing.T) {
+	sender := &fakeSender{}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	s := &inviteSurface{
+		base: "http://hall.example", guild: "Longhall",
+		sender: sender, log: logger, senders: newMailSenders(logger),
+	}
+	s.deliver(&ledger.Invitation{
+		ID: 1, Invitee: "cy", Email: "cy@example.com",
+		Reason: "my brother", Sponsor: "ada", Cosigner: "brin",
+		Status: ledger.StatusMinted, Code: "inv_ABCDEFGHIJ",
+		Expires: time.Now().Add(24 * time.Hour).UTC().
+			Format(time.RFC3339Nano),
+	})
+	sender.waitCalls(t)
+	to, subject, body := sender.snapshot()
+	if len(to) != 1 || to[0] != "cy@example.com" ||
+		!strings.Contains(subject, "your invitation to Longhall") {
+		t.Errorf("envelope wrong: to=%q subject=%q", to, subject)
+	}
+	if !strings.Contains(
+		body, "http://hall.example/signup/inv_ABCDEFGHIJ",
+	) {
+		t.Errorf("mail lacks the signup link:\n%s", body)
+	}
+	if strings.Contains(body, "guild-recipe") ||
+		strings.Contains(body, "agent recipe") {
+		t.Errorf(
+			"the mail carries a recipe pointer the hall cannot serve:\n%s",
+			body,
+		)
+	}
+}
+
 func TestFounderSelfExecutes(t *testing.T) {
 	ctx := context.Background()
 	sender := &fakeSender{}
@@ -101,7 +144,7 @@ func TestFounderSelfExecutes(t *testing.T) {
 		!strings.Contains(body, `"status": "minted"`) {
 		t.Fatalf("founder draft did not self-execute: %s", body)
 	}
-	sender.waitCalls(t, 1)
+	sender.waitCalls(t)
 	if sender.callCount() != 1 {
 		t.Fatalf("%d mails for the founder's mint; want one",
 			sender.callCount())

@@ -64,7 +64,7 @@ func TestInvitationFlowTwoMembers(t *testing.T) {
 	if att.SignupURL != "http://hall.example/signup/"+att.Code {
 		t.Fatalf("signup url = %q", att.SignupURL)
 	}
-	sender.waitCalls(t, 1)
+	sender.waitCalls(t)
 	to, _, body := sender.snapshot()
 	if len(to) != 1 || to[0] != "cy@example.com" {
 		t.Fatalf("mail = %d calls to %v; exactly one, to the invitee",
@@ -363,7 +363,7 @@ func TestMailOffHints(t *testing.T) {
 	log := bufferLogger(&sink)
 	base := serverCfg{inv: inviteCfg{smtpAddr: "r:25"}}
 	if s := inviteWiringOf(
-		base, memberTokens, led, "http://127.0.0.1:1", log,
+		base, memberTokens, led, "http://127.0.0.1:1", nil, log,
 		newMailSenders(log),
 	); s == nil {
 		t.Fatal("the surface did not wire")
@@ -382,24 +382,24 @@ func TestMailOffHints(t *testing.T) {
 	on.notify = notifyCfg{email: "founder@g.example"}
 	var sink2 lockedBuffer
 	inviteWiringOf(
-		on, memberTokens, led, "http://127.0.0.1:1", bufferLogger(&sink2),
-		newMailSenders(bufferLogger(&sink2)),
+		on, memberTokens, led, "http://127.0.0.1:1", nil,
+		bufferLogger(&sink2), newMailSenders(bufferLogger(&sink2)),
 	)
 	if !strings.Contains(sink2.String(), "founder notices") {
 		t.Errorf("the aside is missing with mail on:\n%s", sink2.String())
 	}
 
 	s := inviteWiringOf(
-		base, memberTokens, led, "http://127.0.0.1:1", discardLogger(),
-		newMailSenders(discardLogger()),
+		base, memberTokens, led, "http://127.0.0.1:1", nil,
+		discardLogger(), newMailSenders(discardLogger()),
 	)
 	if s.mailOff != "--smtp-from" {
 		t.Errorf("relay-without-sender hint = %q, want --smtp-from", s.mailOff)
 	}
 	bare := serverCfg{}
 	s2 := inviteWiringOf(
-		bare, memberTokens, led, "http://127.0.0.1:1", discardLogger(),
-		newMailSenders(discardLogger()),
+		bare, memberTokens, led, "http://127.0.0.1:1", nil,
+		discardLogger(), newMailSenders(discardLogger()),
 	)
 	if s2.mailOff != "--smtp-addr" {
 		t.Errorf("no-relay hint = %q, want --smtp-addr", s2.mailOff)
@@ -478,7 +478,7 @@ func TestConcurrentCosignRace(t *testing.T) {
 		t.Fatalf("race = %d winners, %d conflicts; want one each",
 			winners, conflicts)
 	}
-	sender.waitCalls(t, 1)
+	sender.waitCalls(t)
 	if sender.callCount() != 1 {
 		t.Fatalf("%d mails from the race; exactly one mint sends one",
 			sender.callCount())

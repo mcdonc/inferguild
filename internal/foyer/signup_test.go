@@ -163,6 +163,9 @@ func TestSignupFormMints(t *testing.T) {
 	if strings.Contains(body, "curl -fsSL") {
 		t.Error("no release channel, yet the joined page printed a fetch line")
 	}
+	if strings.Contains(body, "guild-recipe") {
+		t.Error("no release channel, yet the joined page printed a recipe pointer")
+	}
 	// #385: the pi steps shrank to install and /login — the mint
 	// step and the settings.json block are gone, and login asks
 	// for the hall rather than reading a guild config.
