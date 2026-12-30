@@ -702,9 +702,18 @@ func TestDeclaredProposalLoop(t *testing.T) {
 	}
 
 	// A declared draft of the same facts re-proposes nothing new:
-	// the re-approve resolves the row as already blessed, the
-	// lane's idempotent re-run.
+	// the queue shows no conflict against the file-less entry it
+	// matches, and the re-approve resolves the row as already
+	// blessed, the lane's idempotent re-run.
 	s.proposeDeclared("daemon", "qwen3-32b-q4", "q4_k_m", 32768)
+	_, body = s.listProposals()
+	views = nil
+	if err := json.Unmarshal(body, &views); err != nil {
+		t.Fatalf("re-list body: %v: %s", err, body)
+	}
+	if len(views) != 1 || len(views[0].Conflicts) != 0 {
+		t.Fatalf("the matching re-proposal shows conflicts: %+v", views)
+	}
 	status, body = s.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "qwen3-32b-q4",
 	})
@@ -800,6 +809,17 @@ func TestDeclaredFactsDifferConflict(t *testing.T) {
 	})
 	if status != http.StatusOK {
 		t.Fatalf("approve: %d: %s", status, body)
+	}
+	// The blessed entry is file-less with the daemon's facts, so
+	// the divergent draft now conflicts with the catalog itself.
+	_, body = s.listProposals()
+	views = nil
+	if err := json.Unmarshal(body, &views); err != nil {
+		t.Fatalf("post-approve list body: %v: %s", err, body)
+	}
+	if len(views) != 1 || len(views[0].Conflicts) != 1 ||
+		!strings.Contains(views[0].Conflicts[0], "declared facts") {
+		t.Fatalf("the divergent draft misses the catalog conflict: %+v", views)
 	}
 	status, body = s.post("/catalog/proposals/approve", map[string]any{
 		"member": "other", "model": "qwen3-32b-q4",

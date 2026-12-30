@@ -18,11 +18,18 @@ func TestProposalLanes(t *testing.T) {
 			{
 				ID: "declared", Quant: "q4_0", Context: 8192,
 			},
+			{
+				// The half lane: a container with no path never
+				// reaches the proposal wire.
+				ID: "half", Container: "gguf", Quant: "q4_0",
+				Context: 8192,
+			},
 		},
 	}
 	lanes := proposalLanes(f)
 	if len(lanes) != 2 {
-		t.Fatalf("lanes = %+v, want the hash and declared models", lanes)
+		t.Fatalf("lanes = %+v, want the hash and declared models "+
+			"and the half lane skipped", lanes)
 	}
 	h := lanes[0]
 	if h.ID != "hashed" || h.Container != "gguf" || h.Path != "/w/weights" ||

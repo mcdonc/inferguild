@@ -521,8 +521,8 @@ func refuseLaneFacts(
 				"on this machine), not %s; an entry with neither is the declared "+
 				"lane, not this one",
 			in.id,
-			pickWord("a container without a path",
-				"a path without a container", spec.Container == ""),
+			pickWord("a path without a container",
+				"a container without a path", spec.Container == ""),
 		)
 	}
 	res.HashLane = true
@@ -606,14 +606,10 @@ func compareEntry(
 	// The declared (appliance) lane (#481): no container, no local
 	// set, so the blessed words alone arbitrate. A file-less entry
 	// with matching words is the lane's own blessed shape — the
-	// re-attach and the idempotent re-run land here. An entry that
-	// blesses bytes refuses (the write-path guard usually answers
-	// first; this branch holds the same floor): its contract is
-	// bytes, and a lane that claims none cannot serve it.
+	// re-attach and the idempotent re-run land here. The write-path
+	// guard already refused the bytes-contracted entries before the
+	// prefill, so the entries reaching here carry none.
 	if spec.Container == "" {
-		if entryHasBytes(entry) {
-			return nil, refuseDeclaredAgainstBytes(entry)
-		}
 		v, werr := judgeWords(entry, spec)
 		if werr != nil {
 			return nil, werr

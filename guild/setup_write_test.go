@@ -234,14 +234,33 @@ func TestSetupWriteRefusesMissingServingFacts(t *testing.T) {
 }
 
 func TestSetupWriteRefusesHalfHashLane(t *testing.T) {
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = ""
-	}))
-	if err == nil || !strings.Contains(err.Error(), "trust floor") {
-		t.Fatalf("err: %v", err)
-	}
+	t.Run("a container without a path", func(t *testing.T) {
+		state := t.TempDir()
+		cfgPath := filepath.Join(state, "engine.json")
+		// The default intake: container named, path left out.
+		_, err := writeInto(t, writeInputFor(state, cfgPath, nil))
+		if err == nil ||
+			!strings.Contains(err.Error(), "trust floor") ||
+			!strings.Contains(err.Error(),
+				"not a container without a path") {
+			t.Fatalf("err: %v", err)
+		}
+	})
+	t.Run("a path without a container", func(t *testing.T) {
+		state := t.TempDir()
+		cfgPath := filepath.Join(state, "engine.json")
+		_, err := writeInto(t, writeInputFor(state, cfgPath,
+			func(in *writeInput) {
+				in.container = ""
+				in.path = "/w/weights"
+			}))
+		if err == nil ||
+			!strings.Contains(err.Error(), "trust floor") ||
+			!strings.Contains(err.Error(),
+				"not a path without a container") {
+			t.Fatalf("err: %v", err)
+		}
+	})
 }
 
 func TestSetupWriteRefusesAmbiguousContainerDir(t *testing.T) {

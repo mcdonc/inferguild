@@ -264,3 +264,85 @@ func TestValidateGPUArms(t *testing.T) {
 		t.Fatalf("whole override: %v", err)
 	}
 }
+
+// TestSetupWriteDeclaredGPUIntake pins the override's vram half:
+// a stated --gpu-vram lands in the config; the earlier arms pin
+// the unstated zero.
+func TestSetupWriteDeclaredGPUIntake(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.container = ""
+		in.path = ""
+		in.gpuName = "Radeon 780M"
+		in.gpuBackend = "vulkan"
+		in.gpuMemoryModel = "unified"
+		in.gpuVRAM = 16384
+	}))
+	cfg := bootCheck(t, cfgPath)
+	if cfg.GPU == nil || cfg.GPU.VRAMTotalMB != 16384 {
+		t.Fatalf("vram not written: %+v", cfg.GPU)
+	}
+}
+
+// TestSetupWriteRefusesDeclaredWithoutFacts pins the declared
+// lane's own intake floor: the proposal drafts from quant and
+// context (§11), so a run that states neither refuses.
+func TestSetupWriteRefusesDeclaredWithoutFacts(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	_, err := writeInto(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) {
+			in.container = ""
+			in.path = ""
+			in.quant = ""
+			in.gpuName = "Radeon 780M"
+			in.gpuBackend = "vulkan"
+			in.gpuMemoryModel = "unified"
+		}))
+	if err == nil ||
+		!strings.Contains(err.Error(), "needs quant and context") {
+		t.Fatalf("err: %v", err)
+	}
+}
+
+// TestSetupWriteDeclaredRungRefusesContextDivergence pins the
+// declared branch's word floor on the context side: the match is
+// exact at every rung (#147), and judgeWords refuses it here as
+// checkWords does at serve time.
+func TestSetupWriteDeclaredRungRefusesContextDivergence(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	persistEntry(t, state, declaredEntry())
+	_, err := writeInto(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) {
+			in.container = ""
+			in.path = ""
+			in.context = 4096
+			in.gpuName = "Radeon 780M"
+			in.gpuBackend = "vulkan"
+			in.gpuMemoryModel = "unified"
+		}))
+	if err == nil || !strings.Contains(err.Error(), "contradicts") {
+		t.Fatalf("err: %v", err)
+	}
+}
+
+// TestCheckLanesDeclaredArms pins the declared model's boot-path
+// refusals: a named file with no directory, and a negative
+// context.
+func TestCheckLanesDeclaredArms(t *testing.T) {
+	f := engineFile{}
+	if err := f.checkLanes(
+		engine.ModelSpec{ID: "m", File: "x.gguf"},
+		"engine.json",
+	); err == nil || !strings.Contains(err.Error(), "with no path") {
+		t.Fatalf("file without a path: %v", err)
+	}
+	if err := f.checkLanes(
+		engine.ModelSpec{ID: "m", Context: -1},
+		"engine.json",
+	); err == nil || !strings.Contains(err.Error(), "negative context") {
+		t.Fatalf("negative context: %v", err)
+	}
+}
