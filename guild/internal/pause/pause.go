@@ -8,7 +8,10 @@
 //
 // The singleton rule (DESIGN, node anatomy) is why the authority is
 // per-process and singular: two serving nodes on one box would each
-// advertise the same GPU's hours. One daemon, one authority.
+// advertise the same GPU's hours. What the daemon enforces is one
+// daemon per state dir, through its control socket. One daemon per
+// box is the deployment convention that prevents the hazard. One
+// daemon, one authority.
 package pause
 
 import (

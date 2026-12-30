@@ -529,7 +529,7 @@ friends run on hardware they already own.
 | `guild attach` | validation before writes, the engine config, the member-token mint — [PROTOCOL §2](PROTOCOL.md#2-node-identity--the-attach-command) |
 | "yes, that's my machine" | `guild attach`'s member-token mint — [PROTOCOL §2](PROTOCOL.md#2-node-identity--the-attach-command) |
 | your model goes live | the proposal queue: the daemon drafts, the founder blesses — [PROTOCOL §11](PROTOCOL.md#11-model-proposals--daemon--guildhall) |
-| adding another computer | one node per box, all owned by the one member account — [DESIGN: node anatomy](DESIGN.md#node-anatomy) |
+| adding another computer | one node per box by convention, all owned by the one member account — [DESIGN: node anatomy](DESIGN.md#node-anatomy) |
 | a model the guild vouches for | the assurance ladder: in-place container hashing (#89), the words the config claims checked against the entry (#147) — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--daemon) |
 | named weights on an attached model | in-place hashing against the catalog's artifact set — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs) |
 | the club's test questions | signed, rotating challenges and spot checks — [PROTOCOL §9](PROTOCOL.md#9-challenges--guildhall--daemon) |
