@@ -8,6 +8,7 @@ browser to see it.
 - The guild's name. The founder picks the guild's name.
 - The model catalog. Every entry in the Book of Rates.
 - The signup door. An invite code opens it.
+- The docs. A link to the project docs at mcdonc.github.io/inferguild.
 
 ## The leaderboard
 

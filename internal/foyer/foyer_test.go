@@ -265,11 +265,7 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"contribute hardware, not accounts",
 		"not yours to listen to",
 		"Membership is by invite",
-		"https://hall.example/v1",
-		"curl -fsSL https://hall.example/release/guild-$(uname -s",
-		`<a href="https://hall.example/release/">https://hall.example/release/</a>`,
-
-		"Share it, if you like",
+		"https://mcdonc.github.io/inferguild",
 		"mock-8b-q4",
 		"<td>mock-8b-q4</td><td>0</td><td>0</td>",
 	} {
@@ -277,11 +273,19 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 			t.Errorf("body lacks %q", want)
 		}
 	}
-	v1 := strings.Index(body, "Point any OpenAI-compatible app")
-	gpu := strings.Index(body, "Have a machine with a graphics card")
-	if v1 < 0 || gpu < 0 || v1 > gpu {
-		t.Errorf("the /v1 item (index %d) must come before "+
-			"the GPU item (index %d)", v1, gpu)
+	// The member commands live on the joined page, which the
+	// invite mail's link opens — the public door carries none of
+	// them, even for a hall that stamps a usable origin and
+	// serves the release channel.
+	for _, gone := range []string{
+		"Point any OpenAI-compatible",
+		"curl -fsSL",
+		"/release/",
+		"Share it, if you like",
+	} {
+		if strings.Contains(body, gone) {
+			t.Errorf("the public front door still carries %q", gone)
+		}
 	}
 	if strings.Contains(body, "Your engine stays yours") {
 		t.Error("the page still carries the retired engine line")
@@ -307,8 +311,7 @@ func TestFrontDoorContentType(t *testing.T) {
 }
 
 func TestFrontDoorDegradesHonestly(t *testing.T) {
-	f := &foyer.Surface{Hub: hub.New(hub.Config{}), Name: "hall",
-		Origin: "not a url"}
+	f := &foyer.Surface{Hub: hub.New(hub.Config{}), Name: "hall"}
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", f.FrontHandler())
 	srv := httptest.NewServer(mux)
@@ -318,8 +321,7 @@ func TestFrontDoorDegradesHonestly(t *testing.T) {
 	for _, want := range []string{
 		"Membership is by invite",
 		"answer for who you bring",
-		"Share it, if you like",
-		"Ask the founder for the install command",
+		"https://mcdonc.github.io/inferguild",
 		"serves nothing right now",
 	} {
 		if !strings.Contains(body, want) {
@@ -328,6 +330,9 @@ func TestFrontDoorDegradesHonestly(t *testing.T) {
 	}
 	if strings.Contains(body, "guild.sh") {
 		t.Error("no installer, yet the page pointed at /guild.sh")
+	}
+	if strings.Contains(body, "curl -fsSL") {
+		t.Error("a hall with no usable origin still rendered an install line")
 	}
 }
 
@@ -372,54 +377,6 @@ func emptyCatalog(t *testing.T) *catalog.Service {
 		t.Fatalf("open catalog: %v", err)
 	}
 	return s
-}
-
-func TestFrontDoorNoReleaseChannel(t *testing.T) {
-	f := &foyer.Surface{
-		Hub:      hub.New(hub.Config{}),
-		Origin:   "https://hall.example",
-		Name:     "hall",
-		Releases: false,
-	}
-	mux := http.NewServeMux()
-	mux.Handle("GET /{$}", f.FrontHandler())
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-
-	_, body := get(t, srv.URL+"/")
-	if strings.Contains(body, "curl -fsSL") {
-		t.Error("no release channel, yet the page printed a fetch line")
-	}
-	if strings.Contains(body, `<a href="https://hall.example/release/">`) {
-		t.Error("no release channel, yet the page printed a release index link")
-	}
-	if !strings.Contains(body, "Ask the founder for the install command") {
-		t.Error("the no-channel page lost the ask-the-founder line")
-	}
-
-	if !strings.Contains(body, "https://hall.example/v1") {
-		t.Error("no release channel, yet the /v1 pointer lost the concrete URL")
-	}
-}
-
-func TestFrontDoorUnstampableOrigin(t *testing.T) {
-	f := &foyer.Surface{
-		Hub:    hub.New(hub.Config{}),
-		Origin: "https://hall.example/$(reboot)",
-		Name:   "hall",
-	}
-	mux := http.NewServeMux()
-	mux.Handle("GET /{$}", f.FrontHandler())
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-
-	_, body := get(t, srv.URL+"/")
-	if strings.Contains(body, "$(reboot)") {
-		t.Error("the unstampable base reached the page")
-	}
-	if strings.Contains(body, "curl -fsSL") {
-		t.Error("an unstampable origin still rendered an install line")
-	}
 }
 
 func TestFrontDoorPulseCountsHotNodes(t *testing.T) {

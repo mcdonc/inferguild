@@ -316,6 +316,47 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 	}
 }
 
+// TestSignupJoinedUnstampableOrigin pins the safeOrigin guard on the
+// one page that still stamps origin: a web-shaped base carrying
+// shell metacharacters stamps nothing, so the joined page takes the
+// no-origin branch — the bare token and the password-manager advice,
+// no fetch line — and the metacharacters never reach the page.
+func TestSignupJoinedUnstampableOrigin(t *testing.T) {
+	srv := startSignupSurface(t, &foyer.Surface{
+		Name: "Longhall", Origin: "https://hall.example/$(reboot)",
+		InviteLookup: liveLookup,
+		Signup: func(
+			_ context.Context,
+			code, name string,
+		) (foyer.SignupGrant, error) {
+			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
+		},
+		Releases: true,
+	})
+	status, body := postForm(t,
+		srv.URL+"/signup/inv_TESTCREW23", "text/html",
+		map[string][]string{"name": {"cy"}, "agree": {"yes"}},
+	)
+	if status != http.StatusOK {
+		t.Fatalf("POST signup: %d %s", status, body)
+	}
+	if strings.Contains(body, "$(reboot)") {
+		t.Error("the unstampable base reached the page")
+	}
+	if strings.Contains(body, "curl -fsSL") {
+		t.Error("an unstampable origin still rendered a fetch line")
+	}
+	for _, want := range []string{
+		"password manager",
+		"<pre>mt_one</pre>",
+		"serves no guild binary",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("joined page lacks %q", want)
+		}
+	}
+}
+
 func TestSignupFormFaults(t *testing.T) {
 	srv := startSignupPage(t, liveLookup,
 		func(_ context.Context, code, name string) (foyer.SignupGrant, error) {

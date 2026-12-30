@@ -8,11 +8,12 @@
 // surface keeps a browser form.
 //
 //   - GET /{$} is the front door: what the guild is, the house
-//     rules, the pointers (join → the guild installer
-//     one-liner stamped with the hall's own origin, curious → the
-//     served model ids with the live pulse). Exact root only — wrong
-//     API paths keep their own answers, and the mux's 404 for
-//     everything else stays.
+//     rules, the join path (invite → signup), the docs pointer,
+//     and the served model ids with the live pulse. The member
+//     commands (the /v1 pointer, the installer one-liner) are not
+//     here — the joined page carries them, and the invite mail's
+//     link opens it. Exact root only — wrong API paths keep their
+//     own answers, and the mux's 404 for everything else stays.
 //   - GET /signup/{code} and POST /signup/{code} are the signup
 //     page (#120): the attestation and the house rules beside the
 //     form, and the mint that answers it — the member token, shown
@@ -67,7 +68,8 @@ var (
 // leaves the pulse table out; Origin is the link base the hall
 // advertises. Member surfaces carry no installer pointer (#242
 // retired guild.sh): the member acts from the CLI under their
-// key, and the front door's copy names the hall's base alone.
+// key, and the member commands stay off the front door entirely —
+// the joined page carries them.
 type Surface struct {
 	Hub     *hub.Hub
 	Catalog *catalog.Service
@@ -117,32 +119,26 @@ func (s *Surface) FrontHandler() http.Handler {
 		if !onlyGet(w, req) {
 			return
 		}
-		origin := s.cashInOrigin()
 		frontPage.Execute(w, http.StatusOK, frontData{
-			Base:       s.Prefix,
-			Name:       s.Name,
-			Origin:     origin,
-			HasOrigin:  origin != "" && s.Releases,
-			HasCatalog: s.Catalog != nil,
-			Pulse:      s.pulse(),
+			Base:  s.Prefix,
+			Name:  s.Name,
+			Pulse: s.pulse(),
 		})
 	})
 }
 
-// frontData is the front door's render: the guild's name and
-// install pointers, and the live pulse (nil when nothing is
-// served — the template answers with the honest sentence). The
-// house rules section is the one-page promise JOINING step 2
-// makes, and its invitation line is the norm the mechanism (#117)
-// enforces. No member surface is among the pointers: a member acts
-// from the CLI under their key (#158).
+// frontData is the front door's render: the guild's name, the
+// docs pointer, and the live pulse (nil when nothing is served —
+// the template answers with the honest sentence). The house rules
+// section is the one-page promise JOINING step 2 makes, and its
+// invitation line is the norm the mechanism (#117) enforces. No
+// member commands are among the pointers: a member acts from the
+// CLI under their key (#158), and the commands live on the joined
+// page.
 type frontData struct {
-	Base       string
-	Name       string
-	Origin     string
-	HasOrigin  bool
-	HasCatalog bool
-	Pulse      []ModelPulse
+	Base  string
+	Name  string
+	Pulse []ModelPulse
 }
 
 func wantsHTML(req *http.Request) bool {
