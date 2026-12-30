@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -191,9 +190,15 @@ func inviteMux(
 // already old. The wait ends once every member's tenure clears the
 // gate. It then never refuses again: tenure outruns the growing
 // threshold, so a member who qualifies never un-qualifies.
-// Strict halls (a percentage at 100) skip the wait — their tenure
-// refusal is the point, and it holds forever: no member's tenure
-// outruns a threshold equal to the guild's whole life.
+//
+// Both gate legs are waited on, each against its own percentage and
+// cap, and a member's tenure must clear every leg the fixture means
+// to pass. A leg is waited when its percentage is in (0, 100): its
+// threshold grows slower than tenure, so the wait ends and the leg
+// never refuses that member again. A leg at 100 or above refuses
+// forever — its refusal is the point — and a leg at 0 never
+// refuses. NaN skips like the rest: it refuses everything, and no
+// wait can end it.
 func waitTenureGate(
 	t *testing.T,
 	led *ledger.Store,
@@ -201,12 +206,21 @@ func waitTenureGate(
 	members ...string,
 ) {
 	t.Helper()
-	pct := limits.SponsorPct
-	if pct <= 0 || pct >= 100 {
-		return
+	type leg struct {
+		pct     float64
+		maxWait time.Duration
 	}
-	if limits.CosignerPct > pct {
-		pct = limits.CosignerPct
+	var legs []leg
+	for _, l := range []leg{
+		{limits.SponsorPct, limits.SponsorMaxWait},
+		{limits.CosignerPct, limits.CosignerMaxWait},
+	} {
+		if l.pct > 0 && l.pct < 100 {
+			legs = append(legs, l)
+		}
+	}
+	if len(legs) == 0 {
+		return
 	}
 	ctx := context.Background()
 	genesis, err := led.Genesis(ctx)
@@ -215,20 +229,29 @@ func waitTenureGate(
 	}
 	testutil.Poll(
 		t,
-		fmt.Sprintf(
-			"the fixture's members to clear the %g%% tenure gate", pct),
+		"the fixture's members to clear the tenure gate",
 		5*time.Second,
 		func() bool {
 			tenured := true
 			for _, m := range members {
-				joined, _, _, err := led.MemberFacts(ctx, m)
+				joined, _, ok, err := led.MemberFacts(ctx, m)
 				if err != nil {
 					t.Fatalf("MemberFacts(%s): %v", m, err)
 				}
-				if time.Since(joined) < invite.Threshold(
-					pct, time.Since(genesis), limits.SponsorMaxWait,
-				) {
-					tenured = false
+				if !ok {
+					t.Fatalf("MemberFacts(%s): no such member", m)
+				}
+				tenure := time.Since(joined)
+				lifetime := time.Since(genesis)
+				for _, l := range legs {
+					if tenure < invite.Threshold(
+						l.pct, lifetime, l.maxWait,
+					) {
+						tenured = false
+						break
+					}
+				}
+				if !tenured {
 					break
 				}
 			}
