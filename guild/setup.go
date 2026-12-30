@@ -294,6 +294,10 @@ var setupSchemaExample = `{
     "models": "one entry per model the daemon offers the club (#81)",
     "models[].id": "the id the engine's /v1/models serves; probe reads it",
     "models[].url": "a per-model base URL; empty resolves to the shared url",
+    "models[].api_key": "a model's own credential; ` +
+	`overrides the top-level pair for this model (#153)",
+    "models[].api_key_file": "a per-model key file, trimmed; ` +
+	`overrides the top-level file source (#153)",
     "models[].container": "gguf, rad, safetensors, exl2, exl3, nvfp4 (#89)",
     "models[].path": "the directory the container lies in",
     "models[].file": "the one container file inside path, ` +

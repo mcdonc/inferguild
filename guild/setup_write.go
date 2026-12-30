@@ -66,10 +66,11 @@ const (
 // one exists, validate the whole document the way boot will, and
 // write it atomically. Exit 0 means the daemon will boot this.
 // The credential checks mirror boot as far as this shell allows.
-// An api_key variable unset here is a warning, and the key-conflict
-// check compares only the keys that resolve here: the daemon reads
-// the service's environment, which may differ from this shell's,
-// and refuses at boot what this shell could not see.
+// An api_key variable unset here is a warning. The key-conflict
+// check compares the keys that resolve here; a key this shell
+// cannot read is left to boot, which reads the service's
+// environment and may resolve it to a conflicting value. Boot is
+// the authority for those, and refuses at restart.
 func runSetupWrite(cmd *cobra.Command, args []string) int {
 	id, _ := cmd.Flags().GetString("id")
 	container, _ := cmd.Flags().GetString("container")
@@ -595,6 +596,9 @@ func mergeSpec(
 
 func validateBootPath(cfg *engineFile, enginePath string) error {
 	if err := cfg.checkModes(enginePath); err != nil {
+		return err
+	}
+	if err := cfg.checkEngineHosts(enginePath); err != nil {
 		return err
 	}
 	if err := cfg.validateModels(enginePath); err != nil {

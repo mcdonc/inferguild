@@ -156,10 +156,15 @@ func (f engineFile) checkOneKeyPerURL(specs []engine.ModelSpec) error {
 	first := map[string]string{} // url -> first model on it
 	keys := map[string]string{}  // url -> the key it resolved to
 	for _, m := range specs {
-		u := strings.TrimRight(m.URL, "/")
+		// Group exactly as deriveEndpoints does: the model's own url,
+		// else the shared one, then trailing slashes off. The order
+		// matters only for a host-less url ("/"), which boot refuses
+		// earlier and write now refuses too, but the two must agree.
+		u := m.URL
 		if u == "" {
-			u = strings.TrimRight(f.URL, "/")
+			u = f.URL
 		}
+		u = strings.TrimRight(u, "/")
 		if seen, ok := first[u]; ok && keys[u] != m.APIKey {
 			return fmt.Errorf(
 				"models %q and %q share the url %q but resolve to "+
@@ -174,21 +179,24 @@ func (f engineFile) checkOneKeyPerURL(specs []engine.ModelSpec) error {
 	return nil
 }
 
-// validateAPIKeyConflicts runs the one-url-one-key check over whatever
-// resolves in this shell, so `setup write` refuses at intake what the
-// daemon would refuse at boot. A key that does not resolve here — an
-// unset variable, an unreadable file — skips the check: boot refuses
-// those configs anyway, and this shell's environment is not the
-// service's.
+// validateAPIKeyConflicts runs the one-url-one-key check over the
+// keys that resolve in this shell, so `setup write` refuses at
+// intake the key conflicts visible in this shell. A key that does
+// not resolve here — an unset variable, an unreadable file — is left
+// out of the check rather than skipping it whole: this shell is not
+// the service's, and boot is the authority for keys this shell
+// cannot read. The residual is that a key left out here may resolve
+// in the service's environment to a value that conflicts with a
+// checked one; boot catches that at restart.
 func (f engineFile) validateAPIKeyConflicts() error {
-	specs := make([]engine.ModelSpec, len(f.Models))
-	for i, m := range f.Models {
+	specs := make([]engine.ModelSpec, 0, len(f.Models))
+	for _, m := range f.Models {
 		key, err := f.resolveModelKey(m)
 		if err != nil {
-			return nil
+			continue // unreadable here; boot is the authority for it
 		}
 		m.APIKey = key
-		specs[i] = m
+		specs = append(specs, m)
 	}
 	return f.checkOneKeyPerURL(specs)
 }

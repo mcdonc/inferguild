@@ -153,6 +153,45 @@ func TestSetupWriteRefusesKeyConflictOnOneURL(t *testing.T) {
 	}
 }
 
+// TestSetupWriteKeyConflictNotMaskedByUnresolvableKey: the conflict
+// check runs over the keys that resolve in this shell and is not
+// skipped wholesale by an unrelated key that does not. Two
+// resolvable conflicting keys on one url refuse the write even when
+// a third model's key names an unset variable. This is the masking
+// case the delta review caught: when the skip was all-or-nothing,
+// the unresolvable third key skipped the whole check, the write
+// exited 0 with no signal, and boot refused the identical config.
+func TestSetupWriteKeyConflictNotMaskedByUnresolvableKey(t *testing.T) {
+	t.Setenv("GUILD_TEST_NEWKEY", "sk-new")
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	if err := os.WriteFile(cfgPath, []byte(`{
+  "identity": "llama.cpp b6322",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "old-model", "api_key": "sk-old",
+     "container": "gguf", "path": "/w",
+     "quant": "q4", "context": 8},
+    {"id": "mask-model", "api_key": "$GUILD_TEST_MASK_NEVER_SET",
+     "container": "gguf", "path": "/w2",
+     "quant": "q4", "context": 8}
+  ]
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.id = "new-model"
+		in.path = dir
+		in.apiKeyEnv = "GUILD_TEST_NEWKEY"
+	}))
+	if err == nil ||
+		!strings.Contains(err.Error(), "one url, one key") {
+		t.Fatalf("err = %v, want the one-url-one-key refusal, "+
+			"not a silent skip", err)
+	}
+}
+
 // TestSetupWriteKeyConflictSkippedWhenVarUnset: the conflict check
 // compares only the keys that resolve in this shell. A new top-level
 // key naming an unset variable cannot be compared against the
@@ -191,5 +230,35 @@ func TestSetupWriteKeyConflictSkippedWhenVarUnset(t *testing.T) {
 	if !warned {
 		t.Fatalf("an unset key variable drew no warning: %v",
 			res.Warnings)
+	}
+}
+
+// TestSetupWriteRefusesHostlessURL: write runs the same boot-path
+// checks the daemon runs, host check included. A model url that
+// names no host is refused at intake, with boot's own reason, rather
+// than written and only refused when the service restarts. The check
+// is shared with loadEngineConfig, so the intake and boot refusals
+// cannot drift apart.
+func TestSetupWriteRefusesHostlessURL(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	if err := os.WriteFile(cfgPath, []byte(`{
+  "identity": "llama.cpp b6322",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "hostless-model", "url": "/",
+     "container": "gguf", "path": "/w",
+     "quant": "q4", "context": 8}
+  ]
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.id = "new-model"
+		in.path = dir
+	}))
+	if err == nil || !strings.Contains(err.Error(), "names no host") {
+		t.Fatalf("err = %v, want the no-host refusal", err)
 	}
 }
