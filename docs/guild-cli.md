@@ -19,7 +19,7 @@ It holds three keys:
 
 ```yaml
 hall: https://guildhall.example
-token: mtok_...
+token: mt_...
 ```
 
 `tokenfile` is the third key. It is the path to a file that holds
