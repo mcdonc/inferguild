@@ -26,7 +26,7 @@ Every artifact is listed at <a href="{{.Origin}}/release/">{{.Origin}}/release/<
 {{end}}</ul>
 {{if .Pulse}}<h2>what the guild serves right now</h2>
 <table>
-<tr><th>model</th><th>nodes hot</th><th>queue</th></tr>
+<thead><tr><th>model</th><th>nodes hot</th><th>queue</th></tr></thead>
 {{range .Pulse}}<tr><td>{{.ID}}</td><td>{{.Nodes}}</td><td>{{.Queue}}</td></tr>
 {{end}}</table>
 {{else}}<h2>what the guild serves</h2>

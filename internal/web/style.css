@@ -1,62 +1,116 @@
 /* The guildhall pages' one stylesheet (issue #142). The markup is
- * semantic — headings, lists, tables, a definition list, one form —
- * so a few element rules dress every page; no classes to keep in
- * step with the templates. Self-hosted by definition: the file is
- * compiled into the guildhall binary and served at /style.css. */
+ * semantic — headings, lists, tables, one form — so a few element
+ * rules dress every page; no classes to keep in step with the
+ * templates. The palette lives in custom properties, so the light
+ * and dark schemes (#501) share one rule set. Self-hosted by
+ * definition: the file is compiled into the guildhall binary and
+ * served at /style.css. */
+
+:root {
+  color-scheme: light dark;
+
+  --bg: #faf9f7;
+  --fg: #1c1c1c;
+  --accent: #0a5b74;
+  --accent-hover: #0c7191;
+  --border: #d8d6d2;
+  --surface: #ffffff;
+  --pre-bg: #ecebe8;
+  --code-bg: #f0efeb;
+  --btn-bg: #0a5b74;
+  --btn-fg: #ffffff;
+  --btn-hover: #0c7191;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1a18;
+    --fg: #e6e3dd;
+    --accent: #7ec5da;
+    --accent-hover: #9cd6e8;
+    --border: #3b3834;
+    --surface: #242220;
+    --pre-bg: #262422;
+    --code-bg: #2a2826;
+    --btn-bg: #7ec5da;
+    --btn-fg: #10333d;
+    --btn-hover: #9cd6e8;
+  }
+}
 
 body {
   margin: 0 auto;
-  padding: 1rem 1.5rem 3rem;
+  padding: 1.5rem 1.5rem 4rem;
   max-width: 42rem;
   font-family: system-ui, sans-serif;
-  line-height: 1.5;
-  color: #1c1c1c;
-  background: #faf9f7;
+  line-height: 1.6;
+  color: var(--fg);
+  background: var(--bg);
 }
 
 h1, h2 {
   line-height: 1.2;
-  color: #333;
+  letter-spacing: -0.01em;
 }
 
-h1 { font-size: 1.6rem; }
-h2 { font-size: 1.2rem; margin-top: 2rem; }
+h1 { font-size: 1.7rem; margin: 0.5rem 0 1rem; }
 
-a { color: #0a5b74; }
+h2 {
+  font-size: 1.2rem;
+  margin: 2.2rem 0 0.75rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--border);
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.15em;
+}
+
+a:hover { color: var(--accent-hover); }
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 code, pre {
   font-family: ui-monospace, monospace;
   font-size: 0.9em;
 }
 
+code {
+  background: var(--code-bg);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+
 pre {
   padding: 0.75rem 1rem;
   overflow-x: auto;
-  background: #ecebe8;
-  border-radius: 4px;
+  background: var(--pre-bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  line-height: 1.45;
 }
 
 table {
   border-collapse: collapse;
-}
-
-th, td {
-  padding: 0.3rem 0.9rem 0.3rem 0;
-  text-align: left;
-  border-bottom: 1px solid #d8d6d2;
-}
-
-th {
-  font-weight: 600;
-  border-bottom-width: 2px;
-}
-
-dl {
   margin: 1rem 0;
 }
 
-dt { font-weight: 600; margin-top: 0.5rem; }
-dd { margin: 0 0 0 1.25rem; }
+th, td {
+  padding: 0.4rem 0.9rem 0.4rem 0;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+
+thead th {
+  font-weight: 600;
+  border-bottom: 2px solid var(--fg);
+}
 
 form {
   margin: 1.5rem 0;
@@ -67,22 +121,39 @@ label {
   margin-bottom: 1rem;
 }
 
+label input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
+}
+
 input {
   font: inherit;
-  padding: 0.3rem 0.5rem;
-  background: #fff;
-  border: 1px solid #b5b2ad;
-  border-radius: 4px;
+  padding: 0.45rem 0.6rem;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+input[readonly] {
+  background: var(--pre-bg);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
 }
 
 button {
   font: inherit;
-  padding: 0.4rem 1.2rem;
-  color: #fff;
-  background: #0a5b74;
+  font-weight: 600;
+  padding: 0.5rem 1.3rem;
+  color: var(--btn-fg);
+  background: var(--btn-bg);
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
-button:hover { background: #0c7191; }
+button:hover { background: var(--btn-hover); }
+button:active { transform: translateY(1px); }

@@ -7,7 +7,7 @@ channel. verify your download against it.</p>
 {{range .Groups}}
 <h2>{{.Name}}</h2>
 <table>
-<tr><th>file</th><th>size</th></tr>
+<thead><tr><th>file</th><th>size</th></tr></thead>
 {{range .Rows}}<tr><td><a href="{{.File}}">{{.File}}</a></td><td>{{.Size}}</td></tr>
 {{end}}</table>
 {{end}}

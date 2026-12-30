@@ -7,7 +7,7 @@ advertised, and the share of finished work the nodes' own
 session ends cut.</p>
 {{if .Rows}}
 <table>
-<tr><th>place</th><th>member</th><th>released</th><th>reliability</th></tr>
+<thead><tr><th>place</th><th>member</th><th>released</th><th>reliability</th></tr></thead>
 {{range .Rows}}<tr>
 <td>{{.Rank}}</td>
 <td>{{if .Own}}<strong>{{.Member}}</strong>{{else}}{{.Member}}{{end}}</td>
