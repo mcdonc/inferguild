@@ -1,8 +1,9 @@
 // The member verbs' shared plumbing (issue #157): how `guild` finds
 // the hall, and how it holds the member token.
 //
-// The hall's base URL is the --hall flag, else $GUILD_HALL, else the
-// dev hall at the default address (internal/halladdr, #194).
+// The hall's base URL is the --hall flag, else the member config's
+// hall (#226), else $GUILD_HALL, else the dev hall at the default
+// address (internal/halladdr, #194).
 //
 // The member token's discipline is the acceptance criterion's core:
 // no verb accepts it on the command line — argv is visible to every
@@ -45,7 +46,8 @@ const hallTimeout = 15 * time.Second
 
 func addMemberFlags(cmd *cobra.Command) {
 	cmd.Flags().String("hall", os.Getenv("GUILD_HALL"),
-		"the guildhall's base URL (default: $GUILD_HALL or "+defaultHall+")")
+		"the guildhall's base URL (default: the member config's hall, "+
+			"else $GUILD_HALL, else "+defaultHall+")")
 	cmd.Flags().String("config", "",
 		"path to the member config file (#226): its hall fills --hall "+
 			"when the command line left it alone, and its token or "+

@@ -126,7 +126,8 @@ Book of Rates, and pause, resume, and status the running
 daemon's control clients.
 
 Every verb takes --hall, the guildhall's base URL (default
-$GUILD_HALL or the dev hall). The daemon dials the hall's /node
+the member config's hall, else $GUILD_HALL, else the dev hall).
+The daemon dials the hall's /node
 socket, derived from the same base. The member config file (#226)
 carries the stable settings once — hall, the hall's URL, token,
 the member token itself, and tokenfile, the path to the file
@@ -412,7 +413,8 @@ func newServeCmd() *cobra.Command {
 		RunE:    wrap(runDaemon),
 	}
 	cmd.Flags().String("hall", os.Getenv("GUILD_HALL"),
-		"the guildhall's base URL (default: $GUILD_HALL or "+defaultHall+
+		"the guildhall's base URL (default: the member config's hall, "+
+			"else $GUILD_HALL, else "+defaultHall+
 			"); the daemon dials its /node socket, derived from the "+
 			"base: http upgrades to ws, https to wss")
 	cmd.Flags().String("config", "",
@@ -460,7 +462,8 @@ func newStatusCmd() *cobra.Command {
 		"state directory (its guild.sock is the control socket; its "+
 			"node.json the ledger half's identity)")
 	cmd.Flags().String("hall", os.Getenv("GUILD_HALL"),
-		"the guildhall's base URL (default: $GUILD_HALL or "+defaultHall+")")
+		"the guildhall's base URL (default: the member config's hall, "+
+			"else $GUILD_HALL, else "+defaultHall+")")
 	cmd.Flags().String("config", "",
 		"path to the member config file (#226): its hall fills --hall "+
 			"when the command line left it alone; default "+
