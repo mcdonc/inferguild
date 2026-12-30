@@ -32,6 +32,8 @@ func TestPageRendersThroughTheLayout(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{
 		"<!doctype html>",
+		`<html lang="en">`,
+		`<meta name="viewport" content="width=device-width, initial-scale=1">`,
 		"<title>hello — Long&amp;Hall</title>",
 		`<link rel="stylesheet" href="/hall/style.css">`,
 		"<h1>Long&amp;Hall</h1>",

@@ -32,3 +32,21 @@ tagged `vX.Y.Z`.
   A hall with no release set serves no recipe, and its mail omits
   the pointer. The joined page, JOINING.md, and the README show
   the recipe URL where joiners look for it.
+
+### Changed
+
+- Every guildhall page shares one visual language (#501). The
+  stylesheet in `internal/web` holds the palette in CSS custom
+  properties, with a dark scheme under `prefers-color-scheme`.
+  Links, buttons, and code blocks share one accent. Inputs get a
+  border that clears 3:1 against their fill. Text inputs stack
+  under their labels. The three tables' header rows take a rule in
+  the text colour. The layout carries `lang="en"` and a viewport
+  meta. No page adds inline styles or per-page CSS.
+
+### Removed
+
+- The login page's explanatory paragraphs (#503). The page shows
+  the header, the member token field, and the log in button. The
+  session and cookie rules the paragraphs carried stay in
+  `docs/rest-api.md`.

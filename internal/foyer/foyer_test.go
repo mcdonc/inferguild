@@ -451,6 +451,7 @@ func TestFrontDoorPulseCountsHotNodes(t *testing.T) {
 		t.Fatalf("status %d, want 200", status)
 	}
 	for _, want := range []string{
+		"<thead>",
 		"<td>mock-8b-q4</td>",
 		"<td>1</td>",
 		"<td>2</td>",

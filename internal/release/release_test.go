@@ -532,6 +532,9 @@ func TestIndexHandlerListsTheServedSet(t *testing.T) {
 		`<a href="SHA256SUMS">SHA256SUMS</a>`,
 		`<a href="guild.version">guild.version</a>`,
 		`<a href="guild-engine-signing.pub">guild-engine-signing.pub</a>`,
+		// the header row sits in a thead: the stylesheet's heavier
+		// header rule keys on it (#501)
+		"<thead>",
 		// the size column renders through go-humanize's IBytes (#492).
 		// guild.version is 18 bytes ("v0.1.0-3-gf0a2f63\n"), so this
 		// cell pins the wiring from the artifact's size through the
