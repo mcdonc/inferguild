@@ -177,6 +177,29 @@ refuse the boot.
 The key stays on the node. It appears in no advertisement, no
 proposal, and no guildhall store.
 
+## An engine that answers health somewhere else
+
+The daemon probes `GET /health` by default. Some engines answer
+health at a different path. Olares One apps are based on K8s, and
+they answer `/healthz` while `/health` is a 404. A node whose engine
+answers only `/healthz` never goes active.
+
+Name the path with `--health-path`:
+
+```bash
+guild attach \
+  --engine-url http://olares-box.local \
+  --model qwen3-32b --quant q4_k_m --context 32768 \
+  --health-path /healthz \
+  --hall https://guildhall.example
+```
+
+The daemon records the path as `health_path` in the engine config
+and probes it instead of `/health`. The path joins the engine's URL.
+It must start with `/` and carry no whitespace, query, or fragment.
+`setup write` carries the same flag. A re-attach run that names a
+different path replaces the recorded one and notes the change.
+
 ## Start the daemon
 
 The attach command prints the line to run. For an https hall it
