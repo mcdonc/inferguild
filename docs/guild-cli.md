@@ -46,7 +46,7 @@ when it is not.
 | `fleet`          | the nodes online and the models they serve.               |
 | `nodes`          | the machines holding identities on your account.          |
 | `catalog list`   | the hall's accepted Book of Rates.                        |
-| `catalog delist` | pull your own model out of the Book of Rates.             |
+| `catalog delist` | pull your own model out of the Book of Rates; the founder, any entry. |
 | `attach`         | mint this machine's identity and configure the engine.    |
 | `invite`         | draft, cosign, list, and show invitations.                |
 

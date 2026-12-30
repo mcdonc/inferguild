@@ -60,8 +60,11 @@ nodes to drop the model from their engine config, so a restart does
 not re-propose it. The reply counts the machines it reached. The
 founder hears about it by mail, when the hall has mail set up.
 
-An entry the founder added by hand has no owner. The hall refuses
-your delist. Only the founder can remove it.
+An entry the founder added by hand, or one the hall booted with
+from the seed, has no owner. The hall refuses your delist. The
+founder removes it with the same command: the founder may delist
+any entry. The founder's delist tells every connected node in the
+hall to drop the model, not only the founder's own machines.
 
 A machine that was offline is not reached. When it reconnects, the
 catalog update stops it advertising the model. Its engine config

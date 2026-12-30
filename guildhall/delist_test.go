@@ -45,6 +45,13 @@ type delistHall struct {
 }
 
 func newDelistHall(t *testing.T) *delistHall {
+	return newDelistHallWithFounder(t, "")
+}
+
+// newDelistHallWithFounder is the fixture with a --founder name on
+// the member surface (#504): the founder's delist tests need the
+// gate to know who the founder is.
+func newDelistHallWithFounder(t *testing.T, founder string) *delistHall {
 	ctx := context.Background()
 	t.Helper()
 	dir := t.TempDir()
@@ -82,6 +89,13 @@ func newDelistHall(t *testing.T) *delistHall {
 	if err := led.EnsureMember(ctx, "daemon"); err != nil {
 		t.Fatalf("ensure daemon: %v", err)
 	}
+	if founder != "" {
+		// The founder's delist records an event under their name,
+		// and the events table refers to members.
+		if err := led.EnsureMember(ctx, founder); err != nil {
+			t.Fatalf("ensure founder: %v", err)
+		}
+	}
 	q := proposalQueueOf(led, catPath, nil, nil, discardLogger())
 	if q == nil {
 		t.Fatal("the queue did not wire")
@@ -89,7 +103,7 @@ func newDelistHall(t *testing.T) *delistHall {
 	memberTokens := credstore.NewMemberTokens(led)
 	apiKeys := credstore.NewAPIKeys(led)
 	msurf := memberWiringOf(
-		memberTokens, apiKeys, led, "", -100, nil, 0, discardLogger(),
+		memberTokens, apiKeys, led, founder, -100, nil, 0, discardLogger(),
 	)
 	mux := http.NewServeMux()
 	mountProposalRoutes(mux, q, nil)
@@ -362,7 +376,9 @@ func TestDelistStrangerRefused(t *testing.T) {
 
 // TestDelistHandAddedRefused: an entry the founder added by hand
 // has no owner. No member — not even one with a blessed model of
-// their own — can pull it.
+// their own — can pull it. The refusal names the verb the founder
+// runs (#504), so the sentence is an answer even when the founder
+// is the one reading it.
 func TestDelistHandAddedRefused(t *testing.T) {
 	h := newDelistHall(t)
 	h.bless("")
@@ -371,8 +387,176 @@ func TestDelistHandAddedRefused(t *testing.T) {
 	if sc != http.StatusForbidden {
 		t.Fatalf("hand-added delist: %d, want 403: %s", sc, raw)
 	}
+	if !strings.Contains(raw, "guild catalog delist glm-4.7-flash") ||
+		strings.Contains(raw, "ask the founder") {
+		t.Fatalf("the refusal does not name the founder's verb: %s", raw)
+	}
 	if entryByID(h.catalogDoc(), "glm-4.7-flash") == nil {
 		t.Fatal("the hand-added entry was removed")
+	}
+}
+
+// TestDelistFounderPullsSeededEntry: the founder — the --founder
+// name — delists the entry the hall booted with (#504). No proposal
+// stands behind it, so no member owns it; the founder's pull lands
+// anyway. The reply says the founder pulled it, the directive goes
+// to every node in the hall rather than the founder's own, the
+// member event lands under the founder's name, and the entry is
+// gone at version+1.
+func TestDelistFounderPullsSeededEntry(t *testing.T) {
+	h := newDelistHallWithFounder(t, "founder")
+	h.bless("")
+
+	var allMember, memberScope string
+	var allCalled, memberCalled bool
+	h.q.dropAllNotifier = func(
+		_ context.Context, model string,
+	) (int, int, error) {
+		allCalled, allMember = true, model
+		return 4, 5, nil
+	}
+	h.q.dropNotifier = func(
+		_ context.Context, member, model string,
+	) (int, int, error) {
+		memberCalled, memberScope = true, member+"/"+model
+		return 1, 1, nil
+	}
+
+	sc, raw := h.delistAs("founder", "glm-4.7-flash")
+	if sc != http.StatusOK {
+		t.Fatalf("founder delist: %d: %s", sc, raw)
+	}
+	var res delistResult
+	if err := json.Unmarshal([]byte(raw), &res); err != nil {
+		t.Fatalf("reply: %v: %s", err, raw)
+	}
+	if !res.Founder || res.Member != "founder" || res.CatalogVersion != 3 {
+		t.Fatalf("reply is wrong: %+v", res)
+	}
+	if !strings.Contains(res.Note, "as the founder") ||
+		!strings.Contains(res.Note, "Every connected node") {
+		t.Fatalf("the note does not say the founder pulled it: %q", res.Note)
+	}
+	if res.Notified != 4 || res.Machines != 5 {
+		t.Fatalf("the reply did not count the hall-wide fan-out: %+v", res)
+	}
+	if !allCalled || allMember != "glm-4.7-flash" {
+		t.Fatalf("the hall-wide directive saw (%v, %q)", allCalled, allMember)
+	}
+	if memberCalled {
+		t.Fatalf("the founder's pull fell to the member scope: %q",
+			memberScope)
+	}
+	doc := h.catalogDoc()
+	if doc.Version != 3 || entryByID(doc, "glm-4.7-flash") != nil {
+		t.Fatalf("the seeded entry survived: version %d", doc.Version)
+	}
+	// The member's own entry is untouched: the founder pulled one
+	// entry, not the book.
+	if entryByID(doc, "qwen3-14b-q4") == nil {
+		t.Fatal("the founder's pull took the member's entry too")
+	}
+	events, err := h.led.MemberEvents(t.Context(), "founder")
+	if err != nil {
+		t.Fatalf("events: %v", err)
+	}
+	var saw bool
+	for _, e := range events {
+		if e.Kind == ledger.EventModelDelisted &&
+			e.Detail == "glm-4.7-flash" {
+			saw = true
+		}
+	}
+	if !saw {
+		t.Fatalf("no model_delisted event under the founder: %+v", events)
+	}
+}
+
+// TestDelistCohortPullsSeededEntry: a founding-cohort member who is
+// not the --founder name holds the same prerogative (#504): the
+// cohort's mark in the ledger is the other half of the founder gate.
+func TestDelistCohortPullsSeededEntry(t *testing.T) {
+	h := newDelistHallWithFounder(t, "founder")
+	ctx := t.Context()
+	if err := h.led.EnsureMember(ctx, "ada"); err != nil {
+		t.Fatalf("ensure ada: %v", err)
+	}
+	if err := h.led.Elevate(ctx, "ada", "the assembly's minutes"); err != nil {
+		t.Fatalf("elevate ada: %v", err)
+	}
+
+	sc, raw := h.delistAs("ada", "glm-4.7-flash")
+	if sc != http.StatusOK {
+		t.Fatalf("cohort delist: %d: %s", sc, raw)
+	}
+	if entryByID(h.catalogDoc(), "glm-4.7-flash") != nil {
+		t.Fatal("the cohort's pull did not remove the entry")
+	}
+	var res delistResult
+	if err := json.Unmarshal([]byte(raw), &res); err != nil {
+		t.Fatalf("reply: %v: %s", err, raw)
+	}
+	if !res.Founder {
+		t.Fatalf("the cohort's pull is not marked as the founder's: %+v", res)
+	}
+}
+
+// TestDelistFounderWithoutHallNotifier: with no hall-wide notifier
+// wired, the founder's pull still lands and never falls to the
+// member scope — the counts read zero of zero, as the member path
+// does with nothing wired.
+func TestDelistFounderWithoutHallNotifier(t *testing.T) {
+	h := newDelistHallWithFounder(t, "founder")
+	var memberCalled bool
+	h.q.dropNotifier = func(
+		_ context.Context, member, model string,
+	) (int, int, error) {
+		memberCalled = true
+		return 1, 1, nil
+	}
+
+	sc, raw := h.delistAs("founder", "glm-4.7-flash")
+	if sc != http.StatusOK {
+		t.Fatalf("founder delist: %d: %s", sc, raw)
+	}
+	var res delistResult
+	if err := json.Unmarshal([]byte(raw), &res); err != nil {
+		t.Fatalf("reply: %v: %s", err, raw)
+	}
+	if memberCalled || res.Notified != 0 || res.Machines != 0 {
+		t.Fatalf("the founder's pull used the member scope: %+v", res)
+	}
+}
+
+// TestDelistFounderGateReadFailure: the founder gate's ledger read
+// fails, and the delist answers 500 rather than guess — neither
+// pulling the entry on a maybe nor refusing the founder on a maybe.
+func TestDelistFounderGateReadFailure(t *testing.T) {
+	h := newDelistHallWithFounder(t, "founder")
+	token := mustMemberToken(t, h.memberTokens, "ada")
+	h.q.isFounder = func(context.Context, string) (bool, error) {
+		return false, errors.New("ledger: closed")
+	}
+	req, err := http.NewRequest(http.MethodPost,
+		h.srv.URL+"/catalog/delist",
+		bytesReader(mustJSON(t, map[string]string{"model": "glm-4.7-flash"})),
+	)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := h.srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("delist: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("gate failure = %d, want 500: %s", resp.StatusCode, raw)
+	}
+	if entryByID(h.catalogDoc(), "glm-4.7-flash") == nil {
+		t.Fatal("the refused delist still removed the entry")
 	}
 }
 
@@ -645,9 +829,10 @@ func TestDelistCatalogLoadRefusal(t *testing.T) {
 }
 
 // TestWireModelDropNotifierInvokesTheHub pins the wiring: the
-// queue's drop notifier, once wired to a hub, sends the directive
-// through it. The hub holds no bindings, so the directive reaches
-// zero of zero machines and reports no error.
+// queue's drop notifiers, once wired to a hub, send the directive
+// through it — the member scope and the hall-wide one (#504). The
+// hub holds no bindings, so the directive reaches zero of zero
+// machines and reports no error.
 func TestWireModelDropNotifierInvokesTheHub(t *testing.T) {
 	h := newDelistHall(t)
 	hubInstance := hub.New(hub.Config{Tokens: map[string]string{}})
@@ -660,6 +845,16 @@ func TestWireModelDropNotifierInvokesTheHub(t *testing.T) {
 	}
 	if reached != 0 || total != 0 {
 		t.Fatalf("dropNotifier = (%d, %d), want (0, 0) — no nodes bound",
+			reached, total)
+	}
+	reached, total, err = h.q.dropAllNotifier(
+		context.Background(), "qwen3-14b-q4",
+	)
+	if err != nil {
+		t.Fatalf("the wired hall-wide notifier errored: %v", err)
+	}
+	if reached != 0 || total != 0 {
+		t.Fatalf("dropAllNotifier = (%d, %d), want (0, 0) — no nodes bound",
 			reached, total)
 	}
 }

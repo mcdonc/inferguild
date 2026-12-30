@@ -136,12 +136,12 @@ func (s *memberSurface) founderAuth(
 		if !s.needLedger(w) {
 			return
 		}
-		_, elevated, ok, err := s.led.MemberFacts(req.Context(), member)
+		cohort, err := s.inFoundingCohort(req.Context(), member)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if !ok || !elevated {
+		if !cohort {
 			http.Error(w,
 				"the founding cohort alone may act here — the member token is "+
 					"good, the act is not theirs",
@@ -150,6 +150,35 @@ func (s *memberSurface) founderAuth(
 		}
 		next(w, req, member)
 	})
+}
+
+// isFounder reports whether member acts with the founder's
+// prerogative: the --founder name, or the founding cohort's mark in
+// the ledger. The delist (#504) asks it of a member the provenance
+// table does not name as an entry's owner. A surface with no ledger
+// knows only the name and answers false for everyone else.
+func (s *memberSurface) isFounder(
+	ctx context.Context, member string,
+) (bool, error) {
+	if s.founder != "" && member == s.founder {
+		return true, nil
+	}
+	if s.led == nil {
+		return false, nil
+	}
+	return s.inFoundingCohort(ctx, member)
+}
+
+// inFoundingCohort reads the ledger's mark: whether member is known
+// at all, and elevated into the founding cohort.
+func (s *memberSurface) inFoundingCohort(
+	ctx context.Context, member string,
+) (bool, error) {
+	_, elevated, ok, err := s.led.MemberFacts(ctx, member)
+	if err != nil {
+		return false, err
+	}
+	return ok && elevated, nil
 }
 
 func memberGateOf(s *memberSurface) func(http.Handler) http.Handler {

@@ -31,8 +31,9 @@ type delistBody struct {
 }
 
 // delistResult is the delist call's reply: what left the book, at
-// what version, how many of the member's machines were reached with
-// the drop directive, and what happens next on the nodes.
+// what version, how many machines were reached with the drop
+// directive, what happens next on the nodes, and whether the founder
+// pulled an entry no proposal of theirs stood behind (#504).
 type delistResult struct {
 	Delisted       bool   `json:"delisted"`
 	Member         string `json:"member"`
@@ -40,6 +41,7 @@ type delistResult struct {
 	CatalogVersion int    `json:"catalog_version"`
 	Notified       int    `json:"notified"`
 	Machines       int    `json:"machines"`
+	Founder        bool   `json:"founder"`
 	Note           string `json:"note"`
 }
 
@@ -105,29 +107,26 @@ func (q *proposalQueue) delistHandler(
 	// delists behind it — and on a context that outlives the request,
 	// so a member who hangs up after the write still has their nodes
 	// told. The nodes it reaches drop the model from their engine
-	// config, so a restart does not re-propose it (#473).
-	if q.dropNotifier != nil {
-		notifyCtx, cancel := context.WithTimeout(
-			context.WithoutCancel(req.Context()), dropNotifyTimeout,
-		)
-		reached, total, nerr := q.dropNotifier(
-			notifyCtx, member, body.Model,
-		)
-		cancel()
-		if nerr != nil {
-			q.log.Warn("the delist directive could not be sent",
-				"member", member, "model", body.Model, "err", nerr)
-			out.result.Note += " The directive could not be sent — " +
-				"the member's nodes could not be listed; the " +
-				"connected nodes keep the model."
-		} else {
-			out.result.Notified, out.result.Machines = reached, total
-		}
+	// config, so a restart does not re-propose it (#473). The
+	// founder's pull reaches every node in the hall (#504): a seeded
+	// entry sits on whosever machine serves it.
+	if out.result.Founder && q.dropAllNotifier != nil {
+		q.notifyDirective(req, &out.result, member, body.Model,
+			func(ctx context.Context) (int, int, error) {
+				return q.dropAllNotifier(ctx, body.Model)
+			})
+	} else if !out.result.Founder && q.dropNotifier != nil {
+		q.notifyDirective(req, &out.result, member, body.Model,
+			func(ctx context.Context) (int, int, error) {
+				return q.dropNotifier(ctx, member, body.Model)
+			})
 	}
-	// The founder hears the file change under their name (#473):
-	// advisory and best-effort, like every notice here — the delist
-	// stands, and a failed send is one log line.
-	q.fm.delisted(member, body.Model, out.result.CatalogVersion)
+	// The founder hears a member's file change under their name
+	// (#473): advisory and best-effort, like every notice here. The
+	// founder's own pull needs no doorbell to itself.
+	if !out.result.Founder {
+		q.fm.delisted(member, body.Model, out.result.CatalogVersion)
+	}
 	if out.recordErr != nil {
 		// The entry left the book and the directive went out, but
 		// the member's record did not land. The log names the gap;
@@ -150,6 +149,31 @@ func (q *proposalQueue) delistHandler(
 		"catalog_version", out.result.CatalogVersion,
 		"notified", out.result.Notified, "machines", out.result.Machines)
 	writeJSON(w, http.StatusOK, out.result)
+}
+
+// notifyDirective runs one scope of the directive fan-out (#473) and
+// folds its outcome into the reply. The context outlives the request,
+// so a caller who hangs up after the write still has the nodes told,
+// and it is bounded — a hung node must not stall the reply. A failed
+// send never unmakes the delist: the note says so instead of a count
+// that was never enumerated.
+func (q *proposalQueue) notifyDirective(
+	req *http.Request, res *delistResult, member, model string,
+	send func(context.Context) (int, int, error),
+) {
+	ctx, cancel := context.WithTimeout(
+		context.WithoutCancel(req.Context()), dropNotifyTimeout,
+	)
+	defer cancel()
+	reached, total, err := send(ctx)
+	if err != nil {
+		q.log.Warn("the delist directive could not be sent",
+			"member", member, "model", model, "err", err)
+		res.Note += " The directive could not be sent — the nodes " +
+			"could not be listed; the connected nodes keep the model."
+		return
+	}
+	res.Notified, res.Machines = reached, total
 }
 
 // delistFromCatalog removes the entry from the founder's catalog
@@ -184,17 +208,8 @@ func (q *proposalQueue) delistFromCatalog(
 			http.StatusNotFound)
 		return delistOutcome{answered: true}
 	}
-	owned, err := q.led.OwnsCatalogEntry(req.Context(), model, member)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return delistOutcome{answered: true}
-	}
-	if !owned {
-		http.Error(w,
-			"the Book of Rates holds "+model+
-				", but it did not come from your proposal — ask the "+
-				"founder to remove it",
-			http.StatusForbidden)
+	founder, ok := q.mayDelist(w, req, member, model)
+	if !ok {
 		return delistOutcome{answered: true}
 	}
 	models := append([]protocol.ModelEntry(nil), doc.Models[:idx]...)
@@ -232,6 +247,7 @@ func (q *proposalQueue) delistFromCatalog(
 		Member:         member,
 		Model:          model,
 		CatalogVersion: next.Version,
+		Founder:        founder,
 		Note: "the catalog watch re-signs and republishes within its " +
 			"poll interval — the model's nodes drop it from the " +
 			"advertisement and from their engine config without a " +
@@ -242,6 +258,11 @@ func (q *proposalQueue) delistFromCatalog(
 			"model is its last keeps it rather than leave its config " +
 			"unbootable",
 	}
+	if founder {
+		result.Note = "You pulled this entry as the founder; no proposal " +
+			"of yours stands behind it. Every connected node in the hall " +
+			"was told to drop it. " + result.Note
+	}
 	if err := q.led.RecordModelDelisted(
 		req.Context(), member, model, time.Now(),
 	); err != nil {
@@ -250,28 +271,71 @@ func (q *proposalQueue) delistFromCatalog(
 	return delistOutcome{result: result}
 }
 
+// mayDelist answers whether member may pull model from the book, and
+// whether they do it as the founder rather than as the entry's
+// owner (#504). A provenance row behind the entry is the member's
+// own pull. Without one, the founder gate decides: an entry the hall
+// booted with from the seed, or one blessed before the table
+// existed, has no owner, and "ask the founder" is no answer when
+// the founder is asking. Everyone else is refused. The refusal and
+// the gate's read failure are written here; ok false means answered.
+func (q *proposalQueue) mayDelist(
+	w http.ResponseWriter, req *http.Request, member, model string,
+) (founder, ok bool) {
+	owned, err := q.led.OwnsCatalogEntry(req.Context(), model, member)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return false, false
+	}
+	if owned {
+		return false, true
+	}
+	is, ferr := false, error(nil)
+	if q.isFounder != nil {
+		is, ferr = q.isFounder(req.Context(), member)
+	}
+	if ferr != nil {
+		http.Error(w, ferr.Error(), http.StatusInternalServerError)
+		return false, false
+	}
+	if !is {
+		http.Error(w,
+			"the Book of Rates holds "+model+
+				", but it did not come from your proposal — only the member "+
+				"who proposed it or the founder may delist it; the founder "+
+				"runs guild catalog delist "+model,
+			http.StatusForbidden)
+		return false, false
+	}
+	return true, true
+}
+
 // mountDelistRoute mounts the member delist (#473) beside the
 // founder's queue verbs. The member token gates it — every member
 // act's root credential (#157) — and the queue holds the file
-// merge and the decision mutex. A nil surface (the dev loop's
-// --auth=false) mounts nothing: with no token store there is no
-// member to authenticate, and the member API's other routes are
-// absent in the same posture.
+// merge and the decision mutex. The surface's founder predicate
+// rides along (#504): the ownership refusal lets the founder
+// through. A nil surface (the dev loop's --auth=false) mounts
+// nothing: with no token store there is no member to authenticate,
+// and the member API's other routes are absent in the same posture.
 func mountDelistRoute(
 	mux *http.ServeMux, q *proposalQueue, msurf *memberSurface,
 ) {
 	if q == nil || msurf == nil {
 		return
 	}
+	q.isFounder = msurf.isFounder
 	mux.Handle("POST /catalog/delist", msurf.auth(q.delistHandler))
 }
 
-// wireModelDropNotifier points the queue's delist directive at the
-// hub (#473): a member's delist tells the member's connected nodes
-// to drop the model from their engine config, so a restart does not
-// re-propose it. The queue runs it after the file write, outside the
-// decision mutex; the reply counts the machines it reached. A nil
-// queue (no ledger or catalog configured) wires nothing.
+// wireModelDropNotifier points the queue's delist directives at the
+// hub (#473, #504): a member's delist tells the member's connected
+// nodes to drop the model from their engine config, so a restart
+// does not re-propose it; the founder's pull of an unowned entry
+// tells every connected node. The queue runs either after the file
+// write, outside the decision mutex; the reply counts the machines
+// it reached. A nil queue (no ledger or catalog configured) wires
+// nothing.
 func wireModelDropNotifier(q *proposalQueue, h *hub.Hub) {
 	if q == nil {
 		return
@@ -280,5 +344,10 @@ func wireModelDropNotifier(q *proposalQueue, h *hub.Hub) {
 		ctx context.Context, member, model string,
 	) (int, int, error) {
 		return h.SendModelDrop(ctx, member, model)
+	}
+	q.dropAllNotifier = func(
+		ctx context.Context, model string,
+	) (int, int, error) {
+		return h.SendModelDropToAll(ctx, model)
 	}
 }

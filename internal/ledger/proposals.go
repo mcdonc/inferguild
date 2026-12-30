@@ -299,11 +299,13 @@ func (s *Store) DecideProposal(
 // founder re-adds by hand after a delist has no owner, and a
 // blessing under a namespaced --as id answers false for the plain
 // id. Entries blessed before the provenance table existed carry no
-// row and answer false too: only the founder can remove those, by
-// hand edit. The check used to fall back to the approved-proposal
-// rows, but a proposal row cannot tell whether its blessing
-// produced the entry now in the book, so the fallback let a member
-// delist a founder-curated entry under the same id; it is gone.
+// row and answer false too: the founder pulls those through the
+// delist route's founder gate (#504), which asks this first and
+// the founder's mark second. The check used to fall back to the
+// approved-proposal rows, but a proposal row cannot tell whether
+// its blessing produced the entry now in the book, so the fallback
+// let a member delist a founder-curated entry under the same id; it
+// is gone.
 func (s *Store) OwnsCatalogEntry(
 	ctx context.Context, entryID, member string,
 ) (bool, error) {
