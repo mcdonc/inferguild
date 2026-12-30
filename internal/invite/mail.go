@@ -17,7 +17,7 @@ import (
 // DocsURL is the published guild docs. One fixed URL for every
 // hall — the docs site is one site, not per-hall config the way
 // the signup URL and the recipe pointer are.
-const DocsURL = "https://mcdonc.github.io/inferguild"
+const DocsURL = "https://mcdonc.github.io/inferguild/"
 
 // Mail renders the invite mail: subject and plain-text body. The
 // sponsor and cosigner names are the attestation's own — the

@@ -265,7 +265,8 @@ func TestFrontDoorRendersTheGuild(t *testing.T) {
 		"contribute hardware, not accounts",
 		"not yours to listen to",
 		"Membership is by invite",
-		"https://mcdonc.github.io/inferguild",
+		`<a href="https://mcdonc.github.io/inferguild/">` +
+			`mcdonc.github.io/inferguild/</a>`,
 		"mock-8b-q4",
 		"<td>mock-8b-q4</td><td>0</td><td>0</td>",
 	} {
