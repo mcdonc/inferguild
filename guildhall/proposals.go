@@ -76,6 +76,20 @@ type proposalQueue struct {
 		ctx context.Context, member, model string,
 	) (reached, total int, err error)
 
+	// dropAllNotifier is the directive's guild-wide scope (#504): the
+	// founder pulling an entry no proposal stands behind cannot know
+	// whose machines serve it, so every connected node is told. Nil
+	// notifies nothing and reports zero of zero.
+	dropAllNotifier func(
+		ctx context.Context, model string,
+	) (reached, total int, err error)
+
+	// isFounder answers whether a member acts with the founder's
+	// prerogative (#504), for the delist's ownership refusal: the
+	// founder may pull any entry, owned or not. Nil (no member
+	// surface) answers false for everyone.
+	isFounder func(ctx context.Context, member string) (bool, error)
+
 	// decideMu serializes one founder decision: the pending read,
 	// the file merge (Load → validate → atomic write), and the
 	// ledger decide run as one step — net/http runs handlers

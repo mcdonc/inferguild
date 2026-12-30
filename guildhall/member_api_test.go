@@ -618,3 +618,47 @@ func TestFounderGateHonorsTheFounderName(t *testing.T) {
 		t.Fatalf("the founder-name mint: %d %s, want 201", sc, body)
 	}
 }
+
+// TestIsFounder pins the delist's founder predicate (#504): the
+// --founder name answers true without touching the ledger, a
+// founding-cohort member answers true through the ledger's mark, a
+// plain member answers false, and a surface with no ledger knows
+// only the name.
+func TestIsFounder(t *testing.T) {
+	ctx := context.Background()
+	led := mustLedger(t)
+	if err := led.EnsureMember(ctx, "brin"); err != nil {
+		t.Fatalf("EnsureMember(brin): %v", err)
+	}
+	if err := led.EnsureMember(ctx, "ada"); err != nil {
+		t.Fatalf("EnsureMember(ada): %v", err)
+	}
+	if err := led.Elevate(ctx, "brin", "the assembly's decision"); err != nil {
+		t.Fatalf("Elevate(brin): %v", err)
+	}
+	s := &memberSurface{led: led, founder: "founder"}
+
+	for _, tc := range []struct {
+		member string
+		want   bool
+	}{
+		{"founder", true},
+		{"brin", true},
+		{"ada", false},
+		{"nobody", false},
+	} {
+		got, err := s.isFounder(ctx, tc.member)
+		if err != nil {
+			t.Fatalf("isFounder(%s): %v", tc.member, err)
+		}
+		if got != tc.want {
+			t.Errorf("isFounder(%s) = %v, want %v", tc.member, got, tc.want)
+		}
+	}
+
+	bare := &memberSurface{founder: "founder"}
+	if got, err := bare.isFounder(ctx, "brin"); err != nil || got {
+		t.Errorf("no ledger: isFounder(brin) = (%v, %v), want (false, nil)",
+			got, err)
+	}
+}

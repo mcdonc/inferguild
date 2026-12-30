@@ -43,6 +43,18 @@ tagged `vX.Y.Z`.
   under their labels. The three tables' header rows take a rule in
   the text colour. The layout carries `lang="en"` and a viewport
   meta. No page adds inline styles or per-page CSS.
+- The founder may delist any catalog entry (#504). `guild catalog
+  delist` used to refuse an entry no proposal of the caller's stood
+  behind, and told the caller to ask the founder. An entry the hall
+  booted with from the seed has no owner, so the founder could not
+  remove it through the CLI. The founder (the `--founder` name or
+  the founding cohort) now pulls any entry. The delist tells every
+  connected node in the hall to drop the model, since a seeded
+  entry is on whosever machine serves it. The reply carries
+  `founder: true`. The founder's pull of a member's entry leaves an
+  event on the member's history. A member who does not own the
+  entry still gets the refusal, which now says the command the
+  founder runs.
 
 ### Removed
 

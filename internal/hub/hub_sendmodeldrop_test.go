@@ -127,3 +127,83 @@ func (listFailingStore) List(
 ) ([]identity.Binding, error) {
 	return nil, errors.New("store down")
 }
+
+// dropStoreTwoMembers binds one node to each of two members, so a
+// test can tell the member scope from the hall-wide one.
+func dropStoreTwoMembers(t *testing.T) *identity.Map {
+	t.Helper()
+	s := identity.NewMap(map[string]string{
+		testNodeID: testToken,
+		"n_other":  "ntok_other_node",
+	})
+	ctx := context.Background()
+	if err := s.Bind(ctx, testNodeID, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Bind(ctx, "n_other", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// TestSendModelDropToAllCrossesMembers pins the founder's scope
+// (#504): every connected node in the hall receives the directive,
+// whichever member holds it. alice's node is connected and bob's is
+// offline, so the count is one of two.
+func TestSendModelDropToAllCrossesMembers(t *testing.T) {
+	store := dropStoreTwoMembers(t)
+	h, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.Store = store
+	})
+	c := connectNode(t, srv)
+
+	reached, total, err := h.SendModelDropToAll(
+		context.Background(), "model-x",
+	)
+	if err != nil {
+		t.Fatalf("SendModelDropToAll: %v", err)
+	}
+	if reached != 1 || total != 2 {
+		t.Fatalf("SendModelDropToAll = (%d, %d), want (1, 2)",
+			reached, total)
+	}
+	msg := c.recvFrame(t, 2*time.Second)
+	if md, ok := msg.(*protocol.ModelDrop); !ok || md.Model != "model-x" {
+		t.Fatalf("want model.drop for model-x, got %#v", msg)
+	}
+}
+
+// TestSendModelDropToAllListFailure: the hall-wide scope reports a
+// failed store read the same way the member scope does.
+func TestSendModelDropToAllListFailure(t *testing.T) {
+	h, _ := startTestHub(t, func(cfg *hub.Config) {
+		cfg.Store = listFailingStore{}
+	})
+	reached, total, err := h.SendModelDropToAll(
+		context.Background(), "model-x",
+	)
+	if err == nil {
+		t.Fatal("SendModelDropToAll succeeded despite a failing store")
+	}
+	if reached != 0 || total != 0 {
+		t.Fatalf("SendModelDropToAll = (%d, %d), want (0, 0)",
+			reached, total)
+	}
+}
+
+// TestSendModelDropToAllNothingConnected: with every bound node
+// offline the hall-wide scope reaches zero and counts them all —
+// not an error.
+func TestSendModelDropToAllNothingConnected(t *testing.T) {
+	h, _ := startTestHub(t, func(*hub.Config) {})
+	reached, total, err := h.SendModelDropToAll(
+		context.Background(), "model-x",
+	)
+	if err != nil {
+		t.Fatalf("SendModelDropToAll: %v", err)
+	}
+	if reached != 0 || total != 2 {
+		t.Fatalf("SendModelDropToAll = (%d, %d), want (0, 2)",
+			reached, total)
+	}
+}

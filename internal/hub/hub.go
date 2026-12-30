@@ -463,6 +463,34 @@ func (h *Hub) SendModelDrop(
 			nodes = append(nodes, b.NodeID)
 		}
 	}
+	return h.sendModelDrop(nodes, model)
+}
+
+// SendModelDropToAll delivers the model.drop directive to every
+// connected node in the hall, whichever member holds it (#504): the
+// founder pulling an entry no proposal stands behind cannot know
+// whose machines serve it, so the directive goes to all of them. The
+// counts read as in SendModelDrop, over every binding. New always
+// installs a store, so there is no nil-store guard here.
+func (h *Hub) SendModelDropToAll(
+	ctx context.Context, model string,
+) (int, int, error) {
+	bindings, err := h.cfg.Store.List(ctx)
+	if err != nil {
+		return 0, 0, fmt.Errorf(
+			"hub: list the nodes for the model drop: %w", err,
+		)
+	}
+	nodes := make([]string, 0, len(bindings))
+	for _, b := range bindings {
+		nodes = append(nodes, b.NodeID)
+	}
+	return h.sendModelDrop(nodes, model)
+}
+
+// sendModelDrop is the two scopes' shared send: the directive to
+// each node in nodes, counting the accepts.
+func (h *Hub) sendModelDrop(nodes []string, model string) (int, int, error) {
 	msg := &protocol.ModelDrop{
 		Envelope: protocol.Envelope{
 			V: protocol.Version, Type: protocol.TypeModelDrop,

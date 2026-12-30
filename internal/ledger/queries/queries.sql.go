@@ -1275,6 +1275,33 @@ func (q *Queries) ListAbsenceSeen(ctx context.Context) ([]AbsenceSeen, error) {
 	return items, nil
 }
 
+const listCatalogOwners = `-- name: ListCatalogOwners :many
+SELECT member FROM catalog_ownership WHERE entry_id = ?
+`
+
+func (q *Queries) ListCatalogOwners(ctx context.Context, entryID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCatalogOwners, entryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var member string
+		if err := rows.Scan(&member); err != nil {
+			return nil, err
+		}
+		items = append(items, member)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDrawCaps = `-- name: ListDrawCaps :many
 SELECT member, cap, decided FROM draw_cap ORDER BY member
 `
