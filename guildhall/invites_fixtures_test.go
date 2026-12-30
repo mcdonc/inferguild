@@ -195,10 +195,11 @@ func inviteMux(
 // cap, and a member's tenure must clear every leg the fixture means
 // to pass. A leg is waited when its percentage is in (0, 100): its
 // threshold grows slower than tenure, so the wait ends and the leg
-// never refuses that member again. A leg at 100 or above refuses
-// forever — its refusal is the point — and a leg at 0 never
-// refuses. NaN skips like the rest: it refuses everything, and no
-// wait can end it.
+// never refuses that member again. A leg at 100 or above is
+// skipped — its refusal is the point, and on a fresh hall it
+// refuses everyone, because no member's tenure reaches the guild's
+// lifetime. A leg at 0 never refuses. NaN skips like the rest: it
+// refuses everything, and no wait can end it.
 func waitTenureGate(
 	t *testing.T,
 	led *ledger.Store,
