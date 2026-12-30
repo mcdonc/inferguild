@@ -9,11 +9,11 @@ package release
 
 import (
 	"embed"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/dustin/go-humanize"
 	"github.com/mcdonc/inferguild/internal/web"
 )
 
@@ -99,7 +99,7 @@ func (c *Channel) indexGroups() []indexGroup {
 	for _, name := range names {
 		row := indexRow{
 			File: name,
-			Size: humanBytes(c.artifacts[name].size),
+			Size: humanize.IBytes(uint64(c.artifacts[name].size)),
 		}
 		switch {
 		case strings.HasPrefix(name, "guild-") &&
@@ -127,20 +127,4 @@ func (c *Channel) indexGroups() []indexGroup {
 			indexGroup{Name: "the rest of the set", Rows: rest})
 	}
 	return groups
-}
-
-// humanBytes renders a size the way a directory index would: bytes
-// under 1000 as-is, above it in KB, MB, GB, or TB with one decimal.
-func humanBytes(n int64) string {
-	units := []string{"B", "KB", "MB", "GB", "TB"}
-	value := float64(n)
-	i := 0
-	for value >= 1000 && i < len(units)-1 {
-		value /= 1024
-		i++
-	}
-	if i == 0 {
-		return fmt.Sprintf("%d B", n)
-	}
-	return fmt.Sprintf("%.1f %s", value, units[i])
 }
