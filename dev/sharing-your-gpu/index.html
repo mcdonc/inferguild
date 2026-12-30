@@ -437,6 +437,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#an-engine-that-asks-for-a-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        An engine that asks for a key
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#start-the-daemon" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1072,6 +1083,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#an-engine-that-asks-for-a-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        An engine that asks for a key
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#start-the-daemon" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1329,10 +1351,37 @@ facts. The box's gpu goes out in the node's advertisement, not the
 proposal.</p>
 <p><code>guild status</code> shows the model with its rung. A box's model says
 <code>declared</code> there.</p>
+<h2 id="an-engine-that-asks-for-a-key">An engine that asks for a key<a class="headerlink" href="#an-engine-that-asks-for-a-key" title="Permanent link">&para;</a></h2>
+<p>Some engines demand a credential. A key-protected engine answers
+401 without one, and the node never advertises. Tell the daemon
+where the key lives with <code>--engine-api-key-env &lt;VAR&gt;</code>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>guild<span class="w"> </span>attach<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span>--engine-url<span class="w"> </span>http://127.0.0.1:8000<span class="w"> </span>--model<span class="w"> </span>qwen3-32b<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>--container<span class="w"> </span>gguf<span class="w"> </span>--path<span class="w"> </span>/srv/models/qwen3-32b<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span>--quant<span class="w"> </span>q4_k_m<span class="w"> </span>--context<span class="w"> </span><span class="m">32768</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span>--engine-api-key-env<span class="w"> </span>LLAMA_KEY<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">  </span>--hall<span class="w"> </span>https://guildhall.example
+</span></code></pre></div>
+<p>The daemon records <code>$LLAMA_KEY</code> in the engine config, never the
+secret itself. It resolves the variable when it loads the config.
+Then it stamps the key as <code>Authorization: Bearer</code> on every engine
+call. An unset variable refuses the boot.</p>
+<p>You can also write the key into the config by hand. A top-level
+<code>api_key</code> covers every model. A model may carry its own <code>api_key</code>
+for a process that demands a different key. A value is an
+environment variable (<code>$LLAMA_KEY</code>) or the literal key.
+<code>api_key_file</code> is a path whose contents are the key. At the same
+level <code>api_key</code> wins over <code>api_key_file</code>. A model's own entry wins
+over the top-level one.</p>
+<p>Auth is a property of the engine process, like the port: one URL,
+one key. Two models on one URL that resolve to different keys
+refuse the boot.</p>
+<p>The key stays on the node. It appears in no advertisement, no
+proposal, and no guildhall store.</p>
 <h2 id="start-the-daemon">Start the daemon<a class="headerlink" href="#start-the-daemon" title="Permanent link">&para;</a></h2>
 <p>The attach command prints the line to run. For an https hall it
 looks like this:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>guild<span class="w"> </span>serve<span class="w"> </span>--hall<span class="w"> </span>https://guildhall.example<span class="w"> </span>--state<span class="w"> </span>~/.local/state/guild
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>guild<span class="w"> </span>serve<span class="w"> </span>--hall<span class="w"> </span>https://guildhall.example<span class="w"> </span>--state<span class="w"> </span>~/.local/state/guild
 </span></code></pre></div>
 <p>The state directory holds the identity, the engine config, and the
 pinned key. Run the daemon under systemd so it starts at boot.</p>
@@ -1351,12 +1400,12 @@ its own limit. A burst on one model can spend only that
 process's count.</p>
 <h2 id="pause-and-resume">Pause and resume<a class="headerlink" href="#pause-and-resume" title="Permanent link">&para;</a></h2>
 <p>Your machine is yours. Take it back whenever you need it.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>guild<span class="w"> </span>pause
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>guild<span class="w"> </span>pause
 </span></code></pre></div>
 <p>The daemon stops sending your engine club work. Your engine keeps
 its memory. Your own use at localhost never touches the club.</p>
 <p>When you are done:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>guild<span class="w"> </span>resume
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>guild<span class="w"> </span>resume
 </span></code></pre></div>
 <p>Pause lasts until you resume. The daemon does not save the pause
 across a restart. After a reboot, or a restart of the service, the
