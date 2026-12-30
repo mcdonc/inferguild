@@ -15,7 +15,7 @@ is private, not anonymous.
 | ---------------- | ----------------------------------------------- |
 | Serving node     | your prompt and the answer, in plain text       |
 | The hall         | your prompt and the answer while it relays      |
-| Other members    | nothing                                         |
+| Other members    | your name on the board and roster, and who vouched for you; not your prompts, address, or balance |
 | Your ISP         | nothing (TLS)                                   |
 | You              | the identity and tier of the node that served you |
 

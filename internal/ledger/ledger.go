@@ -769,6 +769,18 @@ func (s *Store) Members(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
+// GuildMembers lists the guild's people in creation order: the
+// enabled rows, the common box and the dev member excluded — the
+// same shape the size cap counts (#280). The member roster's read
+// (#509) answers with this.
+func (s *Store) GuildMembers(ctx context.Context) ([]string, error) {
+	names, err := s.q.ListGuildMembers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("ledger: guild members: %w", err)
+	}
+	return names, nil
+}
+
 // MemberCount counts the guild against its size cap (#280): the
 // enabled member rows, the common box and the dev member excluded.
 // A disabled member frees a slot and counts nowhere; the box was

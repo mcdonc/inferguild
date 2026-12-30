@@ -1112,6 +1112,7 @@ and a refusal is the fixed 401 or the route's own honest status.
 | mint a node identity | `POST /nodes` | member token | the node_id and ntok_ minted and bound to the caller in one ledger transaction (#242); the reply carries the plaintext once, and the row keeps only its SHA-256 fingerprint (#244). An optional `replaces` field revokes the identity the mint supersedes in the same transaction (#245) |
 | list node identities | `GET /nodes` | member token | the caller's live node identities: node id, issued stamp, and last-seen when the registry knows one, plus the quota's cap (#245) |
 | revoke a node identity | `POST /nodes/{id}/revoke` | member token | one of the caller's own, by id; a stranger's node gets the same 404 sentence as an unknown id (#245) |
+| read the roster | `GET /members` | member token | the guild's current members in creation order: the name and the invitation's word — sponsor and cosigner, and nothing else. The common box, the dev member, and disabled members are out. Visibility is not eligibility: every member reads it (#509) |
 | re-point the address | `POST /account/address` | member token | §10's address act, recorded as a member_events row |
 | mint an API key | `POST /tokens` | member token | one labeled token for one app (#133), plaintext in the reply alone |
 | revoke an API key | `POST /tokens/revoke` | member token | one of the caller's own tokens, by its plaintext |

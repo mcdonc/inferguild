@@ -8,6 +8,13 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- The member roster (#509): `guild members` lists the guild's current
+  members — the name and who vouched for each. The hall answers
+  `GET /members` to any valid member token: visibility is not
+  eligibility, and the row carries no address, email, groats, or
+  standing. The common box, the dev member, and disabled members are
+  out of the roster. `guildhall member list` stays the founder's
+  richer read.
 - Windows builds for `guild` and `guildhall` (#418): the release
   set gains `windows/amd64` and `windows/arm64` tarballs (holding
   a `.exe`), the POSIX-only syscalls gained platform seams

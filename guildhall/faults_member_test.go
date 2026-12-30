@@ -118,6 +118,7 @@ func TestMemberHandlersRefuseWrongMethods(t *testing.T) {
 	mux.Handle("/mtokens", msurf.founderAuth(msurf.memberTokenIssueHandler))
 	mux.Handle("/mtokens/revoke",
 		msurf.founderAuth(msurf.memberTokenRevokeHandler))
+	mux.Handle("/members", msurf.auth(msurf.memberListHandler))
 	mux.Handle("/tab", msurf.auth(msurf.tabHandler))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -130,6 +131,7 @@ func TestMemberHandlersRefuseWrongMethods(t *testing.T) {
 		{"PUT", "/address"},
 		{"PUT", "/tokens"},
 		{"PUT", "/tokens/revoke"},
+		{"PUT", "/members"},
 		{"PUT", "/tab"},
 	} {
 		code, _ := do(t, srv, key, tc.method, tc.path, "")
@@ -183,6 +185,14 @@ func TestMemberHandlersNeedTheirStores(t *testing.T) {
 	}
 	if !strings.Contains(body, "ledger") {
 		t.Fatalf("tab: body %q, want the ledger refusal", body)
+	}
+	// The roster is a GET too.
+	code, body = do(t, srv, key, "GET", "/members", "")
+	if code != http.StatusServiceUnavailable {
+		t.Fatalf("members: status %d, want 503", code)
+	}
+	if !strings.Contains(body, "ledger") {
+		t.Fatalf("members: body %q, want the ledger refusal", body)
 	}
 	_ = ctx
 }
@@ -265,6 +275,29 @@ func TestNodeListSurvivesAFaultedLedger(t *testing.T) {
 	if code, _ := do(t, srv, key, "GET", "/nodes", ""); code !=
 		http.StatusInternalServerError {
 		t.Fatalf("node list under fault: status %d, want 500", code)
+	}
+}
+
+func TestMemberListSurvivesAFaultedMembers(t *testing.T) {
+	srv, _, db, key := faultHall(t)
+	// The roster read fails where the token's own lookup passed:
+	// the members table under the handler is a view missing the
+	// roster's columns, so the query fails at prepare.
+	exec(t, db, `ALTER TABLE members RENAME TO members_real`)
+	exec(t, db,
+		`CREATE VIEW members AS SELECT NULL AS name FROM members_real`)
+	if code, _ := do(t, srv, key, "GET", "/members", ""); code !=
+		http.StatusInternalServerError {
+		t.Fatalf("member list under fault: status %d, want 500", code)
+	}
+}
+
+func TestMemberListSurvivesAFaultedGrants(t *testing.T) {
+	srv, _, db, key := faultHall(t)
+	exec(t, db, "PRAGMA foreign_keys=OFF; DROP TABLE invitations")
+	if code, _ := do(t, srv, key, "GET", "/members", ""); code !=
+		http.StatusInternalServerError {
+		t.Fatalf("member list under fault: status %d, want 500", code)
 	}
 }
 
