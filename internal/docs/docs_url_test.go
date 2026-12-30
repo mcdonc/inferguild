@@ -9,12 +9,13 @@ import (
 
 // TestDocsURLIsOneURL pins every copy of the docs URL to one
 // another: the invite mail's DocsURL constant, the foyer front
-// page's link, the README's link, and HACKING.md's. The docs site
-// is one fixed URL for every hall, not per-hall config, and the
-// copies drift without a guard. The guard scrapes the constant's
-// text out of mail.go, then checks the other files carry that
-// URL. The shape follows TestReadmeAndGlossaryTellOneStory: read
-// the files, compare the copy each carries.
+// page's link, the README's link, HACKING.md's, and the
+// getting-an-invite chapter's. The docs site is one fixed URL
+// for every hall, not per-hall config, and the copies drift
+// without a guard. The guard scrapes the constant's text out of
+// mail.go, then checks the other files carry that URL. The shape
+// follows TestReadmeAndGlossaryTellOneStory: read the files,
+// compare the copy each carries.
 func TestDocsURLIsOneURL(t *testing.T) {
 	mail, err := os.ReadFile("../../internal/invite/mail.go")
 	if err != nil {
@@ -31,6 +32,7 @@ func TestDocsURLIsOneURL(t *testing.T) {
 		{"internal/foyer/pages/front.html", `href="` + url + `"`},
 		{"README.md", url},
 		{"HACKING.md", url},
+		{"docs/getting-an-invite.md", url},
 	} {
 		data, err := os.ReadFile("../../" + c.path)
 		if err != nil {
