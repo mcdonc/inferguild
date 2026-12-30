@@ -299,9 +299,11 @@ func recordAPIKeyEnv(
 // read, the change note, the boot-path validation, and the atomic
 // write are write's own — one pipeline, so a re-point cannot
 // drift from a write. An --engine-api-key-env flag on the run
-// replaces the recorded credential the same way write's does.
+// replaces the recorded credential the same way write's does, and an
+// --health-path flag replaces the recorded health path the same way
+// (#505).
 func repointEngineURL(
-	enginePath, url, apiKeyEnv string,
+	enginePath, url, apiKeyEnv, healthPath string,
 ) (string, error) {
 	cfg, err := readOrEmptyConfig(enginePath)
 	if err != nil {
@@ -327,6 +329,7 @@ func repointEngineURL(
 	}
 	applyURL(cfg, url, res)
 	recordAPIKeyEnv(cfg, apiKeyEnv, res)
+	applyHealthPathValue(cfg, healthPath, res)
 	note := strings.Join(res.Warnings, "; ")
 	if err := validateBootPath(cfg, enginePath); err != nil {
 		return "", err
@@ -443,14 +446,22 @@ func dropResolvedTo(cfg *engineFile, url string) []string {
 // warns the way the URL's does. The value itself is judged by
 // checkHealthPath at the boot path, which runs after the merge.
 func applyHealthPath(in writeInput, cfg *engineFile, res *setupWriteResult) {
-	if in.healthPath == "" {
+	applyHealthPathValue(cfg, in.healthPath, res)
+}
+
+// applyHealthPathValue is the write half and the re-point's half of
+// the same move: record the stated health path, warn on a change.
+func applyHealthPathValue(
+	cfg *engineFile, healthPath string, res *setupWriteResult,
+) {
+	if healthPath == "" {
 		return
 	}
-	if cfg.HealthPath != "" && cfg.HealthPath != in.healthPath {
+	if cfg.HealthPath != "" && cfg.HealthPath != healthPath {
 		res.Warnings = append(res.Warnings,
-			"health path changed: "+cfg.HealthPath+" -> "+in.healthPath)
+			"health path changed: "+cfg.HealthPath+" -> "+healthPath)
 	}
-	cfg.HealthPath = in.healthPath
+	cfg.HealthPath = healthPath
 }
 
 // applyGPUOverride writes this run's gpu override flags into the

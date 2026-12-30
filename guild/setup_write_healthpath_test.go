@@ -74,3 +74,43 @@ func TestSetupWriteRefusesBadStandingHealthPath(t *testing.T) {
 		t.Fatalf("err = %v, want the no-leading-slash refusal", err)
 	}
 }
+
+// TestRepointHealthPath pins the re-point half of #505: a no-model
+// attach run that states --health-path replaces the recorded value
+// the way --engine-api-key-env does, and a changed value notes the
+// change. An empty flag states nothing and keeps the standing value.
+func TestRepointHealthPath(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.healthPath = "/healthz"
+	}))
+
+	note, err := repointEngineURL(
+		cfgPath, "http://127.0.0.1:8000", "", "/health",
+	)
+	if err != nil {
+		t.Fatalf("repoint: %v", err)
+	}
+	if !strings.Contains(note, "health path changed: /healthz -> /health") {
+		t.Fatalf("repoint note = %q, want the change note", note)
+	}
+	cfg := bootCheck(t, cfgPath)
+	if cfg.HealthPath != "/health" {
+		t.Fatalf("health_path = %q, want /health", cfg.HealthPath)
+	}
+
+	note, err = repointEngineURL(cfgPath, "http://127.0.0.1:8000", "", "")
+	if err != nil {
+		t.Fatalf("repoint: %v", err)
+	}
+	if strings.Contains(note, "health path") {
+		t.Fatalf("a no-op re-point noted %q", note)
+	}
+	cfg = bootCheck(t, cfgPath)
+	if cfg.HealthPath != "/health" {
+		t.Fatalf("health_path = %q, want the standing /health kept", cfg.HealthPath)
+	}
+}
