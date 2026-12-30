@@ -6,17 +6,23 @@
  * definition: the file is compiled into the guildhall binary and
  * served at /style.css. */
 
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 :root {
   color-scheme: light dark;
 
   --bg: #faf9f7;
   --fg: #1c1c1c;
-  --accent: #0a5b74;
-  --accent-hover: #0c7191;
+  --muted: #ecebe8;
   --border: #d8d6d2;
   --surface: #ffffff;
-  --pre-bg: #ecebe8;
-  --code-bg: #f0efeb;
+  --input-border: #8a8781;
+  --accent: #0a5b74;
+  --accent-hover: #084a5e;
   --btn-bg: #0a5b74;
   --btn-fg: #ffffff;
   --btn-hover: #0c7191;
@@ -26,12 +32,12 @@
   :root {
     --bg: #1b1a18;
     --fg: #e6e3dd;
-    --accent: #7ec5da;
-    --accent-hover: #9cd6e8;
+    --muted: #262422;
     --border: #3b3834;
     --surface: #242220;
-    --pre-bg: #262422;
-    --code-bg: #2a2826;
+    --input-border: #7a756e;
+    --accent: #7ec5da;
+    --accent-hover: #9cd6e8;
     --btn-bg: #7ec5da;
     --btn-fg: #10333d;
     --btn-hover: #9cd6e8;
@@ -46,12 +52,6 @@ body {
   line-height: 1.6;
   color: var(--fg);
   background: var(--bg);
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
 }
 
 h1, h2 {
@@ -76,9 +76,15 @@ a {
 a:hover { color: var(--accent-hover); }
 
 a:focus-visible,
-button:focus-visible,
 input:focus-visible {
   outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The button's fill is the accent, so an accent ring would vanish
+ * against it; the text colour stands off the fill in both schemes. */
+button:focus-visible {
+  outline: 2px solid var(--fg);
   outline-offset: 2px;
 }
 
@@ -88,7 +94,7 @@ code, pre {
 }
 
 code {
-  background: var(--code-bg);
+  background: var(--muted);
   padding: 0.1em 0.35em;
   border-radius: 4px;
 }
@@ -96,7 +102,7 @@ code {
 pre {
   padding: 0.75rem 1rem;
   overflow-x: auto;
-  background: var(--pre-bg);
+  background: var(--muted);
   border: 1px solid var(--border);
   border-radius: 6px;
   line-height: 1.45;
@@ -134,17 +140,19 @@ label input:not([type="checkbox"]) {
   margin-top: 0.3rem;
 }
 
+/* A control's boundary is the one place the decorative --border
+ * is not enough: it must clear 3:1 against the fill (WCAG 1.4.11). */
 input {
   font: inherit;
   padding: 0.45rem 0.6rem;
   color: var(--fg);
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--input-border);
   border-radius: 6px;
 }
 
 input[readonly] {
-  background: var(--pre-bg);
+  background: var(--muted);
 }
 
 input[type="checkbox"] {

@@ -80,6 +80,7 @@ func TestBoardRendersRows(t *testing.T) {
 	for _, want := range []string{
 		"rolling 90 days",
 		"rolling 30-day window",
+		"<thead>",
 		"<strong>alice</strong>",
 		"<td>40</td>",
 		"(uptime 93.33%, 3 of 10 jobs interrupted)",
