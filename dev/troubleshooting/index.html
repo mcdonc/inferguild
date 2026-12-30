@@ -1116,9 +1116,10 @@ take you past it. The refusal states the worst case.</p>
 the whole cap. Send a bigger cap. <a href="../choosing-a-model/">Choosing a model</a>
 explains.</p>
 <h2 id="your-daemon-will-not-attach">Your daemon will not attach<a class="headerlink" href="#your-daemon-will-not-attach" title="Permanent link">&para;</a></h2>
-<p><strong>The engine URL refuses.</strong> Your engine must speak plain HTTP with
-no API key. Exempt loopback at your engine's front proxy, or point
-the daemon at a listener that needs no key.</p>
+<p><strong>The engine URL refuses.</strong> Your engine may demand an API key. Name
+it with <code>--engine-api-key-env &lt;VAR&gt;</code>. The daemon records <code>$VAR</code> in
+the attach config and stamps it on every engine call. An open
+engine needs nothing.</p>
 <p><strong>The model has no container.</strong> Every model needs <code>--container</code>,
 <code>--path</code>, and <code>--quant</code>. <code>--context</code> is read from your engine when
 it states one. <a href="../sharing-your-gpu/">Sharing your GPU</a> has the
