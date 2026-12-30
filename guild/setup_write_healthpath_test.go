@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -43,5 +44,33 @@ func TestSetupWriteHealthPath(t *testing.T) {
 	cfg = bootCheck(t, cfgPath)
 	if cfg.HealthPath != "/health" {
 		t.Fatalf("health_path = %q, want the standing /health kept", cfg.HealthPath)
+	}
+}
+
+// TestSetupWriteRefusesBadStandingHealthPath pins the boot path's
+// half of #505's validation: a hand-edited config whose standing
+// health_path the probe cannot send refuses any write, the way
+// every other boot-path refusal does at intake.
+func TestSetupWriteRefusesBadStandingHealthPath(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	if err := os.WriteFile(cfgPath, []byte(`{
+  "identity": "llama.cpp b6322",
+  "url": "http://127.0.0.1:8000",
+  "health_path": "healthz",
+  "models": [
+    {"id": "old-model", "container": "gguf", "path": "/w",
+     "quant": "q4", "context": 8}
+  ]
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.id = "new-model"
+		in.path = dir
+	}))
+	if err == nil || !strings.Contains(err.Error(), "no leading slash") {
+		t.Fatalf("err = %v, want the no-leading-slash refusal", err)
 	}
 }
