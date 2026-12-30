@@ -58,11 +58,17 @@ func faultInviteHall(
 		}
 		keyBy[m] = k
 	}
+	// The faulted hall has the same fresh-hall tenure race the
+	// healthy fixture waits out (#485). The member's draft write is
+	// pinned to the ledger's trigger, not to the gate, so the gate
+	// must be clear before the write.
+	limits := generous()
+	waitTenureGate(t, led, limits, members...)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	isurf := &inviteSurface{
 		memberTokens: memberTokens, led: led,
 		base: "http://hall.example", guild: "Longhall",
-		limits: generous(), founder: "founder",
+		limits: limits, founder: "founder",
 		log: log, floorDefault: -100,
 	}
 	mux := http.NewServeMux()

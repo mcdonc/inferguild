@@ -146,48 +146,7 @@ func inviteMux(
 		}
 		keyBy[m] = k
 	}
-	// The tenure gate is a percentage of the hall's lifetime at
-	// request time, and these members were born microseconds after
-	// the ledger opened. Under load the setup window stretches, and
-	// a fresh member's tenure can land below a fresh hall's
-	// percentage — a race a real guild never sees, because members
-	// join guilds that are already old. Wait the window out: the
-	// percentage gate clears deterministically once the hall is old
-	// enough. Strict halls (a percentage at 100) skip the wait —
-	// their tenure refusal is the point, and it holds forever:
-	// no member's tenure outruns a threshold equal to the guild's
-	// whole life.
-	if pct := limits.SponsorPct; pct > 0 && pct < 100 {
-		if limits.CosignerPct > pct {
-			pct = limits.CosignerPct
-		}
-		genesis, err := led.Genesis(ctx)
-		if err != nil {
-			t.Fatalf("Genesis: %v", err)
-		}
-		testutil.Poll(
-			t,
-			fmt.Sprintf(
-				"the fixture's members to clear the %g%% tenure gate", pct),
-			5*time.Second,
-			func() bool {
-				tenured := true
-				for _, m := range members {
-					joined, _, _, err := led.MemberFacts(ctx, m)
-					if err != nil {
-						t.Fatalf("MemberFacts(%s): %v", m, err)
-					}
-					if time.Since(joined) < invite.Threshold(
-						pct, time.Since(genesis), limits.SponsorMaxWait,
-					) {
-						tenured = false
-						break
-					}
-				}
-				return tenured
-			},
-		)
-	}
+	waitTenureGate(t, led, limits, members...)
 	// releases: true models the hall with a release set — the one
 	// whose invite mail carries the recipe pointer (#482). The
 	// channel-less hall's mail is pinned separately, in
@@ -221,6 +180,61 @@ func inviteMux(
 		founder, -100, isurf.badgesOf, 0, log)
 	mountMemberRoutes(mux, msurf)
 	return mux, led, keyBy
+}
+
+// waitTenureGate waits out the fixture's fresh-hall window (#485).
+// The tenure gate is a percentage of the hall's lifetime at request
+// time, and these members were born microseconds after the ledger
+// opened. Under load the setup window stretches, and a fresh
+// member's tenure can land below a fresh hall's percentage — a race
+// a real guild never sees, because members join guilds that are
+// already old. The wait ends once every member's tenure clears the
+// gate. It then never refuses again: tenure outruns the growing
+// threshold, so a member who qualifies never un-qualifies.
+// Strict halls (a percentage at 100) skip the wait — their tenure
+// refusal is the point, and it holds forever: no member's tenure
+// outruns a threshold equal to the guild's whole life.
+func waitTenureGate(
+	t *testing.T,
+	led *ledger.Store,
+	limits invite.Limits,
+	members ...string,
+) {
+	t.Helper()
+	pct := limits.SponsorPct
+	if pct <= 0 || pct >= 100 {
+		return
+	}
+	if limits.CosignerPct > pct {
+		pct = limits.CosignerPct
+	}
+	ctx := context.Background()
+	genesis, err := led.Genesis(ctx)
+	if err != nil {
+		t.Fatalf("Genesis: %v", err)
+	}
+	testutil.Poll(
+		t,
+		fmt.Sprintf(
+			"the fixture's members to clear the %g%% tenure gate", pct),
+		5*time.Second,
+		func() bool {
+			tenured := true
+			for _, m := range members {
+				joined, _, _, err := led.MemberFacts(ctx, m)
+				if err != nil {
+					t.Fatalf("MemberFacts(%s): %v", m, err)
+				}
+				if time.Since(joined) < invite.Threshold(
+					pct, time.Since(genesis), limits.SponsorMaxWait,
+				) {
+					tenured = false
+					break
+				}
+			}
+			return tenured
+		},
+	)
 }
 
 func generous() invite.Limits {
