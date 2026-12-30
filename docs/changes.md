@@ -32,3 +32,14 @@ tagged `vX.Y.Z`.
   A hall with no release set serves no recipe, and its mail omits
   the pointer. The joined page, JOINING.md, and the README show
   the recipe URL where joiners look for it.
+
+### Changed
+
+- Every guildhall page shares one visual language (#501). The
+  stylesheet in `internal/web` holds the palette in CSS custom
+  properties, with a dark scheme under `prefers-color-scheme`.
+  Links, buttons, inputs, and code blocks share one accent and
+  border treatment. Text inputs stack under their labels. The
+  three tables gain a header row with the heavier rule. The
+  layout carries `lang="en"` and a viewport meta. No page adds
+  inline styles or per-page CSS.
