@@ -14,6 +14,23 @@ The flags: `--quiet` suppresses noisy devenv output; `-O dotenv.enable:bool fals
 
 A long-running interactive `devenv up` (backend + proxy + workspace image build) is a human-facing workflow; agents generally don't run it. If you need the backend up for something, ask.
 
+## Run the coverage gate before pushing
+
+A green `go test ./...` is not a green tree. The suite passes with
+uncovered statements, the pre-commit hooks do not check coverage,
+and the CI `devenv` job is otherwise the first place a coverage gap
+surfaces. Before pushing a branch, run the repo's own gate:
+
+```bash
+devenv --quiet -O dotenv.enable:bool false shell -- ./scripts/coverage-gate.sh
+```
+
+It enforces the 100% statement invariant (#438) against
+`scripts/coverage-exclusions.txt`, and it fails on any uncovered
+statement the list does not hold. Cover new statements with tests.
+Only structurally unreachable arms belong in the exclusions file,
+each with its reason recorded there.
+
 ## Docs prose: plain sentences
 
 The root chapters and `docs/` read as machine-written when every sentence carries
