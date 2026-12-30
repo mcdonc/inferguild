@@ -166,10 +166,6 @@ func denialMail(
    founder sees a fresh draft.
 3. Let the denial stand. Your node and your account keep working;
    only this model stays out of the Book of Rates.
-
-This mail is a notice, not a workflow. The ledger holds the
-verdict, and guild status shows the honest state: until a model
-is blessed, it is not in the offer.
 `)
 	return subject, b.String()
 }

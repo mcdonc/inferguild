@@ -224,11 +224,7 @@ func blessingMail(
 	fmt.Fprintf(&b, "\nBless it:\n"+
 		"  guild catalog approve %s %s\n"+
 		"Refuse it (the reason is required):\n"+
-		"  guild catalog deny %s %s --reason \"...\"\n\n"+
-		"The queue is authoritative: 'guild catalog proposals' "+
-		"lists every open draft. This mail is a doorbell, not a "+
-		"workflow — a missed mail delays a blessing, it never loses "+
-		"one.\n",
+		"  guild catalog deny %s %s --reason \"...\"\n",
 		member, p.Model, member, p.Model)
 	return subject, b.String()
 }
