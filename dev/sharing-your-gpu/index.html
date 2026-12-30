@@ -448,6 +448,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#an-engine-that-answers-health-somewhere-else" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        An engine that answers health somewhere else
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#start-the-daemon" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1094,6 +1105,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#an-engine-that-answers-health-somewhere-else" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        An engine that answers health somewhere else
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#start-the-daemon" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1378,10 +1400,29 @@ one key. Two models on one URL that resolve to different keys
 refuse the boot.</p>
 <p>The key stays on the node. It appears in no advertisement, no
 proposal, and no guildhall store.</p>
+<h2 id="an-engine-that-answers-health-somewhere-else">An engine that answers health somewhere else<a class="headerlink" href="#an-engine-that-answers-health-somewhere-else" title="Permanent link">&para;</a></h2>
+<p>The daemon probes <code>GET /health</code> by default. Some engines answer
+health at a different path. Olares One apps are based on K8s, and
+they answer <code>/healthz</code> while <code>/health</code> is a 404. A node whose engine
+answers only <code>/healthz</code> never goes active.</p>
+<p>Name the path with <code>--health-path</code>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>guild<span class="w"> </span>attach<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span>--engine-url<span class="w"> </span>http://olares-box.local<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span>--model<span class="w"> </span>qwen3-32b<span class="w"> </span>--quant<span class="w"> </span>q4_k_m<span class="w"> </span>--context<span class="w"> </span><span class="m">32768</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">  </span>--health-path<span class="w"> </span>/healthz<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span>--hall<span class="w"> </span>https://guildhall.example
+</span></code></pre></div>
+<p>The daemon records the path as <code>health_path</code> in the engine config
+and probes it instead of <code>/health</code>. The path joins the engine's URL.
+It must start with <code>/</code> and carry no whitespace, control character,
+query, or fragment. One path covers every endpoint the config probes,
+including a model's own URL. <code>setup write</code> carries the same flag. A
+re-attach run that states a different path replaces the recorded one
+and notes the change.</p>
 <h2 id="start-the-daemon">Start the daemon<a class="headerlink" href="#start-the-daemon" title="Permanent link">&para;</a></h2>
 <p>The attach command prints the line to run. For an https hall it
 looks like this:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>guild<span class="w"> </span>serve<span class="w"> </span>--hall<span class="w"> </span>https://guildhall.example<span class="w"> </span>--state<span class="w"> </span>~/.local/state/guild
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>guild<span class="w"> </span>serve<span class="w"> </span>--hall<span class="w"> </span>https://guildhall.example<span class="w"> </span>--state<span class="w"> </span>~/.local/state/guild
 </span></code></pre></div>
 <p>The state directory holds the identity, the engine config, and the
 pinned key. Run the daemon under systemd so it starts at boot.</p>
@@ -1400,12 +1441,12 @@ its own limit. A burst on one model can spend only that
 process's count.</p>
 <h2 id="pause-and-resume">Pause and resume<a class="headerlink" href="#pause-and-resume" title="Permanent link">&para;</a></h2>
 <p>Your machine is yours. Take it back whenever you need it.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>guild<span class="w"> </span>pause
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>guild<span class="w"> </span>pause
 </span></code></pre></div>
 <p>The daemon stops sending your engine club work. Your engine keeps
 its memory. Your own use at localhost never touches the club.</p>
 <p>When you are done:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>guild<span class="w"> </span>resume
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>guild<span class="w"> </span>resume
 </span></code></pre></div>
 <p>Pause lasts until you resume. The daemon does not save the pause
 across a restart. After a reboot, or a restart of the service, the
