@@ -281,8 +281,8 @@ func TestNodeListSurvivesAFaultedLedger(t *testing.T) {
 func TestMemberListSurvivesAFaultedMembers(t *testing.T) {
 	srv, _, db, key := faultHall(t)
 	// The roster read fails where the token's own lookup passed:
-	// the members table under the handler is a view whose name
-	// column cannot scan.
+	// the members table under the handler is a view missing the
+	// roster's columns, so the query fails at prepare.
 	exec(t, db, `ALTER TABLE members RENAME TO members_real`)
 	exec(t, db,
 		`CREATE VIEW members AS SELECT NULL AS name FROM members_real`)

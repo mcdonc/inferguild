@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func decodeMemberList(t *testing.T, body string) memberListReply {
@@ -82,5 +83,68 @@ func TestMemberListRendersTheRoster(t *testing.T) {
 	if strings.Contains(body, "email") || strings.Contains(body, "address") ||
 		strings.Contains(body, "groats") || strings.Contains(body, "balance") {
 		t.Fatalf("the roster carries more than name and word: %s", body)
+	}
+}
+
+// TestMemberListPinsReAdmissionProvenance pins the roster's
+// newest-grant-wins semantics (#509): a member who joined through
+// invitation A, was disabled, and re-admitted through invitation B
+// carries B's word — the standing grant is the one the roster
+// shows. The two-signature grant (sponsor and cosigner distinct)
+// also pins the wire mapping end-to-end.
+func TestMemberListPinsReAdmissionProvenance(t *testing.T) {
+	ctx := context.Background()
+	srv, led, memberTokens, _ := memberHall(t)
+	adaToken := mustMemberToken(t, memberTokens, "ada")
+
+	// cy joins through a self-executed invitation: the founder's
+	// own word.
+	invA := mintedInvitation(t, led, "cy", "inv_TESTCREW23")
+	sc, body := memberDo(t, srv, adaToken, "POST",
+		"/invite/"+invA.Code+"/redeem", `{"name":"cy"}`)
+	if sc != http.StatusCreated {
+		t.Fatalf("first redeem: %d %s, want 201", sc, body)
+	}
+	// The disable marks cy: the redeem minted a member token, so
+	// the sweep has a credential to take and the mark lands.
+	if _, _, _, _, err := led.DisableMember(ctx, "cy"); err != nil {
+		t.Fatalf("DisableMember(cy): %v", err)
+	}
+
+	// zed drafts an invitation for cy and bob cosigns: a
+	// two-signature row with a word distinct from the founder's.
+	// Both need member rows — the attestation's foreign keys.
+	for _, m := range []string{"zed", "bob"} {
+		if err := led.EnsureMember(ctx, m); err != nil {
+			t.Fatalf("EnsureMember(%s): %v", m, err)
+		}
+	}
+	draft, err := led.DraftInvitation(ctx, "cy", "cy@example.com",
+		"a second word", "zed")
+	if err != nil {
+		t.Fatalf("DraftInvitation: %v", err)
+	}
+	if _, err := led.CosignInvitation(ctx, draft.ID, "bob"); err != nil {
+		t.Fatalf("CosignInvitation: %v", err)
+	}
+	if _, err := led.MintInvitation(ctx, draft.ID, "inv_TESTCREW24",
+		time.Now().Add(24*time.Hour)); err != nil {
+		t.Fatalf("MintInvitation: %v", err)
+	}
+	// The redeem re-admits cy and grants the second invitation.
+	sc, body = memberDo(t, srv, adaToken, "POST",
+		"/invite/inv_TESTCREW24/redeem", `{"name":"cy"}`)
+	if sc != http.StatusCreated {
+		t.Fatalf("second redeem: %d %s, want 201", sc, body)
+	}
+
+	sc, body = memberDo(t, srv, adaToken, "GET", "/members", "")
+	if sc != http.StatusOK {
+		t.Fatalf("list: %d %s, want 200", sc, body)
+	}
+	r := decodeMemberList(t, body)
+	if sp, cs := rowOf(t, r, "cy"); sp != "zed" || cs != "bob" {
+		t.Fatalf("cy's word = %q and %q, want the newest grant's "+
+			"zed and bob", sp, cs)
 	}
 }
