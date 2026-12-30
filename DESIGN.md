@@ -558,10 +558,14 @@ one daemon                identity, token, WS connection, local-first, secrets
   this: every id the map (#81) names resolves to an engine URL, and
   its slots are that engine's own (#82) — the `/slots` answer when
   the engine speaks it, the configured `parallel` when it does not.
-- The daemon is a singleton per box on purpose: one token and one
-  `hello`, one local-first pause authority, one systemd unit, one set
-  of checksums. Two serving nodes on one box would each advertise the
-  same GPU's hours.
+- The daemon is a singleton on purpose: one token and one
+  `hello`, one local-first pause authority, one set of checksums.
+  The daemon enforces one daemon per state dir: its control socket
+  lives in the state dir, and a second daemon started with a
+  different `--state` is not detected. One daemon per box is the
+  deployment convention (one systemd unit per box) that prevents the
+  hazard: two serving nodes on one box would each advertise the same
+  GPU's hours.
 - The local constraint is VRAM arithmetic — the same check the
   guildhall cross-examines in capacity ads: a 24GB card holds one
   32B, or two 14Bs, or a 14B plus an 8B. Choosing what stays loaded

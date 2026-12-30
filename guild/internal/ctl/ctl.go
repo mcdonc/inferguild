@@ -99,7 +99,9 @@ type Server struct {
 // touched: a non-socket file is refused (never clobbered — a
 // regular file at the socket's path must not be deleted), a socket
 // something answers is refused (a live daemon owns it — the
-// singleton rule, enforced locally), and only a socket nothing
+// singleton rule, enforced locally and only for this state dir: a
+// daemon started with a different --state is invisible here), and
+// only a socket nothing
 // answers is removed — the stale leftover of a crashed daemon,
 // which would otherwise refuse every future listen. The socket is
 // mode 0600, and that mode is the whole gate: the state dir's mode
@@ -144,8 +146,11 @@ func Listen(
 // daemons starting at the same moment over a stale socket can both
 // pass the dial check and the second remove wins — the singleton
 // rule is enforced best-effort here, structurally by the install
-// (one unit per box); the common case, a second start against a
-// long-running first, is refused cleanly.
+// (one unit per box). The socket lives in the state dir, so what
+// this check enforces is one daemon per state dir: a second daemon
+// started with a different --state is not detected. The common
+// case, a second start against a long-running first, is refused
+// cleanly.
 func clearStaleSocket(path string) error {
 	fi, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -163,7 +168,7 @@ func clearStaleSocket(path string) error {
 	if conn, derr := net.DialTimeout("unix", path, ExchangeTimeout); derr == nil {
 		conn.Close()
 		return fmt.Errorf(
-			"ctl: a daemon is already listening at %s — one daemon per box",
+			"ctl: a daemon is already listening at %s — one daemon per state dir",
 			path,
 		)
 	}
