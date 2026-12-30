@@ -43,3 +43,10 @@ tagged `vX.Y.Z`.
   under their labels. The three tables' header rows take a rule in
   the text colour. The layout carries `lang="en"` and a viewport
   meta. No page adds inline styles or per-page CSS.
+
+### Removed
+
+- The login page's explanatory paragraphs (#503). The page shows
+  the header, the member token field, and the log in button. The
+  session and cookie rules the paragraphs carried stay in
+  `docs/rest-api.md`.
