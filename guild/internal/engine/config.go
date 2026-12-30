@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/mcdonc/inferguild/guild/internal/gpu"
@@ -31,6 +32,14 @@ type Config struct {
 	// URL's slots are that engine's own (#82): one /slots answer, or
 	// Parallel below, covers every model behind it.
 	URL string
+
+	// HealthPath is the shallow probe's path (#505): the path the
+	// health probe GETs on every engine endpoint, appended to the
+	// base URL. Empty reads as the contract's DefaultHealthPath;
+	// K8s-shaped engines (Olares One apps, among them) answer
+	// /healthz instead, and the config names the path their engine
+	// serves.
+	HealthPath string
 
 	// Parallel is the engine-level concurrency (#82): the slots_free
 	// every model of the engine advertises when it speaks no /slots
@@ -100,6 +109,9 @@ func (c *Config) setDefaults() {
 	if c.Parallel < 1 {
 		c.Parallel = 1 // a missing slots count reads as one slot, never zero (#82)
 	}
+	if c.HealthPath == "" {
+		c.HealthPath = DefaultHealthPath
+	}
 }
 
 func (c *Config) validate() error {
@@ -124,7 +136,53 @@ func (c *Config) validate() error {
 	if len(c.Models) == 0 {
 		return errors.New("engine: no models configured")
 	}
+	// The file layer refuses a malformed health_path at load and at
+	// every write; this is the runtime gate for a programmatic
+	// caller that never went through either (setDefaults keeps a
+	// non-empty value, so a bad one reaches here).
+	if err := CheckHealthPathValue(c.HealthPath); err != nil {
+		return fmt.Errorf("engine: %w", err)
+	}
 	return c.validateModels()
+}
+
+// CheckHealthPathValue judges one health path: the probe appends it
+// to the engine's base URL, so it must be a bare path — a leading
+// slash, no whitespace or control characters, no query or fragment.
+// Empty is the default and always passes. The file layer runs it at
+// load and at every write; validate() runs it at boot.
+func CheckHealthPathValue(hp string) error {
+	if hp == "" {
+		return nil
+	}
+	if !strings.HasPrefix(hp, "/") {
+		return fmt.Errorf(
+			"health_path %q names no leading slash — "+
+				"the probe appends it to the engine's url",
+			hp,
+		)
+	}
+	if hasBadHealthPathByte(hp) {
+		return fmt.Errorf(
+			"health_path %q carries whitespace, a control character, "+
+				"a query, or a fragment — the probe sends a bare path",
+			hp,
+		)
+	}
+	return nil
+}
+
+// hasBadHealthPathByte scans one health path for the shapes the
+// probe cannot send: every C0 control and space, DEL, and the query
+// and fragment delimiters.
+func hasBadHealthPathByte(hp string) bool {
+	for i := 0; i < len(hp); i++ {
+		b := hp[i]
+		if b <= 0x20 || b == 0x7f || b == '?' || b == '#' {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Config) validateModels() error {

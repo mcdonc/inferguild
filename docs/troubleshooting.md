@@ -54,6 +54,13 @@ serves. The journal says which file.
 
 **Ollama.** Ollama cannot attach today.
 
+## Your node never becomes active
+
+**The health probe gets a 404.** The daemon probes `/health` by
+default. Some engines answer health at another path: K8s-based
+engines answer `/healthz`. Attach with `--health-path /healthz`.
+[Sharing your GPU](sharing-your-gpu.md) has the details.
+
 ## Your model is not in the offer
 
 The founder has not blessed it yet. `guild status` shows the

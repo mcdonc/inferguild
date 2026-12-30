@@ -45,10 +45,18 @@ type engineFile struct {
 	// Endpoint and credential live together, here with the URL,
 	// because auth is a property of the engine process exactly like
 	// the port is.
-	APIKey     string             `json:"api_key,omitempty"`
-	APIKeyFile string             `json:"api_key_file,omitempty"`
-	Command    []string           `json:"command"` // refused: attach-only (#110)
-	Models     []engine.ModelSpec `json:"models"`
+	APIKey     string `json:"api_key,omitempty"`
+	APIKeyFile string `json:"api_key_file,omitempty"`
+
+	// HealthPath is the shallow probe's path (#505): the path the
+	// daemon GETs on every engine endpoint instead of the contract's
+	// /health. K8s-shaped engines (Olares One apps, among them)
+	// answer /healthz. Empty keeps the default; the value is a bare
+	// path — a leading slash, no whitespace, no query or fragment.
+	HealthPath string `json:"health_path,omitempty"`
+
+	Command []string           `json:"command"` // refused: attach-only (#110)
+	Models  []engine.ModelSpec `json:"models"`
 
 	// Parallel is attach mode's engine-level concurrency (#82): the
 	// slots_free the advertisement carries when the engine speaks no
@@ -101,6 +109,9 @@ func loadEngineConfig(path string) (engineFile, error) {
 		return cfg, fmt.Errorf("parse engine config %s: %w", path, err)
 	}
 	if err := cfg.checkModes(path); err != nil {
+		return cfg, err
+	}
+	if err := cfg.checkHealthPath(path); err != nil {
 		return cfg, err
 	}
 	if err := cfg.checkEngineHosts(path); err != nil {
@@ -263,6 +274,16 @@ func interpolateAPIKey(raw string) (string, error) {
 		)
 	}
 	return val, nil
+}
+
+// checkHealthPath refuses a health_path the probe cannot send
+// (#505), naming the config file as the source. The value's shape is
+// the engine package's rule (engine.CheckHealthPathValue).
+func (f engineFile) checkHealthPath(path string) error {
+	if err := engine.CheckHealthPathValue(f.HealthPath); err != nil {
+		return fmt.Errorf("engine config %s: %w", path, err)
+	}
+	return nil
 }
 
 // checkEngineHosts refuses a config url that names no host: the

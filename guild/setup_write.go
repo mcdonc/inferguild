@@ -86,6 +86,7 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 	identity, _ := cmd.Flags().GetString("engine-identity")
 	state, _ := cmd.Flags().GetString("state")
 	enginePath, _ := cmd.Flags().GetString("engine")
+	healthPath, _ := cmd.Flags().GetString("health-path")
 	apiKeyEnv, _ := cmd.Flags().GetString("engine-api-key-env")
 	if id == "" {
 		setupNote("write needs --id")
@@ -110,6 +111,7 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 		identity:       identity,
 		state:          state,
 		enginePath:     enginePath,
+		healthPath:     healthPath,
 		apiKeyEnv:      apiKeyEnv,
 	})
 	if err != nil {
@@ -139,6 +141,11 @@ type writeInput struct {
 	context             int
 	engineURL, identity string
 	state, enginePath   string
+	// healthPath is the --health-path flag (#505): the shallow
+	// probe's path, the engine's own choice — /health by default,
+	// /healthz on the K8s-shaped engines. Empty states nothing, so a
+	// standing value in the config is kept.
+	healthPath string
 	// apiKeyEnv names the environment variable holding the engine's
 	// API key (#153). writeConfig records it as the config's
 	// $-form api_key, so the secret stays out of the file. Empty
@@ -175,7 +182,7 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	if err := applyFacts(in, &spec); err != nil {
 		return nil, err
 	}
-	if err := applyGPUOverride(in, cfg); err != nil {
+	if err := applyIntakeOverrides(in, cfg, res); err != nil {
 		return nil, err
 	}
 	entry := catalogEntryOf(pc, linked, in.id)
@@ -291,9 +298,11 @@ func recordAPIKeyEnv(
 // read, the change note, the boot-path validation, and the atomic
 // write are write's own — one pipeline, so a re-point cannot
 // drift from a write. An --engine-api-key-env flag on the run
-// replaces the recorded credential the same way write's does.
+// replaces the recorded credential the same way write's does, and an
+// --health-path flag replaces the recorded health path the same way
+// (#505).
 func repointEngineURL(
-	enginePath, url, apiKeyEnv string,
+	enginePath, url, apiKeyEnv, healthPath string,
 ) (string, error) {
 	cfg, err := readOrEmptyConfig(enginePath)
 	if err != nil {
@@ -319,6 +328,9 @@ func repointEngineURL(
 	}
 	applyURL(cfg, url, res)
 	recordAPIKeyEnv(cfg, apiKeyEnv, res)
+	if err := applyHealthPathValue(cfg, healthPath, res); err != nil {
+		return "", err
+	}
 	note := strings.Join(res.Warnings, "; ")
 	if err := validateBootPath(cfg, enginePath); err != nil {
 		return "", err
@@ -427,6 +439,44 @@ func dropResolvedTo(cfg *engineFile, url string) []string {
 	}
 	cfg.Models = kept
 	return dropped
+}
+
+// applyHealthPathValue is the write half and the re-point's half of
+// the same move (#505): record the stated health path, warn on a
+// change. A value the probe cannot send refuses here, at intake,
+// where the run's own flag is named — not at the boot path's
+// validation, where it would read as a hand-edited file.
+func applyHealthPathValue(
+	cfg *engineFile, healthPath string, res *setupWriteResult,
+) error {
+	if healthPath == "" {
+		return nil
+	}
+	if err := engine.CheckHealthPathValue(healthPath); err != nil {
+		return err
+	}
+	if cfg.HealthPath != "" && cfg.HealthPath != healthPath {
+		res.Warnings = append(res.Warnings,
+			"health path changed: "+cfg.HealthPath+" -> "+healthPath)
+	}
+	cfg.HealthPath = healthPath
+	return nil
+}
+
+// applyIntakeOverrides applies this run's override intake to the
+// config: the appliance lane's gpu (#481) and the health path
+// (#505). Each empty input keeps the standing value; each stated
+// one replaces its own. A stated value the probe cannot send
+// refuses here, at intake, where the member's own typo is named —
+// not later at the boot path's validation, where it would read as a
+// hand-edited file's.
+func applyIntakeOverrides(
+	in writeInput, cfg *engineFile, res *setupWriteResult,
+) error {
+	if err := applyGPUOverride(in, cfg); err != nil {
+		return err
+	}
+	return applyHealthPathValue(cfg, in.healthPath, res)
 }
 
 // applyGPUOverride writes this run's gpu override flags into the
@@ -596,6 +646,9 @@ func mergeSpec(
 
 func validateBootPath(cfg *engineFile, enginePath string) error {
 	if err := cfg.checkModes(enginePath); err != nil {
+		return err
+	}
+	if err := cfg.checkHealthPath(enginePath); err != nil {
 		return err
 	}
 	if err := cfg.checkEngineHosts(enginePath); err != nil {

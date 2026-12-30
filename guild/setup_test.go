@@ -52,7 +52,7 @@ func TestSetupSchemaNamesEveryField(t *testing.T) {
 	fields := []string{
 		"identity", "url", "parallel", "models",
 		"pause_drain_s", "gpu",
-		"api_key", "api_key_file",
+		"api_key", "api_key_file", "health_path",
 		"id", "container", "path", "quant", "context",
 		"models[].url", "models[].api_key", "models[].api_key_file",
 		"models[].file",

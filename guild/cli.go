@@ -228,6 +228,10 @@ fresh identity even when one stands.`,
 	cmd.Flags().String("engine-api-key-env", "",
 		"name of the environment variable holding the engine's API key "+
 			"(#153); stored as $VAR so the secret stays out of the config")
+	cmd.Flags().String("health-path", "",
+		"the path the engine answers health on (default /health; "+
+			"K8s-shaped engines answer /healthz); one path for every "+
+			"endpoint the config probes (#505)")
 	cmd.Flags().String("model", "",
 		"the model this engine serves (one per run; the config keeps "+
 			"prior models)")

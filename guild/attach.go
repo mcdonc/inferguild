@@ -76,6 +76,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	gpuMemoryModel, _ := cmd.Flags().GetString("gpu-memory-model")
 	gpuVRAM, _ := cmd.Flags().GetInt("gpu-vram")
 	apiKeyEnv, _ := cmd.Flags().GetString("engine-api-key-env")
+	healthPath, _ := cmd.Flags().GetString("health-path")
 	hall, _ := cmd.Flags().GetString("hall")
 	if enginePath == "" {
 		enginePath = filepath.Join(state, "engine.json")
@@ -92,7 +93,8 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 
 	if code := attachConfig(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, state, enginePath, apiKeyEnv, gpuIntake{
+		path, file, quant, context, state, enginePath, apiKeyEnv,
+		healthPath, gpuIntake{
 			name:        gpuName,
 			backend:     gpuBackend,
 			memoryModel: gpuMemoryModel,
@@ -124,7 +126,8 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 func attachConfig(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, file, quant string,
-	context int, state, enginePath, apiKeyEnv string, gpu gpuIntake,
+	context int, state, enginePath, apiKeyEnv, healthPath string,
+	gpu gpuIntake,
 ) int {
 	// The trim happens once, here: both intake halves write the
 	// config's URL in the same shape — every trailing slash goes,
@@ -158,7 +161,8 @@ func attachConfig(
 		// (the club follows your engine — the one intake a no-model
 		// run carries). The same validators a full write applies.
 		if engineURL != "" {
-			note, err := repointEngineURL(enginePath, engineURL, apiKeyEnv)
+			note, err := repointEngineURL(enginePath, engineURL, apiKeyEnv,
+				healthPath)
 			if err != nil {
 				log.Error("guild: attach", "err", err)
 				return 1
@@ -170,13 +174,15 @@ func attachConfig(
 		return 0
 	}
 	return attachNewModel(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, state, enginePath, apiKeyEnv, gpu)
+		path, file, quant, context, state, enginePath, apiKeyEnv,
+		healthPath, gpu)
 }
 
 func attachNewModel(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, file, quant string,
-	context int, state, enginePath, apiKeyEnv string, gpu gpuIntake,
+	context int, state, enginePath, apiKeyEnv, healthPath string,
+	gpu gpuIntake,
 ) int {
 	if engineURL == "" {
 		log.Error("guild: attach needs --engine-url — the guild meters an " +
@@ -209,6 +215,7 @@ func attachNewModel(
 		identity:       identity,
 		state:          state,
 		enginePath:     enginePath,
+		healthPath:     healthPath,
 		apiKeyEnv:      apiKeyEnv,
 	})
 	if err != nil {

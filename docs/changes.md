@@ -32,6 +32,14 @@ tagged `vX.Y.Z`.
   A hall with no release set serves no recipe, and its mail omits
   the pointer. The joined page, JOINING.md, and the README show
   the recipe URL where joiners look for it.
+- A configurable health probe path (#505): `health_path` in the
+  engine config is the path the shallow probe GETs instead of the
+  contract's `/health`. K8s-shaped engines that answer `/healthz`
+  set it. `guild attach` and `setup write` carry `--health-path`,
+  which the config records, and a changed value warns. The value is
+  a bare path. A run stating a bad one refuses at intake, and the
+  boot path refuses a hand-edited one: no leading slash, whitespace,
+  a control character, a query, or a fragment.
 
 ### Changed
 

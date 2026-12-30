@@ -69,6 +69,83 @@ func TestEmptyHealthBodyIsActive(t *testing.T) {
 	stop()
 }
 
+// TestCustomHealthPathIsProbed pins #505: an engine that answers
+// health at a path other than the contract's /health — the
+// K8s-shaped /healthz, the Olares engine app's own shape — goes
+// active when the config names its path. The probe GETs the
+// configured path; the default /health stays a 404 this engine
+// never sees.
+func TestCustomHealthPathIsProbed(t *testing.T) {
+	mock, err := mockengine.New(mockengine.Config{
+		Models:     []mockengine.Model{{ID: testModel, Parallel: 1}},
+		TokenDelay: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK) // 200, no body — the probe's verdict is the 200
+	})
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r) // the contract's path, not this engine's
+	})
+	mux.HandleFunc("GET /slots", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r) // vLLM speaks no /slots
+	})
+	mux.Handle("/", mock.Handler())
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	cfg := urlConfig(srv.URL)
+	cfg.HealthPath = "/healthz"
+	s := engine.New(cfg)
+	stop, _ := runSupervisor(t, s)
+
+	testutil.Poll(t, "active behind a /healthz health path", 2*time.Second,
+		func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		})
+	stop()
+}
+
+// TestDefaultHealthPathIgnoresHealthz pins the negative side of
+// #505: an engine that answers only /healthz stays unhealthy when
+// the config states no health path. The probe sends the default
+// /health, the 404 fails it, and the node never reaches active —
+// the configured path is the only way onto a /healthz engine.
+func TestDefaultHealthPathIgnoresHealthz(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})
+	mux.HandleFunc("GET /slots", func(w http.ResponseWriter, r *http.Request) {
+		http.NotFound(w, r)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	logBuf := &syncBuffer{}
+	cfg := urlConfig(srv.URL) // no HealthPath: the default /health
+	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
+	s := engine.New(cfg)
+	stop, _ := runSupervisor(t, s)
+
+	testutil.Poll(t, "the default-path probe's alert logged", 2*time.Second,
+		func() bool {
+			return strings.Contains(logBuf.String(), "health probe")
+		})
+	if c := s.Capacity(); c.State == protocol.NodeStateActive {
+		t.Errorf(
+			"state = %q, want not active — an unset health_path probes "+
+				"/health, and this engine 404s it", c.State)
+	}
+	stop()
+}
+
 // TestTruncatedHealthBodyIsUnhealthy pins the other side of the
 // same edge: an empty body is the contract's silence, but a body
 // that starts as JSON and breaks is a broken answer. The probe

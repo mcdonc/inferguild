@@ -160,7 +160,7 @@ func TestRepointEngineURLFaults(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte("not json"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repointEngineURL(cfgPath, "http://127.0.0.1:8000", ""); err ==
+	if _, err := repointEngineURL(cfgPath, "http://127.0.0.1:8000", "", ""); err ==
 		nil || !strings.Contains(err.Error(), "parse") {
 		t.Fatalf("corrupt: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestRepointEngineURLFaults(t *testing.T) {
 	mustWrite(t, writeInputFor(state2, cfg2,
 		func(in *writeInput) { in.path = dir }))
 	if _, err := repointEngineURL(cfg2,
-		"http://127.0.0.1:9001", ""); err == nil ||
+		"http://127.0.0.1:9001", "", ""); err == nil ||
 		!strings.Contains(err.Error(), "drop every model") {
 		t.Fatalf("drop all: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestRepointEngineURLFaults(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(ro, 0700) })
 	if _, err := repointEngineURL(roCfg,
-		"http://127.0.0.1:9001", ""); err == nil ||
+		"http://127.0.0.1:9001", "", ""); err == nil ||
 		!strings.Contains(err.Error(), "service user") {
 		t.Fatalf("read-only: %v", err)
 	}

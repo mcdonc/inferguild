@@ -172,6 +172,44 @@ func (e *attachEnv) nodeJSON(t *testing.T) (nodeID, token string) {
 	return n.NodeID, n.Token
 }
 
+// TestAttachHealthPathFlagLands pins #505's attach intake: a
+// --health-path flag lands on the written engine.json, so a
+// K8s-shaped engine attaches with its own health path stated.
+func TestAttachHealthPathFlagLands(t *testing.T) {
+	e := newAttachEnv(t)
+	if code, errOut := e.run(t, "--health-path", "/healthz"); code != 0 {
+		t.Fatalf("attach: exit %d: %s", code, errOut)
+	}
+	b, err := os.ReadFile(filepath.Join(e.state, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		HealthPath string `json:"health_path"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HealthPath != "/healthz" {
+		t.Errorf("health_path = %q, want /healthz", cfg.HealthPath)
+	}
+}
+
+// TestAttachRefusesBadHealthPath pins #505's intake refusal: a
+// --health-path the probe cannot send refuses the attach, and the
+// message names the flag's value — the member's own typo, not a
+// hand-edited file's.
+func TestAttachRefusesBadHealthPath(t *testing.T) {
+	e := newAttachEnv(t)
+	code, errOut := e.run(t, "--health-path", "healthz")
+	if code == 0 {
+		t.Fatalf("attach: exit 0, want a refusal: %s", errOut)
+	}
+	if !strings.Contains(errOut, "no leading slash") {
+		t.Errorf("stderr = %q, want the no-leading-slash refusal", errOut)
+	}
+}
+
 func TestAttachFileFlagLands(t *testing.T) {
 	e := newAttachEnv(t)
 	code, errOut := e.run(t, "--file", "new-model.gguf")
