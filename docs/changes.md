@@ -27,3 +27,7 @@ tagged `vX.Y.Z`.
   member's connected nodes. Each drops the model from its engine config,
   so a restart does not re-propose it. The reply counts the machines the
   directive reached.
+- The invite mail carries a pointer to the agent recipe (#482): a
+  one-line link to `<origin>/guild-recipe`, beside the signup URL.
+  The joined page, JOINING.md, and the README name the recipe URL
+  where joiners look for it.
