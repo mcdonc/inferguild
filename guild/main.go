@@ -278,6 +278,8 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		Models:   models,
 		// #82: the attach engine's concurrency, the no-/slots fallback
 		Parallel: engCfg.Parallel,
+		// #505: the engine's own health path; empty keeps /health
+		HealthPath: engCfg.HealthPath,
 		// §3's gpu object: engine device, OS label, honest VRAM
 		GPUProbe: gpu.OS,
 		// #481: the appliance lane's declared gpu, when present

@@ -172,6 +172,29 @@ func (e *attachEnv) nodeJSON(t *testing.T) (nodeID, token string) {
 	return n.NodeID, n.Token
 }
 
+// TestAttachHealthPathFlagLands pins #505's attach intake: a
+// --health-path flag lands on the written engine.json, so a
+// K8s-shaped engine attaches with its own health path stated.
+func TestAttachHealthPathFlagLands(t *testing.T) {
+	e := newAttachEnv(t)
+	if code, errOut := e.run(t, "--health-path", "/healthz"); code != 0 {
+		t.Fatalf("attach: exit %d: %s", code, errOut)
+	}
+	b, err := os.ReadFile(filepath.Join(e.state, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		HealthPath string `json:"health_path"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HealthPath != "/healthz" {
+		t.Errorf("health_path = %q, want /healthz", cfg.HealthPath)
+	}
+}
+
 func TestAttachFileFlagLands(t *testing.T) {
 	e := newAttachEnv(t)
 	code, errOut := e.run(t, "--file", "new-model.gguf")

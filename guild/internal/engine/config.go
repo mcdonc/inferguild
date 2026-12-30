@@ -32,6 +32,14 @@ type Config struct {
 	// Parallel below, covers every model behind it.
 	URL string
 
+	// HealthPath is the shallow probe's path (#505): the path the
+	// health probe GETs on every engine endpoint, appended to the
+	// base URL. Empty reads as the contract's DefaultHealthPath;
+	// K8s-shaped engines (Olares One apps, among them) answer
+	// /healthz instead, and the config names the path their engine
+	// serves.
+	HealthPath string
+
 	// Parallel is the engine-level concurrency (#82): the slots_free
 	// every model of the engine advertises when it speaks no /slots
 	// — vLLM has no such endpoint, and a swap-on-demand engine's
@@ -99,6 +107,9 @@ func (c *Config) setDefaults() {
 	}
 	if c.Parallel < 1 {
 		c.Parallel = 1 // a missing slots count reads as one slot, never zero (#82)
+	}
+	if c.HealthPath == "" {
+		c.HealthPath = DefaultHealthPath
 	}
 }
 

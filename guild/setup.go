@@ -119,6 +119,9 @@ func newSetupWriteCmd() *cobra.Command {
 	cmd.Flags().String("engine-api-key-env", "",
 		"name of the environment variable holding the engine's API key "+
 			"(#153); stored as $VAR so the secret stays out of the config")
+	cmd.Flags().String("health-path", "",
+		"the path the engine answers health on (default /health; "+
+			"K8s-shaped engines answer /healthz) (#505)")
 	cmd.Flags().String("state", defaultStateDir(), "the state directory")
 	cmd.Flags().String("engine", "",
 		"the engine config path (default <state>/engine.json)")
@@ -287,6 +290,9 @@ var setupSchemaExample = `{
 	`an environment variable; a model's own api_key overrides it (#153)",
     "api_key_file": "a file whose contents are the key, trimmed; ` +
 	`api_key wins where both stand on a level (#153)",
+    "health_path": "the path the engine answers health on; default ` +
+	`/health; K8s-shaped engines answer /healthz (#505); a bare ` +
+	`path — leading slash, no whitespace, no query",
     "parallel": "engine concurrency when the engine speaks no /slots ` +
 	`(#82); match the running number (max-num-seqs, --parallel), never ` +
 	`the queue acceptance (#382); the daemon gates jobs on the same ` +

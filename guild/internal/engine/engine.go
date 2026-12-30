@@ -9,7 +9,9 @@
 // (Radiance's swap-on-demand fleet).
 //
 // One advertisement comes out. The supervisor's word is health, in
-// two depths: the shallow probe (GET /health, GET /slots — the
+// two depths: the shallow probe (GET the health path — /health by
+// default, Config.HealthPath when the engine answers elsewhere —
+// and GET /slots; the
 // engine's own slot reporting is the admission signal §3 names; an
 // engine that speaks no /slots advertises its configured
 // concurrency, #82) and the self-benchmark — a timed short
@@ -55,6 +57,12 @@ const (
 	DefaultRequestTimeout = 10 * time.Second
 	DefaultBenchTimeout   = 60 * time.Second
 )
+
+// DefaultHealthPath is the shallow probe's path when the config
+// states none (#505): the contract's /health. K8s-shaped engines
+// answer /healthz instead; Config.HealthPath names the path the
+// engine serves and the probe follows it.
+const DefaultHealthPath = "/health"
 
 // Verifier is the catalog-verification gate (#43, PROTOCOL.md §4):
 // the daemon's half of the trust boundary. Every path that would
@@ -512,7 +520,7 @@ func (s *Supervisor) probeEndpoint(
 	if err := s.getJSON(
 		ctx,
 		http.MethodGet,
-		baseURL+"/health",
+		baseURL+s.cfg.HealthPath,
 		apiKey,
 		&health,
 	); err != nil {
