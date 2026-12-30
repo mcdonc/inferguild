@@ -426,6 +426,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#appliance-boxes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Appliance boxes
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#start-the-daemon" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1050,6 +1061,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#appliance-boxes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Appliance boxes
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#start-the-daemon" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1274,10 +1296,43 @@ apply to them. <code>setup write</code> and <code>setup check</code> take the sa
    folder and counts the bytes.</li>
 </ol>
 <p>Then attach with the four facts.</p>
+<h2 id="appliance-boxes">Appliance boxes<a class="headerlink" href="#appliance-boxes" title="Permanent link">&para;</a></h2>
+<p>Not every box lets you install software. An Olares One serves
+models through an OpenAI-compatible endpoint. It is managed only
+through its web UI. You cannot install the daemon on it.</p>
+<p>The daemon does not need to live on the box. Run it on another
+machine that can reach the box. A laptop or a Pi on the same
+network will do. Point <code>--engine-url</code> at the box. The box stays
+untouched.</p>
+<p>Attach the box's models without <code>--path</code> and <code>--container</code>. There
+are no local weights to hash. The club takes the box's word that it
+serves the model.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>guild<span class="w"> </span>attach<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span>--engine-url<span class="w"> </span>http://box.local:8080<span class="w"> </span>--model<span class="w"> </span>qwen3-32b<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>--quant<span class="w"> </span>q4_k_m<span class="w"> </span>--context<span class="w"> </span><span class="m">32768</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span>--gpu-name<span class="w"> </span><span class="s2">"Radeon 780M"</span><span class="w"> </span>--gpu-backend<span class="w"> </span>vulkan<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span>--gpu-memory-model<span class="w"> </span>unified<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">  </span>--hall<span class="w"> </span>https://guildhall.example
+</span></code></pre></div>
+<p>The daemon cannot see the box's hardware. Left alone, it would
+label your node with the machine it runs on: the laptop's GPU, not
+the box's. So this lane makes you declare the box's GPU. The name,
+backend, and memory model always go out. Add <code>--gpu-vram</code> when you
+know the box's VRAM. Without it the VRAM fields stay zero.</p>
+<p>The memory model is <code>discrete</code> or <code>unified</code>. A box that shares one
+pool of memory between CPU and GPU is <code>unified</code>.</p>
+<p>Give the guild the box's address without <code>/v1</code>. The daemon appends
+the rest of the path itself.</p>
+<p>The model still needs the founder's blessing. The founder's queue
+shows the proposal, and it carries no files: just the declared
+facts. The box's gpu goes out in the node's advertisement, not the
+proposal.</p>
+<p><code>guild status</code> shows the model with its rung. A box's model says
+<code>declared</code> there.</p>
 <h2 id="start-the-daemon">Start the daemon<a class="headerlink" href="#start-the-daemon" title="Permanent link">&para;</a></h2>
 <p>The attach command prints the line to run. For an https hall it
 looks like this:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>guild<span class="w"> </span>serve<span class="w"> </span>--hall<span class="w"> </span>https://guildhall.example<span class="w"> </span>--state<span class="w"> </span>~/.local/state/guild
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>guild<span class="w"> </span>serve<span class="w"> </span>--hall<span class="w"> </span>https://guildhall.example<span class="w"> </span>--state<span class="w"> </span>~/.local/state/guild
 </span></code></pre></div>
 <p>The state directory holds the identity, the engine config, and the
 pinned key. Run the daemon under systemd so it starts at boot.</p>
@@ -1296,12 +1351,12 @@ its own limit. A burst on one model can spend only that
 process's count.</p>
 <h2 id="pause-and-resume">Pause and resume<a class="headerlink" href="#pause-and-resume" title="Permanent link">&para;</a></h2>
 <p>Your machine is yours. Take it back whenever you need it.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>guild<span class="w"> </span>pause
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>guild<span class="w"> </span>pause
 </span></code></pre></div>
 <p>The daemon stops sending your engine club work. Your engine keeps
 its memory. Your own use at localhost never touches the club.</p>
 <p>When you are done:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>guild<span class="w"> </span>resume
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>guild<span class="w"> </span>resume
 </span></code></pre></div>
 <p>Pause lasts until you resume. The daemon does not save the pause
 across a restart. After a reboot, or a restart of the service, the
