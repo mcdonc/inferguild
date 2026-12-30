@@ -60,6 +60,10 @@ voice; this rule is for these chapters and `docs/`.
   `root`. Never "rides as", "dials", or "the dial is `root`".
 - **Cut the filler.** "simply", "just", "note that", "it is worth
   noting" add nothing. Delete them.
+- **No extraneous information.** Cut content the reader does not need:
+  history, tangents, justifications, restatements of what the text
+  already shows. A sentence that does not help the reader operate the
+  software or understand its behavior gets deleted.
 - **No `, so` or semicolon hinges on long sentences.** A comma-plus-so
   or a semicolon that joins two complete sentences is a sentence break
   waiting to happen: end the sentence there and start a new one. Save
