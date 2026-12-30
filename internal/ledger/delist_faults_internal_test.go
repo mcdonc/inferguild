@@ -41,7 +41,7 @@ func TestRecordModelDelistedRefusesOwnershipDelete(t *testing.T) {
 	installFault(t, s,
 		refuseDelete("catalog_ownership", "delist ownership"))
 	err := s.RecordModelDelisted(
-		ctx, "daemon", "qwen3-14b-q4", time.Now(),
+		ctx, "daemon", "qwen3-14b-q4", false, time.Now(),
 	)
 	mustErr(t, "delist ownership delete", err, "delist ownership")
 }
@@ -54,7 +54,7 @@ func TestRecordModelDelistedRefusesEventInsert(t *testing.T) {
 	s, _ := openInternal(t)
 	installFault(t, s, refuseInsert("member_events", "record delist"))
 	err := s.RecordModelDelisted(
-		ctx, "daemon", "qwen3-14b-q4", time.Now(),
+		ctx, "daemon", "qwen3-14b-q4", false, time.Now(),
 	)
 	mustErr(t, "delist event insert", err, "record delist")
 }
@@ -67,4 +67,52 @@ func TestMemberEventsRefusesBrokenTable(t *testing.T) {
 	dropTable(t, s, "member_events")
 	_, err := s.MemberEvents(ctx, "daemon")
 	mustErr(t, "events read", err, "events for daemon")
+}
+
+// TestRecordModelDelistedRefusesOwnerList: with the provenance
+// table gone, the owner read fails before the delete — the delist
+// reports it rather than clear rows it could not see.
+func TestRecordModelDelistedRefusesOwnerList(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openInternal(t)
+	dropTable(t, s, "catalog_ownership")
+	err := s.RecordModelDelisted(
+		ctx, "founder", "qwen3-14b-q4", true, time.Now(),
+	)
+	mustErr(t, "delist owner list", err, "delist ownership")
+}
+
+// TestRecordModelDelistedRefusesOwnerEventInsert: the founder's
+// pull of a member's entry writes the owner's event after the
+// actor's; a trigger that refuses the second insert fails the act.
+func TestRecordModelDelistedRefusesOwnerEventInsert(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openInternal(t)
+	if err := s.EnsureMember(ctx, "daemon"); err != nil {
+		t.Fatal(err)
+	}
+	installFault(t, s,
+		"INSERT INTO catalog_ownership (entry_id, member) "+
+			"VALUES ('qwen3-14b-q4', 'daemon')")
+	installFault(t, s,
+		"CREATE TRIGGER refuse_owner_event BEFORE INSERT ON member_events "+
+			"WHEN NEW.member = 'daemon' AND NEW.kind = 'model_delisted' "+
+			"BEGIN SELECT RAISE(ABORT, 'owner event'); END")
+	err := s.RecordModelDelisted(
+		ctx, "founder", "qwen3-14b-q4", true, time.Now(),
+	)
+	mustErr(t, "owner event insert", err, "record delist for daemon")
+}
+
+// TestRecordModelDelistedRefusesMemberEnsure: the record ensures the
+// actor's members row first (#504); a trigger that refuses the insert
+// fails the act before anything else is written.
+func TestRecordModelDelistedRefusesMemberEnsure(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openInternal(t)
+	installFault(t, s, refuseInsert("members", "record delist"))
+	err := s.RecordModelDelisted(
+		ctx, "newcomer", "qwen3-14b-q4", true, time.Now(),
+	)
+	mustErr(t, "member ensure", err, "record delist: ensure newcomer")
 }

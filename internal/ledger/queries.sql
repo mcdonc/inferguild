@@ -200,6 +200,9 @@ INSERT INTO catalog_ownership (entry_id, member) VALUES (?, ?);
 SELECT COUNT(*) FROM catalog_ownership
 WHERE entry_id = ? AND member = ?;
 
+-- name: ListCatalogOwners :many
+SELECT member FROM catalog_ownership WHERE entry_id = ?;
+
 -- name: DeleteCatalogOwnership :exec
 DELETE FROM catalog_ownership WHERE entry_id = ?;
 

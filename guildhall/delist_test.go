@@ -89,13 +89,9 @@ func newDelistHallWithFounder(t *testing.T, founder string) *delistHall {
 	if err := led.EnsureMember(ctx, "daemon"); err != nil {
 		t.Fatalf("ensure daemon: %v", err)
 	}
-	if founder != "" {
-		// The founder's delist records an event under their name,
-		// and the events table refers to members.
-		if err := led.EnsureMember(ctx, founder); err != nil {
-			t.Fatalf("ensure founder: %v", err)
-		}
-	}
+	// The founder gets no members row (#504): the first token the
+	// documented bootstrap mints writes none, and the founder tests
+	// must show the delist landing under exactly that token.
 	q := proposalQueueOf(led, catPath, nil, nil, discardLogger())
 	if q == nil {
 		t.Fatal("the queue did not wire")
@@ -434,7 +430,7 @@ func TestDelistFounderPullsSeededEntry(t *testing.T) {
 		t.Fatalf("reply is wrong: %+v", res)
 	}
 	if !strings.Contains(res.Note, "as the founder") ||
-		!strings.Contains(res.Note, "Every connected node") {
+		!strings.Contains(res.Note, "every connected node in the hall") {
 		t.Fatalf("the note does not say the founder pulled it: %q", res.Note)
 	}
 	if res.Notified != 4 || res.Machines != 5 {
@@ -498,6 +494,82 @@ func TestDelistCohortPullsSeededEntry(t *testing.T) {
 	}
 	if !res.Founder {
 		t.Fatalf("the cohort's pull is not marked as the founder's: %+v", res)
+	}
+}
+
+// TestDelistFounderPullsMembersEntryLeavesTrace: the founder pulls an
+// entry a member proposed (#504). The member's provenance row goes,
+// and the member's history shows the model leaving at the founder's
+// hand — the pull is not silent for the owner.
+func TestDelistFounderPullsMembersEntryLeavesTrace(t *testing.T) {
+	h := newDelistHallWithFounder(t, "founder")
+	h.bless("")
+
+	sc, raw := h.delistAs("founder", "qwen3-14b-q4")
+	if sc != http.StatusOK {
+		t.Fatalf("founder pull of a member's entry: %d: %s", sc, raw)
+	}
+	if entryByID(h.catalogDoc(), "qwen3-14b-q4") != nil {
+		t.Fatal("the entry survived the founder's pull")
+	}
+	owned, err := h.led.OwnsCatalogEntry(t.Context(), "qwen3-14b-q4", "daemon")
+	if err != nil || owned {
+		t.Fatalf("ownership survived: %v (owned %v)", err, owned)
+	}
+	events, err := h.led.MemberEvents(t.Context(), "daemon")
+	if err != nil {
+		t.Fatalf("owner events: %v", err)
+	}
+	var traced bool
+	for _, e := range events {
+		if e.Kind == ledger.EventModelDelisted &&
+			e.Detail == "qwen3-14b-q4 (pulled by the founder)" {
+			traced = true
+		}
+	}
+	if !traced {
+		t.Fatalf("the owner's history lacks the founder's pull: %+v", events)
+	}
+}
+
+// TestDelistFounderPullSendsNoFounderMail: the founder's pull of an
+// unowned entry is no doorbell to themselves. A member's own delist
+// still mails the founder once (#473).
+func TestDelistFounderPullSendsNoFounderMail(t *testing.T) {
+	newMailHall := func(
+		t *testing.T, founder string,
+	) (*delistHall, *fakeSender, *mailSenders) {
+		h := newDelistHallWithFounder(t, founder)
+		h.bless("")
+		fake := &fakeSender{}
+		ms := newMailSenders(discardLogger())
+		h.q.fm = &founderMail{
+			sender: fake, to: "founder@g.example", guild: "testguild",
+			log: discardLogger(), senders: ms,
+		}
+		return h, fake, ms
+	}
+
+	memberHall, fake, ms := newMailHall(t, "founder")
+	sc, raw := memberHall.delistAs("daemon", "qwen3-14b-q4")
+	if sc != http.StatusOK {
+		t.Fatalf("member delist: %d: %s", sc, raw)
+	}
+	ms.stop(5 * time.Second)
+	if fake.callCount() != 1 {
+		t.Fatalf("the member's delist mailed the founder %d times, want 1",
+			fake.callCount())
+	}
+
+	founderHall, fake, ms := newMailHall(t, "founder")
+	sc, raw = founderHall.delistAs("founder", "glm-4.7-flash")
+	if sc != http.StatusOK {
+		t.Fatalf("founder pull: %d: %s", sc, raw)
+	}
+	ms.stop(5 * time.Second)
+	if fake.callCount() != 0 {
+		t.Fatalf("the founder's own pull mailed the founder %d times, want 0",
+			fake.callCount())
 	}
 }
 

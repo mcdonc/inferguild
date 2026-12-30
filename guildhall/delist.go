@@ -109,21 +109,26 @@ func (q *proposalQueue) delistHandler(
 	// told. The nodes it reaches drop the model from their engine
 	// config, so a restart does not re-propose it (#473). The
 	// founder's pull reaches every node in the hall (#504): a seeded
-	// entry sits on whosever machine serves it.
-	if out.result.Founder && q.dropAllNotifier != nil {
-		q.notifyDirective(req, &out.result, member, body.Model,
-			func(ctx context.Context) (int, int, error) {
-				return q.dropAllNotifier(ctx, body.Model)
-			})
-	} else if !out.result.Founder && q.dropNotifier != nil {
-		q.notifyDirective(req, &out.result, member, body.Model,
-			func(ctx context.Context) (int, int, error) {
-				return q.dropNotifier(ctx, member, body.Model)
-			})
+	// entry is on whosever machine serves it.
+	var send func(context.Context) (int, int, error)
+	switch {
+	case out.result.Founder && q.dropAllNotifier != nil:
+		send = func(ctx context.Context) (int, int, error) {
+			return q.dropAllNotifier(ctx, body.Model)
+		}
+	case !out.result.Founder && q.dropNotifier != nil:
+		send = func(ctx context.Context) (int, int, error) {
+			return q.dropNotifier(ctx, member, body.Model)
+		}
 	}
-	// The founder hears a member's file change under their name
-	// (#473): advisory and best-effort, like every notice here. The
-	// founder's own pull needs no doorbell to itself.
+	if send != nil {
+		q.notifyDirective(req, &out.result, member, body.Model, send)
+	}
+	// A member's delist is a change to the founder's file under the
+	// founder's name, and the founder hears about it by mail (#473):
+	// advisory and best-effort. The founder's pull of an unowned
+	// entry needs no doorbell to themselves; the owner's history
+	// carries the trace when the entry had one.
 	if !out.result.Founder {
 		q.fm.delisted(member, body.Model, out.result.CatalogVersion)
 	}
@@ -144,8 +149,8 @@ func (q *proposalQueue) delistHandler(
 			http.StatusInternalServerError)
 		return
 	}
-	q.log.Info("model delisted by its member",
-		"member", member, "model", body.Model,
+	q.log.Info("model delisted",
+		"member", member, "model", body.Model, "founder", out.result.Founder,
 		"catalog_version", out.result.CatalogVersion,
 		"notified", out.result.Notified, "machines", out.result.Machines)
 	writeJSON(w, http.StatusOK, out.result)
@@ -153,10 +158,11 @@ func (q *proposalQueue) delistHandler(
 
 // notifyDirective runs one scope of the directive fan-out (#473) and
 // folds its outcome into the reply. The context outlives the request,
-// so a caller who hangs up after the write still has the nodes told,
-// and it is bounded — a hung node must not stall the reply. A failed
-// send never unmakes the delist: the note says so instead of a count
-// that was never enumerated.
+// so a caller who hangs up after the write still has the nodes told.
+// It bounds the store read; a node's write is bounded by the session's
+// own liveness, not by this context. A failed send never unmakes the
+// delist: the note says so instead of a count that was never
+// enumerated.
 func (q *proposalQueue) notifyDirective(
 	req *http.Request, res *delistResult, member, model string,
 	send func(context.Context) (int, int, error),
@@ -260,11 +266,11 @@ func (q *proposalQueue) delistFromCatalog(
 	}
 	if founder {
 		result.Note = "You pulled this entry as the founder; no proposal " +
-			"of yours stands behind it. Every connected node in the hall " +
-			"was told to drop it. " + result.Note
+			"of yours stands behind it. The drop directive goes to every " +
+			"connected node in the hall, not only yours. " + result.Note
 	}
 	if err := q.led.RecordModelDelisted(
-		req.Context(), member, model, time.Now(),
+		req.Context(), member, model, founder, time.Now(),
 	); err != nil {
 		return delistOutcome{result: result, recordErr: err}
 	}
@@ -277,8 +283,10 @@ func (q *proposalQueue) delistFromCatalog(
 // own pull. Without one, the founder gate decides: an entry the hall
 // booted with from the seed, or one blessed before the table
 // existed, has no owner, and "ask the founder" is no answer when
-// the founder is asking. Everyone else is refused. The refusal and
-// the gate's read failure are written here; ok false means answered.
+// the founder is asking. The founder may pull any entry, owned or
+// not; RecordModelDelisted leaves the trace on an owner's history.
+// Everyone else is refused. The refusal and the gate's read failure
+// are written here; ok false means answered.
 func (q *proposalQueue) mayDelist(
 	w http.ResponseWriter, req *http.Request, member, model string,
 ) (founder, ok bool) {
@@ -290,7 +298,8 @@ func (q *proposalQueue) mayDelist(
 	if owned {
 		return false, true
 	}
-	is, ferr := false, error(nil)
+	var is bool
+	var ferr error
 	if q.isFounder != nil {
 		is, ferr = q.isFounder(req.Context(), member)
 	}

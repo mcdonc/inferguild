@@ -309,7 +309,7 @@ func TestRecordModelDelisted(t *testing.T) {
 		t.Fatalf("ensure: %v", err)
 	}
 	if err := s.RecordModelDelisted(
-		ctx, "daemon", "qwen3-14b-q4", time.Now(),
+		ctx, "daemon", "qwen3-14b-q4", false, time.Now(),
 	); err != nil {
 		t.Fatalf("record: %v", err)
 	}
@@ -345,7 +345,7 @@ func TestDelistClearsOwnership(t *testing.T) {
 	}
 
 	if err := s.RecordModelDelisted(
-		ctx, "daemon", "qwen3-14b-q4", time.Now(),
+		ctx, "daemon", "qwen3-14b-q4", false, time.Now(),
 	); err != nil {
 		t.Fatalf("delist: %v", err)
 	}
@@ -353,5 +353,104 @@ func TestDelistClearsOwnership(t *testing.T) {
 	if err != nil || own {
 		t.Fatalf("the delist should clear ownership: %v (own %v)",
 			err, own)
+	}
+}
+
+// TestRecordModelDelistedEnsuresMember: the founder's first token
+// (guildhall token issue) writes no members row, and the events
+// table refers to members (#504). The record ensures the row itself,
+// so a delist under that token lands instead of failing the foreign
+// key after the catalog write.
+func TestRecordModelDelistedEnsuresMember(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	if err := s.RecordModelDelisted(
+		ctx, "founder", "glm-4.7-flash", true, time.Now(),
+	); err != nil {
+		t.Fatalf("record under a member with no row: %v", err)
+	}
+	events, err := s.MemberEvents(ctx, "founder")
+	if err != nil || len(events) != 1 {
+		t.Fatalf("the founder's event did not land: %v %+v", err, events)
+	}
+}
+
+// TestRecordModelDelistedFounderLeavesTraceOnOwner: the founder
+// pulls an entry a member proposed (#504). The owner's history
+// carries the delist too, saying who pulled it; the owner's
+// provenance row is gone either way.
+func TestRecordModelDelistedFounderLeavesTraceOnOwner(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+	if _, err := s.DecideProposal(ctx,
+		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "",
+		"qwen3-14b-q4", time.Now(),
+	); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if err := s.RecordModelDelisted(
+		ctx, "founder", "qwen3-14b-q4", true, time.Now(),
+	); err != nil {
+		t.Fatalf("the founder's pull: %v", err)
+	}
+	ownerEvents, err := s.MemberEvents(ctx, "daemon")
+	if err != nil {
+		t.Fatalf("owner events: %v", err)
+	}
+	var traced bool
+	for _, e := range ownerEvents {
+		if e.Kind == ledger.EventModelDelisted &&
+			e.Detail == "qwen3-14b-q4 (pulled by the founder)" {
+			traced = true
+		}
+	}
+	if !traced {
+		t.Fatalf("the owner's history lacks the founder's pull: %+v",
+			ownerEvents)
+	}
+	founderEvents, err := s.MemberEvents(ctx, "founder")
+	if err != nil || len(founderEvents) != 1 ||
+		founderEvents[0].Detail != "qwen3-14b-q4" {
+		t.Fatalf("the founder's own event is wrong: %v %+v",
+			err, founderEvents)
+	}
+	own, err := s.OwnsCatalogEntry(ctx, "qwen3-14b-q4", "daemon")
+	if err != nil || own {
+		t.Fatalf("the pull should clear ownership: %v (own %v)", err, own)
+	}
+}
+
+// TestRecordModelDelistedFounderIsOwner: the founder flag is set and
+// the actor is also the entry's owner. The owner's trace is the
+// actor's own event; no second event is written for the same name.
+func TestRecordModelDelistedFounderIsOwner(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+	if _, err := s.DecideProposal(ctx,
+		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "",
+		"qwen3-14b-q4", time.Now(),
+	); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if err := s.RecordModelDelisted(
+		ctx, "daemon", "qwen3-14b-q4", true, time.Now(),
+	); err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	events, err := s.MemberEvents(ctx, "daemon")
+	if err != nil {
+		t.Fatalf("events: %v", err)
+	}
+	var delists int
+	for _, e := range events {
+		if e.Kind == ledger.EventModelDelisted {
+			delists++
+		}
+	}
+	if delists != 1 {
+		t.Fatalf("%d delist events for the owner-as-actor, want 1: %+v",
+			delists, events)
 	}
 }

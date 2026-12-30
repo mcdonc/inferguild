@@ -64,7 +64,10 @@ An entry the founder added by hand, or one the hall booted with
 from the seed, has no owner. The hall refuses your delist. The
 founder removes it with the same command: the founder may delist
 any entry. The founder's delist tells every connected node in the
-hall to drop the model, not only the founder's own machines.
+hall to drop the model, not only the founder's own machines, and
+no mail goes out for it. When the founder delists an entry you
+proposed, your history shows the model leaving at the founder's
+hand.
 
 A machine that was offline is not reached. When it reconnects, the
 catalog update stops it advertising the model. Its engine config

@@ -50,9 +50,11 @@ tagged `vX.Y.Z`.
   remove it through the CLI. The founder (the `--founder` name or
   the founding cohort) now pulls any entry. The delist tells every
   connected node in the hall to drop the model, since a seeded
-  entry sits on whosever machine serves it. The reply carries
-  `founder: true`. A member who does not own the entry still gets
-  the refusal, which now names the command the founder runs.
+  entry is on whosever machine serves it. The reply carries
+  `founder: true`. The founder's pull of a member's entry leaves an
+  event on the member's history. A member who does not own the
+  entry still gets the refusal, which now says the command the
+  founder runs.
 
 ### Removed
 

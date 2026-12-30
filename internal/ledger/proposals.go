@@ -324,7 +324,7 @@ func (s *Store) OwnsCatalogEntry(
 }
 
 // RecordModelDelisted writes the delist's visible record (#473):
-// the model left the Book of Rates at the member's own hand. The
+// the model left the Book of Rates at member's own hand. The
 // catalog file is the act; this event is the member's history of it.
 // It also deletes the entry's provenance rows in the same
 // transaction. The entry has left the book, so no one owns it
@@ -332,10 +332,26 @@ func (s *Store) OwnsCatalogEntry(
 // entry with no owner, and the member who delisted it before cannot
 // delist it again. Without the delete, a sticky provenance row
 // would hand the member ownership of the founder's new entry.
+//
+// The member's row is ensured first: the founder's first token
+// (guildhall token issue) writes no members row, and the events
+// table refers to members (#504). When founder is set, the act was
+// the founder's pull of an entry the member did not propose
+// (#504), and every owner the entry had gets an event too, saying
+// who pulled it: the owner's history must show the model leaving.
 func (s *Store) RecordModelDelisted(
-	ctx context.Context, member, model string, now time.Time,
+	ctx context.Context, member, model string, founder bool, now time.Time,
 ) error {
 	return s.WithTx(ctx, func(q *queries.Queries) error {
+		if err := q.EnsureMember(ctx, queries.EnsureMemberParams{
+			Name: member, Created: formatTS(now),
+		}); err != nil {
+			return fmt.Errorf("ledger: record delist: ensure %s: %w", member, err)
+		}
+		owners, err := q.ListCatalogOwners(ctx, model)
+		if err != nil {
+			return fmt.Errorf("ledger: delist ownership: %w", err)
+		}
 		if err := q.DeleteCatalogOwnership(ctx, model); err != nil {
 			return fmt.Errorf("ledger: delist ownership: %w", err)
 		}
@@ -347,6 +363,23 @@ func (s *Store) RecordModelDelisted(
 				Detail: model,
 			}); err != nil {
 			return fmt.Errorf("ledger: record delist: %w", err)
+		}
+		if !founder {
+			return nil
+		}
+		for _, owner := range owners {
+			if owner == member {
+				continue
+			}
+			if _, err := q.InsertMemberEvent(ctx,
+				queries.InsertMemberEventParams{
+					Ts:     formatTS(now),
+					Member: owner, Kind: EventModelDelisted,
+					Detail: model + " (pulled by the founder)",
+				}); err != nil {
+				return fmt.Errorf(
+					"ledger: record delist for %s: %w", owner, err)
+			}
 		}
 		return nil
 	})
