@@ -153,8 +153,11 @@ func (s *surface) propose(
 	}
 }
 
-func (s *surface) get(path string) (int, []byte) {
+// listProposals GETs the proposal queue, the one route the suite
+// reads.
+func (s *surface) listProposals() (int, []byte) {
 	s.t.Helper()
+	path := "/catalog/proposals"
 	resp, err := http.Get(s.srv.URL + path)
 	if err != nil {
 		s.t.Fatalf("GET %s: %v", path, err)
@@ -189,7 +192,7 @@ func TestApproveLoop(t *testing.T) {
 	s := newSurface(t)
 	s.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
 
-	status, body := s.get("/catalog/proposals")
+	status, body := s.listProposals()
 	if status != http.StatusOK {
 		t.Fatalf("list: %d: %s", status, body)
 	}
@@ -380,7 +383,7 @@ func TestQueueShowsCollision(t *testing.T) {
 	s.propose("daemon", "glm-4.7-flash", 'f', 131072, 1000)
 	s.propose("other", "glm-4.7-flash", '7', 131072, 1000)
 
-	_, body := s.get("/catalog/proposals")
+	_, body := s.listProposals()
 	var views []proposalView
 	if err := json.Unmarshal(body, &views); err != nil {
 		t.Fatalf("list body: %v: %s", err, body)
@@ -604,4 +607,252 @@ func proposalGateGet(
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	return resp.StatusCode, string(b), err
+}
+
+// proposeDeclared queues a declared (appliance) draft (#481): no
+// container, no files, the stated quant and context alone.
+func (s *surface) proposeDeclared(
+	member, model, quant string, contextWindow int,
+) {
+	s.t.Helper()
+	ctx := s.t.Context()
+	if err := s.led.EnsureMember(ctx, member); err != nil {
+		s.t.Fatalf("ensure %s: %v", member, err)
+	}
+	p := &protocol.ModelPropose{
+		Model:   model,
+		Quant:   quant,
+		Context: contextWindow,
+		Engine:  "olares-router",
+	}
+	if _, err := s.led.ProposeModel(ctx,
+		member, "n_"+member, p, time.Now(),
+	); err != nil {
+		s.t.Fatalf("propose %s: %v", model, err)
+	}
+}
+
+// TestDeclaredProposalLoop pins the appliance lane's hall-side
+// life (#481): the queue view shows the file-less shape, the
+// approve blesses a file-less entry, the re-approve of the same
+// declared facts resolves as already blessed, and the deny still
+// removes a row.
+func TestDeclaredProposalLoop(t *testing.T) {
+	ctx := context.Background()
+	s := newSurface(t)
+	s.proposeDeclared("daemon", "qwen3-32b-q4", "q4_k_m", 32768)
+
+	status, body := s.listProposals()
+	if status != http.StatusOK {
+		t.Fatalf("list: %d: %s", status, body)
+	}
+	var views []proposalView
+	if err := json.Unmarshal(body, &views); err != nil {
+		t.Fatalf("list body: %v: %s", err, body)
+	}
+	if len(views) != 1 {
+		t.Fatalf("queue holds %d drafts, want 1", len(views))
+	}
+	v := views[0]
+	if !v.Declared || v.Container != "" || len(v.Files) != 0 ||
+		v.Digest != "" || v.Quant != "q4_k_m" || v.Context != 32768 ||
+		v.Engine != "olares-router" {
+		t.Fatalf("the declared draft's shape is not the file-less one: %+v", v)
+	}
+	if v.SuggestedTier == "" || v.SuggestedPrice.InPer1k == 0 {
+		t.Fatalf("a declared draft still derives policy: %+v", v)
+	}
+	if len(v.Conflicts) != 0 {
+		t.Fatalf("an empty catalog conflicts with nothing: %+v", v)
+	}
+
+	status, body = s.post("/catalog/proposals/approve", map[string]any{
+		"member": "daemon", "model": "qwen3-32b-q4",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("approve: %d: %s", status, body)
+	}
+	var result approveResult
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("approve body: %v", err)
+	}
+	if !result.Approved || result.AlreadyBlessed ||
+		result.EntryID != "qwen3-32b-q4" {
+		t.Fatalf("the declared approve did not bless: %+v", result)
+	}
+	d, err := catalog.Load(s.catPath)
+	if err != nil {
+		t.Fatalf("reload file: %v", err)
+	}
+	found := false
+	for i := range d.Models {
+		if d.Models[i].ID != "qwen3-32b-q4" {
+			continue
+		}
+		found = true
+		if d.Models[i].Quant != "q4_k_m" ||
+			d.Models[i].Context != 32768 ||
+			len(d.Models[i].Artifacts) != 0 ||
+			len(d.Models[i].Files) != 0 {
+			t.Fatalf("the blessed entry is not file-less: %+v", d.Models[i])
+		}
+	}
+	if !found {
+		t.Fatalf("the declared entry is missing: %+v", d.Models)
+	}
+
+	// A declared draft of the same facts re-proposes nothing new:
+	// the queue shows no conflict against the file-less entry it
+	// matches, and the re-approve resolves the row as already
+	// blessed, the lane's idempotent re-run.
+	s.proposeDeclared("daemon", "qwen3-32b-q4", "q4_k_m", 32768)
+	_, body = s.listProposals()
+	views = nil
+	if err := json.Unmarshal(body, &views); err != nil {
+		t.Fatalf("re-list body: %v: %s", err, body)
+	}
+	if len(views) != 1 || len(views[0].Conflicts) != 0 {
+		t.Fatalf("the matching re-proposal shows conflicts: %+v", views)
+	}
+	status, body = s.post("/catalog/proposals/approve", map[string]any{
+		"member": "daemon", "model": "qwen3-32b-q4",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("re-approve: %d: %s", status, body)
+	}
+	result = approveResult{}
+	if err := json.Unmarshal(body, &result); err != nil {
+		t.Fatalf("re-approve body: %v", err)
+	}
+	if !result.AlreadyBlessed ||
+		!strings.Contains(result.Note, "declared shape") {
+		t.Fatalf("same facts did not read as already blessed: %+v", result)
+	}
+	if again, _ := s.led.PendingProposal(ctx,
+		"daemon", "qwen3-32b-q4",
+	); again != nil {
+		t.Fatal("the queue row was not resolved")
+	}
+
+	// The deny still removes a declared row.
+	s.proposeDeclared("daemon", "qwen3-14b-q4", "q4_k_m", 16384)
+	status, body = s.post("/catalog/proposals/deny", map[string]any{
+		"member": "daemon", "model": "qwen3-14b-q4",
+		"reason": "not on the box",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("deny: %d: %s", status, body)
+	}
+	if again, _ := s.led.PendingProposal(ctx,
+		"daemon", "qwen3-14b-q4",
+	); again != nil {
+		t.Fatal("the denied declared row stayed in the queue")
+	}
+}
+
+// TestDeclaredDraftCannotMatchArtifacts pins the byte floor's
+// answer to the declared lane: an entry that blesses an artifact
+// set is a bytes contract, and a draft that claims none can
+// neither match it nor approve over it (#481, #147).
+func TestDeclaredDraftCannotMatchArtifacts(t *testing.T) {
+	s := newSurface(t)
+	s.proposeDeclared("daemon", "glm-4.7-flash", "q3_k_xl", 131072)
+
+	_, body := s.listProposals()
+	var views []proposalView
+	if err := json.Unmarshal(body, &views); err != nil {
+		t.Fatalf("list body: %v: %s", err, body)
+	}
+	if len(views) != 1 || len(views[0].Conflicts) != 1 ||
+		!strings.Contains(views[0].Conflicts[0], "bytes contract") {
+		t.Fatalf("the declared draft does not see its conflict: %+v", views)
+	}
+
+	status, body := s.post("/catalog/proposals/approve", map[string]any{
+		"member": "daemon", "model": "glm-4.7-flash",
+	})
+	if status != http.StatusConflict ||
+		!strings.Contains(string(body), "bytes contract") {
+		t.Fatalf("approve over artifacts: %d: %s", status, body)
+	}
+}
+
+// TestDeclaredFactsDifferConflict pins both compares the queue
+// runs on declared facts: against the catalog's file-less entry
+// and against another member's declared draft of the same id.
+func TestDeclaredFactsDifferConflict(t *testing.T) {
+	s := newSurface(t)
+	s.proposeDeclared("daemon", "qwen3-32b-q4", "q4_k_m", 32768)
+	s.proposeDeclared("other", "qwen3-32b-q4", "q8_0", 32768)
+
+	// Two pending declared drafts of one id compare their stated
+	// facts — the only facts they carry — and each sees the
+	// divergence.
+	_, body := s.listProposals()
+	var views []proposalView
+	if err := json.Unmarshal(body, &views); err != nil {
+		t.Fatalf("list body: %v: %s", err, body)
+	}
+	if len(views) != 2 {
+		t.Fatalf("queue holds %d drafts, want 2", len(views))
+	}
+	for i := range views {
+		if len(views[i].Conflicts) != 1 ||
+			!strings.Contains(views[i].Conflicts[0], "declared facts") {
+			t.Fatalf("draft %s does not see the divergence: %+v",
+				views[i].Member, views[i])
+		}
+	}
+
+	status, body := s.post("/catalog/proposals/approve", map[string]any{
+		"member": "daemon", "model": "qwen3-32b-q4",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("approve: %d: %s", status, body)
+	}
+	// The blessed entry is file-less with the daemon's facts, so
+	// the divergent draft now conflicts with the catalog itself.
+	_, body = s.listProposals()
+	views = nil
+	if err := json.Unmarshal(body, &views); err != nil {
+		t.Fatalf("post-approve list body: %v: %s", err, body)
+	}
+	if len(views) != 1 || len(views[0].Conflicts) != 1 ||
+		!strings.Contains(views[0].Conflicts[0], "declared facts") {
+		t.Fatalf("the divergent draft misses the catalog conflict: %+v", views)
+	}
+	status, body = s.post("/catalog/proposals/approve", map[string]any{
+		"member": "other", "model": "qwen3-32b-q4",
+	})
+	if status != http.StatusConflict ||
+		!strings.Contains(string(body), "declared facts differ") {
+		t.Fatalf("approve over divergent facts: %d: %s", status, body)
+	}
+}
+
+// TestQueueShowsMixedLaneCollision pins the queue's answer to a
+// declared draft and a measured draft of one id (#481): one
+// claims bytes and the other claims none, and each view says so
+// — the digest compare alone cannot, with one side carrying no
+// digest.
+func TestQueueShowsMixedLaneCollision(t *testing.T) {
+	s := newSurface(t)
+	s.proposeDeclared("daemon", "qwen3-32b-q4", "q4_k_m", 32768)
+	s.propose("other", "qwen3-32b-q4", 'c', 32768, 1000)
+
+	_, body := s.listProposals()
+	var views []proposalView
+	if err := json.Unmarshal(body, &views); err != nil {
+		t.Fatalf("list body: %v: %s", err, body)
+	}
+	if len(views) != 2 {
+		t.Fatalf("queue holds %d drafts, want 2", len(views))
+	}
+	for i := range views {
+		if len(views[i].Conflicts) != 1 ||
+			!strings.Contains(views[i].Conflicts[0], "cannot both bless") {
+			t.Fatalf("draft %s does not see the lane collision: %+v",
+				views[i].Member, views[i])
+		}
+	}
 }

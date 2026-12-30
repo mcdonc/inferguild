@@ -630,7 +630,14 @@ func (s *Supervisor) Capacity() *protocol.Capacity {
 	// Run's validate (a required seam misused, not a supported
 	// mode): the engine-reported device alone, zero VRAM.
 	gpuReport := protocol.GPUReport{Name: device.Name, Backend: device.Backend}
-	if s.cfg.GPUProbe != nil {
+	switch {
+	case s.cfg.GPUOverride != nil:
+		// The appliance lane (#481): the member's declared gpu is the
+		// gpu object, full stop — the OS probe over the proxy box
+		// never runs, so its hardware classification is never
+		// advertised as the serving box's.
+		gpuReport = *s.cfg.GPUOverride
+	case s.cfg.GPUProbe != nil:
 		gpuReport = s.cfg.GPUProbe(device)
 	}
 	return &protocol.Capacity{

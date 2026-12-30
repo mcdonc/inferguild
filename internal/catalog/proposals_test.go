@@ -38,10 +38,24 @@ func TestValidateArtifactsOnlyEntry(t *testing.T) {
 	if err := Validate(doc); err != nil {
 		t.Fatalf("artifacts-only entry refused: %v", err)
 	}
-	broken := doc
-	broken.Models[0].Artifacts = nil
-	if err := Validate(broken); err == nil {
-		t.Fatal("an entry with no files and no artifacts validated")
+}
+
+// TestValidateDeclaredEntry pins the appliance lane (#481): a
+// file-less entry — no top-level files, no artifact set — is a
+// declared entry. It claims no bytes. The rung alone is its claim.
+func TestValidateDeclaredEntry(t *testing.T) {
+	doc := Document{
+		Version: 1,
+		Models: []protocol.ModelEntry{
+			{
+				ID: "appliance-model", Quant: "q4_k_m", Context: 32768,
+				Price:   protocol.Price{InPer1k: 2, OutPer1k: 4},
+				TierMin: "t2",
+			},
+		},
+	}
+	if err := Validate(doc); err != nil {
+		t.Fatalf("a declared (file-less) entry refused: %v", err)
 	}
 }
 
@@ -75,6 +89,30 @@ func TestDraftEntry(t *testing.T) {
 	d2, _ := FilesDigest(e.Artifacts[0].Files)
 	if d1 != d2 {
 		t.Fatalf("drafted digest %q != proposal digest %q", d2, d1)
+	}
+}
+
+// TestDraftEntryDeclared pins the appliance lane (#481): a proposal
+// with no container and no files blesses into an entry with no
+// artifact set. The entry claims no bytes.
+func TestDraftEntryDeclared(t *testing.T) {
+	p := &protocol.ModelPropose{
+		Model:   "appliance-model",
+		Quant:   "q4_k_m",
+		Context: 32768,
+		Engine:  "llama.cpp",
+	}
+	price := protocol.Price{InPer1k: 2, OutPer1k: 4}
+	e := DraftEntry(p, "t2", price)
+	if e.ID != p.Model || e.Quant != p.Quant || e.Context != p.Context {
+		t.Fatalf("draft lost the identity: %+v", e)
+	}
+	if len(e.Artifacts) != 0 || len(e.Files) != 0 {
+		t.Fatalf("a declared draft invented an artifact set: %+v", e)
+	}
+	doc := Document{Version: 7, Models: []protocol.ModelEntry{e}}
+	if err := Validate(doc); err != nil {
+		t.Fatalf("a declared drafted entry does not validate: %v", err)
 	}
 }
 

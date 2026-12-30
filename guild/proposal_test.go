@@ -15,17 +15,31 @@ func TestProposalLanes(t *testing.T) {
 				ID: "hashed", Container: "gguf", Path: "/w/weights",
 				Quant: "q4_k_m", Context: 32768,
 			},
-			{ID: "declared"},
+			{
+				ID: "declared", Quant: "q4_0", Context: 8192,
+			},
+			{
+				// The half lane: a container with no path never
+				// reaches the proposal wire.
+				ID: "half", Container: "gguf", Quant: "q4_0",
+				Context: 8192,
+			},
 		},
 	}
 	lanes := proposalLanes(f)
-	if len(lanes) != 1 {
-		t.Fatalf("lanes = %+v, want the one container-shaped model", lanes)
+	if len(lanes) != 2 {
+		t.Fatalf("lanes = %+v, want the hash and declared models "+
+			"and the half lane skipped", lanes)
 	}
-	l := lanes[0]
-	if l.ID != "hashed" || l.Container != "gguf" || l.Path != "/w/weights" ||
-		l.Quant != "q4_k_m" || l.Context != 32768 {
-		t.Fatalf("lane lost its facts: %+v", l)
+	h := lanes[0]
+	if h.ID != "hashed" || h.Container != "gguf" || h.Path != "/w/weights" ||
+		h.Quant != "q4_k_m" || h.Context != 32768 {
+		t.Fatalf("hash lane lost its facts: %+v", h)
+	}
+	d := lanes[1]
+	if d.ID != "declared" || d.Container != "" || d.Path != "" ||
+		d.Quant != "q4_0" || d.Context != 8192 {
+		t.Fatalf("declared lane lost its facts: %+v", d)
 	}
 }
 

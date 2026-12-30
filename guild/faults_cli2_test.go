@@ -207,7 +207,7 @@ func TestControlSocketRefused(t *testing.T) {
 	if _, err := ctl.Call(path, "pause"); err == nil {
 		t.Fatal("pause landed on a daemon with no control socket")
 	}
-	s.stopServe(t, 0)
+	s.stopServe(t)
 }
 
 // startServeDaemonWithSocketBlocker mirrors startServeDaemon but

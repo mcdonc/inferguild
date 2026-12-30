@@ -98,6 +98,18 @@ func newSetupWriteCmd() *cobra.Command {
 			"directory holds several of the format")
 	cmd.Flags().String("quant", "", "the quantization the engine serves")
 	cmd.Flags().Int("context", 0, "the context window, tokens")
+	cmd.Flags().String("gpu-name", "",
+		"the serving box's gpu name — required for an appliance (declared) "+
+			"model, when --path is omitted (#481)")
+	cmd.Flags().String("gpu-backend", "",
+		"the serving box's gpu backend — part of the appliance lane's gpu "+
+			"override (#481)")
+	cmd.Flags().String("gpu-memory-model", "",
+		"the serving box's gpu memory model, discrete or unified — part of "+
+			"the appliance lane's gpu override (#481)")
+	cmd.Flags().Int("gpu-vram", 0,
+		"the serving box's gpu VRAM in MB, when known — part of the "+
+			"appliance lane's gpu override (#481)")
 	cmd.Flags().String("engine-url", "", "the engine's base URL")
 	cmd.Flags().String("engine-identity", "",
 		"the engine's label, when the config does not carry one yet")

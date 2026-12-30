@@ -2,6 +2,7 @@ package propose
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -127,6 +128,52 @@ func TestProposesMeasuredContainer(t *testing.T) {
 	}
 	if err := protocol.ValidateModelPropose(d); err != nil {
 		t.Fatalf("draft is not wire-clean: %v", err)
+	}
+}
+
+// TestProposesDeclaredLane pins the appliance lane (#481): a lane
+// with no container and no path proposes the declared facts and no
+// files.
+func TestProposesDeclaredLane(t *testing.T) {
+	l := Lane{ID: "appliance", Quant: "q4_0", Context: 8192}
+	s := &sent{}
+	p := newProposer(t, []Lane{l}, map[string]protocol.ModelEntry{}, s)
+	p.scan()
+	if s.count() != 1 {
+		t.Fatalf("sent %d proposals, want 1", s.count())
+	}
+	d := s.snapshot()[0]
+	if d.Model != "appliance" || d.Container != "" ||
+		d.Quant != "q4_0" || d.Context != 8192 || d.Engine != "llama.cpp" {
+		t.Fatalf("draft lost its fields: %+v", d)
+	}
+	if len(d.Files) != 0 {
+		t.Fatalf("a declared draft carries %d files, want 0", len(d.Files))
+	}
+	if err := protocol.ValidateModelPropose(d); err != nil {
+		t.Fatalf("draft is not wire-clean: %v", err)
+	}
+}
+
+func TestDeclaredLaneSkipsWithoutFacts(t *testing.T) {
+	l := Lane{ID: "appliance", Context: 8192} // no quant
+	s := &sent{}
+	p := newProposer(t, []Lane{l}, map[string]protocol.ModelEntry{}, s)
+	p.scan()
+	if s.count() != 0 {
+		t.Fatal("a declared lane without quant proposed")
+	}
+}
+
+func TestNoResendOfDeclaredLane(t *testing.T) {
+	l := Lane{ID: "appliance", Quant: "q4_0", Context: 8192}
+	s := &sent{}
+	p := newProposer(t, []Lane{l}, map[string]protocol.ModelEntry{}, s)
+	p.scan()
+	p.scan()
+	if s.count() != 1 {
+		t.Fatalf("the same declared facts were sent %d times, want 1",
+			s.count())
 	}
 }
 
@@ -474,5 +521,45 @@ func TestCollapseGuard(t *testing.T) {
 					name, fact, log)
 			}
 		}
+	}
+}
+
+// TestDeclaredLaneSkipsMalformedDraft pins the declared arm's wire
+// check: a proposer with no engine family drafts a frame §11's
+// bounded fields refuse, and nothing is sent.
+func TestDeclaredLaneSkipsMalformedDraft(t *testing.T) {
+	l := Lane{ID: "appliance", Quant: "q4_0", Context: 8192}
+	s := &sent{}
+	p := New(Config{
+		Lanes: []Lane{l},
+		Cataloged: func(string) (protocol.ModelEntry, bool) {
+			return protocol.ModelEntry{}, false
+		},
+		Send: sender(s),
+	})
+	p.scan()
+	if s.count() != 0 {
+		t.Fatalf("a malformed draft sent %d proposals, want 0", s.count())
+	}
+}
+
+// TestDeclaredLaneResendsAfterSendFailure pins the guard's
+// honesty: a send that fails records nothing, so the next scan
+// sends the same draft again — the declared digest guards only
+// what the hall actually took.
+func TestDeclaredLaneResendsAfterSendFailure(t *testing.T) {
+	l := Lane{ID: "appliance", Quant: "q4_0", Context: 8192}
+	s := &sent{}
+	s.setFail(errors.New("hall unreachable"))
+	p := newProposer(t, []Lane{l}, map[string]protocol.ModelEntry{}, s)
+	p.scan()
+	if s.count() != 0 {
+		t.Fatalf("a failing hall took %d frames, want 0", s.count())
+	}
+	s.setFail(nil)
+	p.scan()
+	if s.count() != 1 {
+		t.Fatalf("the draft did not resend after the failure: %d",
+			s.count())
 	}
 }

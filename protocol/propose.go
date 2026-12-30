@@ -77,6 +77,12 @@ const MaxProposalIDLen = 128
 // that serves it, Files the measured set — name, sha256, and size
 // per file, hashed in place, never fetched. The policy half —
 // tier and price — is the founder's, and never rides this frame.
+//
+// The declared (appliance) lane (#481) is the same frame with no
+// Container and no Files. The model has no local artifact to hash,
+// so the proposal carries only the declared facts. The absence of
+// files is the appliance provenance the founder sees; no separate
+// flag is needed.
 type ModelPropose struct {
 	Envelope
 	Model     string      `json:"model"`
@@ -95,6 +101,8 @@ type ModelPropose struct {
 // claimed quant and context must be present: the hall drafts the
 // entry verbatim from the frame, and no technical field is
 // founder-typed, so an absent claim is a refusal, not a blank.
+// The declared lane (#481) is the exception: no container and no
+// files, because the model has no local artifact to hash.
 func ValidateModelPropose(p *ModelPropose) error {
 	if p == nil {
 		return fmt.Errorf("proposal: nil")
@@ -115,6 +123,28 @@ func ValidateModelPropose(p *ModelPropose) error {
 			p.Model,
 			p.Context,
 		)
+	}
+	if err := validateProposalSet(p); err != nil {
+		return err
+	}
+	return validateProposalFiles(p)
+}
+
+// validateProposalSet checks the lane's container shape. The
+// declared (appliance) lane (#481) carries no container and no
+// files, because the model has no local artifact to hash. Every
+// other lane names a container whose format fixes the file count
+// (#89, #119).
+func validateProposalSet(p *ModelPropose) error {
+	if p.Container == "" {
+		if len(p.Files) != 0 {
+			return fmt.Errorf(
+				"proposal %s carries %d files but names no container — the "+
+					"declared lane carries no files",
+				p.Model, len(p.Files),
+			)
+		}
+		return nil
 	}
 	switch p.Container {
 	case ContainerGGUF, ContainerRad:
@@ -146,6 +176,13 @@ func ValidateModelPropose(p *ModelPropose) error {
 			p.Container,
 		)
 	}
+	return nil
+}
+
+// validateProposalFiles checks each manifest file's own shape:
+// bare-named, sha256-hashed, and sized — the discipline both ends
+// hold before a manifest is signed or a proposal queued.
+func validateProposalFiles(p *ModelPropose) error {
 	for i := range p.Files {
 		f := &p.Files[i]
 		if err := ValidateShardName(f.Name); err != nil {

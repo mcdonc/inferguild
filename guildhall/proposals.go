@@ -251,6 +251,7 @@ type proposalView struct {
 	Node           string               `json:"node"`
 	Model          string               `json:"model"`
 	Container      string               `json:"container"`
+	Declared       bool                 `json:"declared,omitempty"`
 	Quant          string               `json:"quant"`
 	Context        int                  `json:"context"`
 	Engine         string               `json:"engine"`
@@ -299,6 +300,7 @@ func (q *proposalQueue) viewOf(
 		Node:           p.Node,
 		Model:          p.Model,
 		Container:      p.Container,
+		Declared:       p.Container == "",
 		Quant:          p.Quant,
 		Context:        p.Context,
 		Engine:         p.Engine,
@@ -309,7 +311,14 @@ func (q *proposalQueue) viewOf(
 		SuggestedPrice: price,
 	}
 	if e := entryByID(doc, p.Model); e != nil {
-		if other, ok := containerDigest(e, p.Container); !ok ||
+		if p.Container == "" {
+			// A declared draft (#481) claims no bytes, so the
+			// catalog's entry is the whole compare: a file-less
+			// entry with matching words resolves as already
+			// blessed, anything else conflicts.
+			v.Conflicts = append(v.Conflicts,
+				declaredEntryConflict(e, p)...)
+		} else if other, ok := containerDigest(e, p.Container); !ok ||
 			!strings.EqualFold(other, digest) {
 			v.Conflicts = append(v.Conflicts,
 				"the catalog already holds "+p.Model+" with different bytes — "+
@@ -323,6 +332,29 @@ func (q *proposalQueue) viewOf(
 			if o.Member == p.Member {
 				continue
 			}
+			if o.Container == "" && p.Container == "" {
+				// Two declared drafts compare their stated facts,
+				// the only facts they carry (#481): the digest
+				// compare below cannot see them.
+				if !strings.EqualFold(o.Quant, p.Quant) ||
+					o.Context != p.Context {
+					v.Conflicts = append(v.Conflicts,
+						o.Member+" proposes the same id with different "+
+							"declared facts — both cannot bless")
+				}
+				continue
+			}
+			if (o.Container == "") != (p.Container == "") {
+				// One draft claims bytes and the other claims
+				// none (#481): they can never match, whatever the
+				// digest compare below would say about a digest
+				// one side does not carry.
+				v.Conflicts = append(v.Conflicts,
+					o.Member+" proposes the same id from the other "+
+						"lane — a draft that claims bytes and one that "+
+						"claims none cannot both bless")
+				continue
+			}
 			if od, ok := catalog.FilesDigest(o.Files); ok &&
 				!strings.EqualFold(od, digest) {
 				v.Conflicts = append(v.Conflicts,
@@ -332,6 +364,79 @@ func (q *proposalQueue) viewOf(
 		}
 	}
 	return v
+}
+
+// declaredEntryConflict states the catalog's conflict with a
+// declared draft (#481), the queue's mirror of the approve merge's
+// own compare. Nil means no conflict: the entry is file-less and
+// its declared facts match the draft's, so approve resolves the
+// row as already blessed.
+func declaredEntryConflict(
+	e *protocol.ModelEntry,
+	p *ledger.ModelProposal,
+) []string {
+	if len(e.Artifacts) > 0 || len(e.Files) > 0 {
+		return []string{
+			"the catalog already holds " + p.Model +
+				" with a bytes contract — a declared draft claims no " +
+				"bytes and cannot match it; deny it or bless it as a " +
+				"namespaced id (--as)",
+		}
+	}
+	if e.Quant != "" && !strings.EqualFold(e.Quant, p.Quant) ||
+		e.Context != 0 && e.Context != p.Context {
+		return []string{
+			"the catalog already holds " + p.Model +
+				" with different declared facts — approval resolves by " +
+				"deny, or by --as a namespaced id",
+		}
+	}
+	return nil
+}
+
+// declaredMerge resolves a declared proposal against an entry the
+// catalog already holds (#481). A file-less entry with matching
+// declared facts is the lane's AlreadyBlessed: the standing
+// entry's own policy resolves the queue row. Anything else
+// conflicts — an entry that blesses artifact sets, or declared
+// facts that differ — and the message names which.
+func declaredMerge(
+	w http.ResponseWriter,
+	e *protocol.ModelEntry,
+	p *ledger.ModelProposal,
+	id string,
+	doc catalog.Document,
+) (approveResult, bool) {
+	if len(e.Artifacts) == 0 && len(e.Files) == 0 &&
+		(e.Quant == "" || strings.EqualFold(e.Quant, p.Quant)) &&
+		(e.Context == 0 || e.Context == p.Context) {
+		return approveResult{
+			Approved:       true,
+			AlreadyBlessed: true,
+			Member:         p.Member,
+			Model:          p.Model,
+			EntryID:        id,
+			// The standing entry's own policy, not this call's
+			// flags: the file's words are the blessing's (#126's
+			// mail reads the same two fields).
+			Tier:           e.TierMin,
+			Price:          e.Price,
+			CatalogVersion: doc.Version,
+			Note: "the catalog already carries this declared " +
+				"shape; the queue row is resolved",
+		}, true
+	}
+	why := "the cataloged entry is a bytes contract and the " +
+		"proposal claims no bytes"
+	if len(e.Artifacts) == 0 {
+		why = "the cataloged entry's declared facts differ from " +
+			"the proposal's"
+	}
+	http.Error(w,
+		"catalog conflict on "+id+": "+why+" — deny the proposal "+
+			"or bless it as a namespaced id (--as)",
+		http.StatusConflict)
+	return approveResult{}, false
 }
 
 // approveBody is the approve call's JSON: the member+model to
@@ -453,6 +558,9 @@ func (q *proposalQueue) merge(
 	}
 	digest, _ := catalog.FilesDigest(p.Files)
 	if e := entryByID(doc, id); e != nil {
+		if p.Container == "" {
+			return declaredMerge(w, e, p, id, doc)
+		}
 		known, ok := containerDigest(e, p.Container)
 		if ok && strings.EqualFold(known, digest) {
 			return approveResult{

@@ -111,6 +111,14 @@ func (pc *persistedCatalog) entryByID(
 	return protocol.ModelEntry{}, false
 }
 
+// entryHasBytes reports whether the entry is a bytes contract:
+// artifact sets (#89), or the legacy top-level files manifest. A
+// declared lane claims no bytes, so it cannot serve such an entry
+// (#481, #147).
+func entryHasBytes(e protocol.ModelEntry) bool {
+	return len(e.Artifacts) > 0 || len(e.Files) > 0
+}
+
 func artifactSet(
 	e protocol.ModelEntry,
 	container string,

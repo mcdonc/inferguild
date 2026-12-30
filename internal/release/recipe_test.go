@@ -73,7 +73,7 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 		"setup locate",
 		"setup check",
 		"guild attach",
-		"hash lane only",
+		"hash lane",
 
 		"SHA256SUMS",
 
@@ -97,6 +97,21 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 				step, i, last)
 		}
 		last = i
+	}
+
+	// The appliance lane (#481) is one story in both texts: an
+	// attach with no container and no path, with the serving box's
+	// gpu stated in place of the files.
+	for _, want := range []string{
+		"appliance", "Olares One", "--gpu-name", "--gpu-memory-model",
+		"declared rung",
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("JOINING.md's intake lacks %q", want)
+		}
+		if !strings.Contains(RecipeText, want) {
+			t.Errorf("the recipe lacks %q", want)
+		}
 	}
 
 	if i := strings.LastIndex(doc, "guild attach --engine-url"); i < last {

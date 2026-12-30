@@ -631,10 +631,10 @@ func TestEngineConfigValidationFaults(t *testing.T) {
 	f.URL = ""
 	f.Models[0].URL = ""
 	check(f, "no url")
-	// No container.
+	// No container, but a path: the hash lane needs both.
 	f = good()
 	f.Models[0].Container = ""
-	check(f, "names no container")
+	check(f, "without a container")
 	// No path.
 	f = good()
 	f.Models[0].Path = ""

@@ -239,7 +239,7 @@ func TestProposalReadsSurviveFaults(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := s.get("/catalog/proposals"); code != 500 {
+	if code, _ := s.listProposals(); code != 500 {
 		t.Fatalf("list status %d, want 500", code)
 	}
 	if code, _ := s.post("/catalog/proposals/approve",

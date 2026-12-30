@@ -159,16 +159,18 @@ func startServeDaemon(t *testing.T, extraArgs ...string) *serveStack {
 	return s
 }
 
-// stopServe signals the daemon and waits for its exit code.
-func (s *serveStack) stopServe(t *testing.T, want int) {
+// stopServe signals the daemon and waits for its exit code. The
+// clean stop exits 0; the fault paths that exit non-zero hold
+// their own waits.
+func (s *serveStack) stopServe(t *testing.T) {
 	t.Helper()
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case code := <-s.code:
-		if code != want {
-			t.Fatalf("serve exit %d, want %d", code, want)
+		if code != 0 {
+			t.Fatalf("serve exit %d, want 0", code)
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("the daemon never stopped")
@@ -196,7 +198,7 @@ func TestServeBootsAndServes(t *testing.T) {
 		n, ok := s.h.Get("n_serve")
 		return ok && n.State == protocol.NodeStateActive
 	})
-	s.stopServe(t, 0)
+	s.stopServe(t)
 }
 
 func TestServeVersionFlag(t *testing.T) {
@@ -218,7 +220,7 @@ func TestServeControlSocketFault(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(s.state, "guild.sock"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	s.stopServe(t, 0)
+	s.stopServe(t)
 }
 
 func TestServeBootFaults(t *testing.T) {
@@ -377,7 +379,8 @@ func TestRunStatusConfigFault(t *testing.T) {
 	}
 }
 
-// printServing's unknown-state line and dialPath's legacy fallback.
+// printServing's unknown-state line, the rung zip, and dialPath's
+// legacy fallback.
 func TestPrintServingAndDialPathArms(t *testing.T) {
 	old := statusOut
 	statusOut = &syncBuffer{}
@@ -386,6 +389,50 @@ func TestPrintServingAndDialPathArms(t *testing.T) {
 	out := statusOut.(*syncBuffer).String()
 	if !strings.Contains(out, "unknown") {
 		t.Fatalf("unknown state: %q", out)
+	}
+	// #481: paired rungs print with the ids; a response with no
+	// rungs (or a mismatched pair) prints the ids alone — the zip
+	// never guesses.
+	cases := []struct {
+		name string
+		resp ctl.Response
+		want string
+	}{
+		{
+			name: "paired rungs print with each id",
+			resp: ctl.Response{
+				Models: []string{"mock-8b-q4", "qwen3-32b-q4"},
+				ModelRungs: []string{
+					protocol.AssuranceDeclared,
+					protocol.AssuranceHashVerified,
+				},
+			},
+			want: "models:   mock-8b-q4 (declared), " +
+				"qwen3-32b-q4 (hash-verified)\n",
+		},
+		{
+			name: "no rungs print the ids alone",
+			resp: ctl.Response{Models: []string{"mock-8b-q4"}},
+			want: "models:   mock-8b-q4\n",
+		},
+		{
+			name: "a mismatched pair prints the ids alone",
+			resp: ctl.Response{
+				Models:     []string{"mock-8b-q4"},
+				ModelRungs: []string{"declared", "declared"},
+			},
+			want: "models:   mock-8b-q4\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := &syncBuffer{}
+			statusOut = buf
+			printServing(tc.resp)
+			if got := buf.String(); !strings.Contains(got, tc.want) {
+				t.Fatalf("printServing = %q, want %q", got, tc.want)
+			}
+		})
 	}
 	// dialPath: the standing socket wins.
 	dir := t.TempDir()
@@ -418,3 +465,114 @@ func TestPrintServingAndDialPathArms(t *testing.T) {
 
 var _ = fmt.Sprintf
 var _ sync.Mutex
+
+// TestServeDeclaredModelAdvertisesOverrideGPU pins the appliance
+// lane's daemon side (#481): a config with a file-less model and
+// a gpu override boots and serves at the declared rung, and the
+// ad's gpu object is the override — not the engine's own device
+// report, not the OS probe's label for this machine.
+func TestServeDeclaredModelAdvertisesOverrideGPU(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := protocol.ModelEntry{
+		ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
+		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+		TierMin: "t1",
+	}
+	signed, err := catalog.Sign(
+		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},
+		priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	e, err := mockengine.New(mockengine.Config{
+		Models: []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mockSrv := httptest.NewServer(e.Handler())
+	t.Cleanup(mockSrv.Close)
+
+	state := t.TempDir()
+	if err := creds.SaveNew(filepath.Join(state, "node.json"),
+		"n_serve", "ntok_serve"); err != nil {
+		t.Fatal(err)
+	}
+	eng := map[string]any{
+		"identity": "mock-engine b0",
+		"url":      mockSrv.URL,
+		"models": []map[string]any{{
+			"id": "mock-8b-q4", "quant": "q4_0", "context": 8192,
+		}},
+		"gpu": map[string]any{
+			"name": "Radeon 780M", "backend": "vulkan",
+			"memory_model": "unified", "vram_total_mb": 24576,
+		},
+	}
+	b, err := json.Marshal(eng)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "engine.json"),
+		b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "catalog.pub"),
+		pem.EncodeToMemory(&pem.Block{
+			Type: "PUBLIC KEY", Bytes: der,
+		}), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	h := hub.New(hub.Config{
+		Tokens:  map[string]string{"n_serve": "ntok_serve"},
+		Catalog: staticHubCatalog{signed},
+	})
+	hubSrv := httptest.NewServer(h.Handler())
+	t.Cleanup(func() {
+		hubSrv.Close()
+		h.Close()
+	})
+
+	s := &serveStack{h: h, hubS: hubSrv, state: state,
+		code: make(chan int, 1)}
+	go func() {
+		code, _, _ := execGuild(t, "serve",
+			"--hall", hubSrv.URL, "--state", state)
+		s.code <- code
+	}()
+	// The hello's first frame precedes the catalog pass, so the
+	// wait is for the declared slot itself, not bare activity.
+	testutil.Poll(t, "the declared slot reached the ad", 15*time.Second,
+		func() bool {
+			n, ok := h.Get("n_serve")
+			if !ok || !n.Connected || n.Capacity == nil {
+				return false
+			}
+			if n.State != protocol.NodeStateActive {
+				return false
+			}
+			return len(n.Capacity.Models) == 1 &&
+				n.Capacity.Models[0].Assurance ==
+					protocol.AssuranceDeclared
+		})
+	n, _ := h.Get("n_serve")
+	if n.Capacity == nil {
+		t.Fatal("the declared node advertised no capacity")
+	}
+	g := n.Capacity.GPU
+	if g.Name != "Radeon 780M" || g.Backend != "vulkan" ||
+		g.MemoryModel != protocol.MemoryModelUnified ||
+		g.VRAMTotalMB != 24576 {
+		t.Fatalf("the ad's gpu is not the override: %+v", g)
+	}
+	s.stopServe(t)
+}

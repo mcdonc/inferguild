@@ -343,9 +343,16 @@ func (d *Dialer) nodeID() string {
 // the answer is not §3-validated — a broken capacity callback's
 // state is printed as the node's own word, not skipped.
 type Serving struct {
-	NodeID    string
-	State     string
-	Models    []string
+	NodeID string
+	State  string
+	Models []string
+	// Rungs is each model's assurance rung, parallel to Models:
+	// the same word the capacity frame carries, read through
+	// EffectiveAssurance (a slot that claims no rung is
+	// hash-verified, §3's consumer rule). #481: the declared lane
+	// stays visible — `guild status` prints the rung, never a
+	// silent lane change.
+	Rungs     []string
 	Depth     int
 	Connected bool
 }
@@ -366,8 +373,10 @@ func (d *Dialer) Serving() Serving {
 		if c := d.cfg.Capacity(); c != nil {
 			sv.State = c.State
 			sv.Models = make([]string, 0, len(c.Models))
+			sv.Rungs = make([]string, 0, len(c.Models))
 			for _, m := range c.Models {
 				sv.Models = append(sv.Models, m.ID)
+				sv.Rungs = append(sv.Rungs, m.EffectiveAssurance())
 			}
 		}
 	}

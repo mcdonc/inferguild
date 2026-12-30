@@ -55,6 +55,10 @@ model
 facts: the container your engine loads, the folder holding the
 weights, the quant, the context window:</p>
 <pre>{{.Attach}}</pre>
+<p>An appliance box (an Olares One) takes no installs and has no
+weights to hash. It attaches without the container and the path,
+with the box's gpu stated in their place. The agent recipe below
+carries that lane end to end.</p>
 <p>When the command returns, the machine has joined your account.
 <code>guild attach</code> minted the machine's identity with your
 member token and wrote its config. Nothing about the machine needs

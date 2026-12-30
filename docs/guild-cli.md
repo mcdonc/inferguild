@@ -60,7 +60,7 @@ when it is not.
 | `serve`   | run the daemon.                                                             |
 | `pause`   | stop club work on this machine.                                             |
 | `resume`  | start club work again.                                                      |
-| `status`  | the ledger numbers and the serving state. `--hall <url>` for the hall.      |
+| `status`  | the ledger numbers, the serving state, and each model's rung. `--hall <url>` for the hall. |
 | `catalog` | the Book of Rates as your daemon last accepted it.                          |
 | `setup`   | the guided intake: `probe`, `locate`, `check`, `write`, `schema`.           |
 

@@ -143,6 +143,25 @@ func TestValidateModelProposeRefuses(t *testing.T) {
 	}
 }
 
+// TestValidateModelProposeDeclaredLane pins the appliance lane
+// (#481): a proposal with no container and no files is valid. The
+// absence of files is the appliance provenance. A declared proposal
+// that carries files is malformed.
+func TestValidateModelProposeDeclaredLane(t *testing.T) {
+	p := validProposal()
+	p.Container = ""
+	p.Files = nil
+	if err := ValidateModelPropose(p); err != nil {
+		t.Fatalf("a declared proposal was refused: %v", err)
+	}
+
+	p = validProposal()
+	p.Container = ""
+	if err := ValidateModelPropose(p); err == nil {
+		t.Fatal("a declared proposal carrying files was accepted")
+	}
+}
+
 func TestValidateModelProposeNil(t *testing.T) {
 	if err := ValidateModelPropose(nil); err == nil {
 		t.Fatal("a nil proposal validated")

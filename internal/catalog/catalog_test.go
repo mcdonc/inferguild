@@ -352,11 +352,6 @@ func TestValidate(t *testing.T) {
 			"tok_s_ceiling",
 		},
 		{
-			"no files",
-			func(d *catalog.Document) { d.Models[0].Files = nil },
-			"no files",
-		},
-		{
 			"unknown assurance_min",
 			func(d *catalog.Document) { d.Models[0].AssuranceMin = "cash-backed" },
 			"not one of the ladder",

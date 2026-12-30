@@ -72,6 +72,10 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 	file, _ := cmd.Flags().GetString("file")
 	quant, _ := cmd.Flags().GetString("quant")
 	context, _ := cmd.Flags().GetInt("context")
+	gpuName, _ := cmd.Flags().GetString("gpu-name")
+	gpuBackend, _ := cmd.Flags().GetString("gpu-backend")
+	gpuMemoryModel, _ := cmd.Flags().GetString("gpu-memory-model")
+	gpuVRAM, _ := cmd.Flags().GetInt("gpu-vram")
 	engineURL, _ := cmd.Flags().GetString("engine-url")
 	identity, _ := cmd.Flags().GetString("engine-identity")
 	state, _ := cmd.Flags().GetString("state")
@@ -84,17 +88,21 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 		enginePath = filepath.Join(state, "engine.json")
 	}
 	w, err := writeConfig(writeInput{
-		id:         id,
-		container:  container,
-		path:       path,
-		file:       file,
-		measure:    true, // setup write refuses what the lane would (#421)
-		quant:      quant,
-		context:    context,
-		engineURL:  engineURL,
-		identity:   identity,
-		state:      state,
-		enginePath: enginePath,
+		id:             id,
+		container:      container,
+		path:           path,
+		file:           file,
+		measure:        true, // setup write refuses what the lane would (#421)
+		quant:          quant,
+		context:        context,
+		gpuName:        gpuName,
+		gpuBackend:     gpuBackend,
+		gpuMemoryModel: gpuMemoryModel,
+		gpuVRAM:        gpuVRAM,
+		engineURL:      engineURL,
+		identity:       identity,
+		state:          state,
+		enginePath:     enginePath,
 	})
 	if err != nil {
 		setupPrint(struct {
@@ -109,6 +117,12 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 // writeInput carries the flags writeConfig resolves.
 type writeInput struct {
 	id, container, path, file, quant string
+	// The appliance lane's gpu override (#481): the member's
+	// declaration of the serving box's hardware. All four empty reads
+	// as "this run states no override", so a standing override in the
+	// config is kept. See applyGPUOverride.
+	gpuName, gpuBackend, gpuMemoryModel string
+	gpuVRAM                             int
 	// measure runs the proposal lane's set detection on the
 	// written facts — setup write's contract (#421). Attach
 	// shares writeConfig without it: its tests pin disk-less
@@ -147,7 +161,19 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	if err := applyFacts(in, &spec); err != nil {
 		return nil, err
 	}
+	if err := applyGPUOverride(in, cfg); err != nil {
+		return nil, err
+	}
 	entry := catalogEntryOf(pc, linked, in.id)
+	// The byte floor's answer to the declared lane (#481): an
+	// entry that blesses bytes is a bytes contract, and a config
+	// that claims none cannot serve it. The guard runs before the
+	// prefill — the prefill would promote a sole set's container
+	// onto the spec and bury this remedy under the half-lane
+	// refusal, whose path remedy a box member cannot follow.
+	if spec.Container == "" && spec.Path == "" && entryHasBytes(entry) {
+		return nil, refuseDeclaredAgainstBytes(entry)
+	}
 	prefillFromEntry(entry, &spec, res)
 	// The lane facts refuse first: a config the daemon refuses to
 	// produce (#147) never reaches the comparison, and the declared-
@@ -156,30 +182,8 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	if err := refuseLaneFacts(in, &spec, res); err != nil {
 		return nil, err
 	}
-	if entry.ID != "" {
-		verdict, cerr := compareEntry(entry, spec)
-		if cerr != nil {
-			return nil, cerr
-		}
-		res.CatalogCheck = verdict.kind
-		res.Warnings = append(res.Warnings, verdict.warnings...)
-	} else {
-		// The measurement the proposal lane will run (#421):
-		// an uncataloged id is drafted from the directory alone,
-		// so a directory holding two containers of the format, or
-		// none, refuses here, not in the daemon journal at boot.
-		// A cataloged id's set is the entry's, and compareSet
-		// arbitrates it instead.
-		if in.measure {
-			if _, err := propose.ContainerFilesNamed(
-				spec.Container, spec.Path, spec.File,
-			); err != nil {
-				return nil, fmt.Errorf(
-					"model %s: the container does not measure: %w",
-					in.id, err)
-			}
-		}
-		noteCatalog(linked, in.id, res)
+	if err := compareOrMeasure(entry, in, spec, res, linked); err != nil {
+		return nil, err
 	}
 	mergeSpec(cfg, spec, existingIdx, in.id)
 	if err := validateBootPath(cfg, in.enginePath); err != nil {
@@ -194,6 +198,45 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	}
 	res.Written = in.enginePath
 	return res, nil
+}
+
+// compareOrMeasure holds the draft's two catalog guards: the
+// comparison when the persisted catalog carries the entry, and
+// the measurement the proposal lane will run when it does not
+// (#421). An uncataloged id is drafted from the directory alone,
+// so a directory holding two containers of the format, or none,
+// refuses here, not in the daemon journal at boot. A cataloged
+// id's set is the entry's, and compareSet arbitrates it instead.
+// The declared (appliance) lane (#481) has no directory: its
+// proposal drafts from the declared facts, so there is nothing
+// here to measure.
+func compareOrMeasure(
+	entry protocol.ModelEntry,
+	in writeInput,
+	spec engine.ModelSpec,
+	res *setupWriteResult,
+	linked bool,
+) error {
+	if entry.ID != "" {
+		verdict, cerr := compareEntry(entry, spec)
+		if cerr != nil {
+			return cerr
+		}
+		res.CatalogCheck = verdict.kind
+		res.Warnings = append(res.Warnings, verdict.warnings...)
+		return nil
+	}
+	if in.measure && spec.Container != "" && spec.Path != "" {
+		if _, err := propose.ContainerFilesNamed(
+			spec.Container, spec.Path, spec.File,
+		); err != nil {
+			return fmt.Errorf(
+				"model %s: the container does not measure: %w",
+				in.id, err)
+		}
+	}
+	noteCatalog(linked, in.id, res)
+	return nil
 }
 
 // repointEngineURL re-points a kept config's engine URL: `guild
@@ -341,6 +384,44 @@ func dropResolvedTo(cfg *engineFile, url string) []string {
 	return dropped
 }
 
+// applyGPUOverride writes this run's gpu override flags into the
+// config (#481). All four empty reads as "this run states no
+// override", so a standing override is kept; each stated field
+// replaces its own, so a re-run can correct one fact without restating
+// the rest. A negative vram is refused here, at intake, where the
+// member's own typo is named — not later at the boot path's
+// validation, where it would read as a hand-edited file. The
+// override is validated (and required for the declared lane) by
+// validateGPU at the boot path, which runs after the merge.
+func applyGPUOverride(in writeInput, cfg *engineFile) error {
+	if in.gpuName == "" && in.gpuBackend == "" &&
+		in.gpuMemoryModel == "" && in.gpuVRAM == 0 {
+		return nil
+	}
+	if in.gpuVRAM < 0 {
+		return fmt.Errorf(
+			"gpu vram %d is negative — memory is a byte count, never "+
+				"negative",
+			in.gpuVRAM)
+	}
+	if cfg.GPU == nil {
+		cfg.GPU = &gpuOverride{}
+	}
+	if in.gpuName != "" {
+		cfg.GPU.Name = in.gpuName
+	}
+	if in.gpuBackend != "" {
+		cfg.GPU.Backend = in.gpuBackend
+	}
+	if in.gpuMemoryModel != "" {
+		cfg.GPU.MemoryModel = in.gpuMemoryModel
+	}
+	if in.gpuVRAM > 0 {
+		cfg.GPU.VRAMTotalMB = in.gpuVRAM
+	}
+	return nil
+}
+
 func applyFacts(in writeInput, spec *engine.ModelSpec) error {
 	if in.container != "" {
 		spec.Container = in.container
@@ -417,15 +498,31 @@ func refuseLaneFacts(
 	spec *engine.ModelSpec,
 	res *setupWriteResult,
 ) error {
+	if spec.Container == "" && spec.Path == "" {
+		// The declared/appliance lane (#481): no local artifact exists,
+		// so nothing is fetched or hashed and the model advertises at
+		// the declared rung. The declared facts are the claim. The gpu
+		// override is required for this lane; validateGPU enforces it
+		// against the whole config at the boot path.
+		res.HashLane = false
+		if spec.Quant == "" || spec.Context <= 0 {
+			return fmt.Errorf(
+				"model %s: the declared lane needs quant and context — the "+
+					"proposal lane drafts the entry from them; name both (\u00a711)",
+				in.id)
+		}
+		return nil
+	}
 	if spec.Container == "" || spec.Path == "" {
 		return fmt.Errorf(
-			"model %s: the config produces the hash lane only (#147) — "+
-				"byte validation is the trust floor, so an id alone "+
-				"claims weights nothing proved; name container and path "+
-				"(the weights must live on this machine), not %s",
+			"model %s: the hash lane needs container and path together — "+
+				"byte validation is the trust floor (#147), so an id alone "+
+				"claims weights nothing proved; name both (the weights must live "+
+				"on this machine), not %s; an entry with neither is the declared "+
+				"lane, not this one",
 			in.id,
-			pickWord("a container without a path",
-				"a path without a container", spec.Container == ""),
+			pickWord("a path without a container",
+				"a container without a path", spec.Container == ""),
 		)
 	}
 	res.HashLane = true
@@ -506,9 +603,35 @@ func compareEntry(
 	entry protocol.ModelEntry,
 	spec engine.ModelSpec,
 ) (*entryVerdict, error) {
-	// spec.Container is non-empty here by construction:
-	// refuseLaneFacts ran first and the config produces the hash
-	// lane only (#147).
+	// The declared (appliance) lane (#481): no container, no local
+	// set, so the blessed words alone arbitrate. A file-less entry
+	// with matching words is the lane's own blessed shape — the
+	// re-attach and the idempotent re-run land here. The write-path
+	// guard already refused the bytes-contracted entries before the
+	// prefill, so the entries reaching here carry none.
+	if spec.Container == "" {
+		v, werr := judgeWords(entry, spec)
+		if werr != nil {
+			return nil, werr
+		}
+		// The declared lane has no bytes to arbitrate a divergent
+		// quant: the entry's word governs, and checkWords refuses
+		// the same divergence at serve time (#147).
+		if entry.Quant != "" && spec.Quant != "" &&
+			!strings.EqualFold(entry.Quant, spec.Quant) {
+			return nil, fmt.Errorf(
+				"quant %q contradicts the accepted entry's %q — the "+
+					"declared lane has no bytes to arbitrate (#147): put "+
+					"the entry's word in the config, or ask the founder "+
+					"to re-bless",
+				spec.Quant, entry.Quant)
+		}
+		v.kind = checkMatched
+		return v, nil
+	}
+	// The hash lane: spec.Container is non-empty here by
+	// construction — refuseLaneFacts ran first, and the hash lane
+	// needs the container and path together (#147).
 	set, hasSet := artifactSet(entry, spec.Container)
 	if !hasSet {
 		return nil, refuseUnblessedContainer(entry, spec)
@@ -544,6 +667,29 @@ func refuseUnblessedContainer(
 			"hash lane hashes the set the entry blesses, so this "+
 			"container never serves; the entry blesses: %s",
 		entry.ID, spec.Container, strings.Join(formats, ", "))
+}
+
+// refuseDeclaredAgainstBytes is the declared lane's mirror of
+// refuseUnblessedContainer: the accepted entry is a bytes contract
+// (artifact sets, or the legacy files manifest), so the byte floor
+// (#147) stands. A declared model claims no bytes, so it cannot
+// serve an entry whose contract is bytes. The member attaches with
+// a path and hashes the set, or the founder re-blesses.
+func refuseDeclaredAgainstBytes(entry protocol.ModelEntry) error {
+	what := "a files manifest"
+	formats := make([]string, 0, len(entry.Artifacts))
+	for i := range entry.Artifacts {
+		formats = append(formats, entry.Artifacts[i].Format)
+	}
+	if len(formats) > 0 {
+		what = "artifact sets (" + strings.Join(formats, ", ") + ")"
+	}
+	return fmt.Errorf(
+		"the accepted entry for %s blesses %s — the "+
+			"byte floor (#147) stands and the declared lane claims no "+
+			"bytes: attach the model with --path to hash the blessed "+
+			"set, or ask the founder",
+		entry.ID, what)
 }
 
 func judgeWords(
