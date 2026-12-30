@@ -602,7 +602,7 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 	}
 	subject, body := invite.Mail(
 		s.guild, inv.Invitee, inv.Sponsor, inv.Cosigner, inv.Reason,
-		s.signupURL(inv.Code),
+		s.signupURL(inv.Code), s.recipeURL(),
 		expiresOf(inv),
 	)
 	// The send rides its own goroutine and outlives the request;
@@ -629,6 +629,10 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 
 func (s *inviteSurface) signupURL(code string) string {
 	return strings.TrimRight(s.base, "/") + "/signup/" + code
+}
+
+func (s *inviteSurface) recipeURL() string {
+	return strings.TrimRight(s.base, "/") + "/guild-recipe"
 }
 
 func (s *inviteSurface) badgesOf(

@@ -391,7 +391,8 @@ func TestMail(t *testing.T) {
 	expires := time.Date(2025, 7, 4, 0, 0, 0, 0, time.UTC)
 	subject, body := Mail(
 		"test guild", "cy", "ada", "brin", "climbing partner",
-		"http://127.0.0.1:8080/invite/inv_ABCDEFGHIJ", expires,
+		"http://127.0.0.1:8080/invite/inv_ABCDEFGHIJ",
+		"http://127.0.0.1:8080/guild-recipe", expires,
 	)
 	if subject == "" || !strings.Contains(subject, "test guild") {
 		t.Fatalf("subject = %q", subject)
@@ -399,6 +400,8 @@ func TestMail(t *testing.T) {
 	for _, want := range []string{
 		"ada", "brin", "climbing partner",
 		"http://127.0.0.1:8080/invite/inv_ABCDEFGHIJ",
+		"http://127.0.0.1:8080/guild-recipe",
+		"agent recipe",
 		"4 July 2025",
 	} {
 		if !strings.Contains(body, want) {
@@ -410,7 +413,8 @@ func TestMail(t *testing.T) {
 	}
 	_, selfBody := Mail(
 		"test guild", "cy", "founder", "founder", "my brother",
-		"http://127.0.0.1:8080/invite/inv_ABCDEFGHIJ", expires,
+		"http://127.0.0.1:8080/invite/inv_ABCDEFGHIJ",
+		"http://127.0.0.1:8080/guild-recipe", expires,
 	)
 	if strings.Contains(selfBody, "vouched") ||
 		!strings.Contains(selfBody, "founder — invited you directly") {

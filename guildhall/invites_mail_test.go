@@ -62,6 +62,8 @@ func TestInviteMailLane(t *testing.T) {
 		"my brother",
 		"Open this link to sign up:",
 		att.SignupURL,
+		"agent recipe",
+		"http://hall.example/guild-recipe",
 		"The invitation expires " + expiry,
 	} {
 		if !strings.Contains(msg.data, want) {
