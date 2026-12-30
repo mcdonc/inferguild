@@ -73,7 +73,7 @@ func TestMembersPersistAcrossReopen(t *testing.T) {
 func TestGuildMembersIsTheRostersRead(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
-	for _, m := range []string{"dev", "alice", "bob", "zoe"} {
+	for _, m := range []string{"dev", "zoe", "alice", "bob"} {
 		if err := s.EnsureMember(ctx, m); err != nil {
 			t.Fatalf("EnsureMember %s: %v", m, err)
 		}
@@ -92,11 +92,12 @@ func TestGuildMembersIsTheRostersRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GuildMembers: %v", err)
 	}
-	// Creation order, name tiebreak: alice before zoe; the box,
-	// dev, and the disabled member are all out.
-	if fmt.Sprint(names) != "[alice zoe]" {
-		t.Fatalf("GuildMembers = %v; want [alice zoe] — the box, dev, "+
-			"and the disabled member are all out", names)
+	// Creation order, not name order: zoe is created before alice,
+	// and the roster shows zoe first. The box, dev, and the
+	// disabled member are all out.
+	if fmt.Sprint(names) != "[zoe alice]" {
+		t.Fatalf("GuildMembers = %v; want [zoe alice] — creation order, "+
+			"and the box, dev, and the disabled member are all out", names)
 	}
 }
 
