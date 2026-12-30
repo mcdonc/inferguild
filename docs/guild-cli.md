@@ -44,6 +44,7 @@ when it is not.
 | `tab`            | your balance, floor, entries, and standing.               |
 | `leaderboard`    | the guild's one board.                                    |
 | `fleet`          | the nodes online and the models they serve.               |
+| `members`        | the guild's current members — names and who vouched.      |
 | `nodes`          | the machines holding identities on your account.          |
 | `catalog list`   | the hall's accepted Book of Rates.                        |
 | `catalog delist` | pull a model out of the Book of Rates (yours; the founder's: any). |
@@ -51,7 +52,7 @@ when it is not.
 | `invite`         | draft, cosign, list, and show invitations.                |
 
 `--json` prints the hall's answer verbatim on `tab`, `leaderboard`,
-`fleet`, and `nodes`.
+`fleet`, `members`, and `nodes`.
 
 ## Serving verbs
 

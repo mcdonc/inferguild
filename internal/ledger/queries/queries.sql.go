@@ -1385,6 +1385,33 @@ func (q *Queries) ListFlaggedJobs(ctx context.Context) ([]ListFlaggedJobsRow, er
 	return items, nil
 }
 
+const listGuildMembers = `-- name: ListGuildMembers :many
+SELECT name FROM members WHERE system = 0 AND disabled = '' AND name <> 'dev' ORDER BY created, name
+`
+
+func (q *Queries) ListGuildMembers(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listGuildMembers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInvitations = `-- name: ListInvitations :many
 SELECT id, invitee, email, reason, sponsor, cosigner, status, code,
     drafted_at, cosigned_at, minted_at, expires, granted_at, token_hash

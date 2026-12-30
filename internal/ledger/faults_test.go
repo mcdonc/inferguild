@@ -133,6 +133,10 @@ func TestStoreRefusesADeadContext(t *testing.T) {
 			_, err := s.Members(dead)
 			return err
 		}},
+		{"guild members", func() error {
+			_, err := s.GuildMembers(dead)
+			return err
+		}},
 		{"earnings", func() error {
 			_, err := s.Earnings(dead, "brin")
 			return err

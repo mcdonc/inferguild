@@ -145,6 +145,10 @@ func TestQueriesReadThroughTheStore(t *testing.T) {
 		run  func() error
 	}{
 		{"members", func() error { _, err := s.Members(ctx); return err }},
+		{"guild members", func() error {
+			_, err := s.GuildMembers(ctx)
+			return err
+		}},
 		{"entries", func() error { _, err := s.Entries(ctx); return err }},
 		{"entries for", func() error {
 			_, err := s.EntriesFor(ctx, "brin", 10)

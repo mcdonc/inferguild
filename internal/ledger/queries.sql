@@ -7,6 +7,9 @@ INSERT OR IGNORE INTO members (name, created) VALUES (?, ?);
 -- name: ListMembers :many
 SELECT name FROM members ORDER BY created, name;
 
+-- name: ListGuildMembers :many
+SELECT name FROM members WHERE system = 0 AND disabled = '' AND name <> 'dev' ORDER BY created, name;
+
 -- name: CountMembers :one
 SELECT COUNT(*) FROM members WHERE system = 0 AND disabled = '' AND name <> 'dev';
 

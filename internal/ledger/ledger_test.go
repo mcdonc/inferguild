@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
 
@@ -62,6 +63,38 @@ func TestMembersPersistAcrossReopen(t *testing.T) {
 
 	if fmt.Sprint(names) != "[common-box dev alice]" {
 		t.Fatalf("Members after reopen = %v; want [common-box dev alice]", names)
+	}
+}
+
+// TestGuildMembersIsTheRostersRead pins the roster's query (#509):
+// the guild's people in creation order, the common box (system),
+// the dev member, and disabled members all out — the shape the
+// size cap counts (#280).
+func TestGuildMembersIsTheRostersRead(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	for _, m := range []string{"dev", "alice", "bob"} {
+		if err := s.EnsureMember(ctx, m); err != nil {
+			t.Fatalf("EnsureMember %s: %v", m, err)
+		}
+	}
+	// Bob carries a credential, so the disable marks him: a
+	// disabled member frees a slot and leaves the roster.
+	toks := credstore.NewMemberTokens(s)
+	if _, err := toks.Issue(ctx, "bob"); err != nil {
+		t.Fatalf("Issue: %v", err)
+	}
+	if _, _, _, _, err := s.DisableMember(ctx, "bob"); err != nil {
+		t.Fatalf("DisableMember: %v", err)
+	}
+
+	names, err := s.GuildMembers(ctx)
+	if err != nil {
+		t.Fatalf("GuildMembers: %v", err)
+	}
+	if fmt.Sprint(names) != "[alice]" {
+		t.Fatalf("GuildMembers = %v; want [alice] — the box, dev, "+
+			"and the disabled member are all out", names)
 	}
 }
 

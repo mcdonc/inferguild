@@ -110,9 +110,10 @@ func newRootCmd() *cobra.Command {
 		Long: `guild carries three scopes on one binary (#157).
 
 Member verbs act on the hall's Bearer API from the member's own
-machine: join, attach, address, issue, revoke, tab, leaderboard,
-and invite. The member token is typed, piped, or read from the
-config — its token or tokenfile — never argv.
+machine: join, attach, nodes, fleet, members, address, issue,
+revoke, tab, leaderboard, and invite. The member token is typed,
+piped, or read from the config — its token or tokenfile — never
+argv.
 
 Founder verbs act on the same API, the founding cohort alone —
 the founder's member token from $GUILD_TOKEN, the config's
@@ -161,6 +162,7 @@ names another.`,
 		newAttachCmd(),
 		newNodesCmd(),
 		newFleetCmd(),
+		newMembersCmd(),
 		newAddressCmd(),
 		newIssueCmd(),
 		newRevokeCmd(),
@@ -305,6 +307,24 @@ func newFleetCmd() *cobra.Command {
 	cmd.Flags().Bool("json", false, "print the hall's JSON verbatim")
 	cmd.Flags().Bool("by-model", false,
 		"group the nodes by the catalog model they serve")
+	return cmd
+}
+
+func newMembersCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "members",
+		Short: "the guild's current members — names and who vouched",
+		Long: `members lists the guild's current members: the name
+and the invitation's word — the sponsor and the cosigner. The read
+is open to every member with a valid token: visibility is not
+eligibility. The founder's richer read stays guildhall member list,
+which reads the ledger directly.`,
+		GroupID: memberGroup,
+		Args:    refuseUnknown,
+		RunE:    wrap(runMembers),
+	}
+	addMemberFlags(cmd)
+	cmd.Flags().Bool("json", false, "print the hall's JSON verbatim")
 	return cmd
 }
 

@@ -48,6 +48,7 @@ The member token authorizes every route here.
 | `POST /nodes`                   | mint a node identity for a machine                   |
 | `GET /nodes`                    | the machines holding identities on your account      |
 | `POST /nodes/{id}/revoke`       | kill one of your node identities                     |
+| `GET /members`                  | the guild's current members — names and who vouched  |
 | `GET /fleet`                    | the nodes online and the models they serve           |
 | `POST /catalog/delist`          | pull your own model out of the Book of Rates         |
 | `GET /leaderboard`              | the guild's one board                                |
