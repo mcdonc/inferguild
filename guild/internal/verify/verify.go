@@ -733,11 +733,7 @@ func (s *Store) Generation() uint64 {
 // restart. The close-and-replace broadcast is pause.go's wake
 // channel shape: one close wakes every waiter.
 func (s *Store) Wait(ctx context.Context, gen uint64) bool {
-	return s.await(ctx, func() bool {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.gen > gen
-	})
+	return s.await(ctx, func() bool { return s.gen > gen })
 }
 
 // Passes is how many verification passes the worker has completed —
@@ -753,21 +749,24 @@ func (s *Store) Passes() uint64 {
 // the test and operator shape for "wait until the catalog I just
 // fed has been verified".
 func (s *Store) WaitPass(ctx context.Context, n uint64) bool {
-	return s.await(ctx, func() bool {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.passes > n
-	})
+	return s.await(ctx, func() bool { return s.passes > n })
 }
 
+// await loops on check until it passes or ctx ends. The predicate
+// and the wake channel are read under one mu hold, so a pass that
+// lands between the two cannot close a channel await has already
+// moved past and leave it waiting on the replacement (#479).
+// check runs with mu held: it reads the store's fields and must
+// not take mu or block.
 func (s *Store) await(ctx context.Context, check func() bool) bool {
 	for {
-		if check() {
-			return true
-		}
 		s.mu.Lock()
+		done := check()
 		ch := s.waitCh
 		s.mu.Unlock()
+		if done {
+			return true
+		}
 		select {
 		case <-ctx.Done():
 			return false
