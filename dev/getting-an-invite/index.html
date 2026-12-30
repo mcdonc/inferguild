@@ -1118,7 +1118,11 @@ it. The set holds one <code>guild</code> and one
 file. Linux x86, Linux ARM, Apple Silicon Macs, and Windows x86
 and ARM machines get a tarball. An Intel Mac does not.</p>
 <p>The invite mail carries a signup link. The link starts with
-the hall's URL. The page after you join shows a one-liner for
+the hall's URL. It also points at the agent recipe — the
+<code>/guild-recipe</code> page on the hall's URL — which a coding agent
+follows to set up the machine after you sign up. Halls with no
+release set serve no recipe, and their mail omits the pointer.
+The page after you join shows a one-liner for
 the fetch. Swap the hall's URL in:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://guildhall.example/release/guild-<span class="k">$(</span>uname<span class="w"> </span>-s<span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span>A-Z<span class="w"> </span>a-z<span class="k">)</span>-<span class="k">$(</span>uname<span class="w"> </span>-m<span class="w"> </span><span class="p">|</span><span class="w"> </span>sed<span class="w"> </span><span class="s1">'s/x86_64/amd64/;s/aarch64\|arm64/arm64/'</span><span class="k">)</span>.tar.gz<span class="w"> </span><span class="p">|</span><span class="w"> </span>tar<span class="w"> </span>-xz<span class="w"> </span>guild
 </span></code></pre></div>
