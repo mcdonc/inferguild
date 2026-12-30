@@ -142,6 +142,41 @@ proposal.
 `guild status` shows the model with its rung. A box's model says
 `declared` there.
 
+## An engine that asks for a key
+
+Some engines demand a credential. A key-protected engine answers
+401 without one, and the node never advertises. Tell the daemon
+where the key lives with `--engine-api-key-env <VAR>`:
+
+```bash
+guild attach \
+  --engine-url http://127.0.0.1:8000 --model qwen3-32b \
+  --container gguf --path /srv/models/qwen3-32b \
+  --quant q4_k_m --context 32768 \
+  --engine-api-key-env LLAMA_KEY \
+  --hall https://guildhall.example
+```
+
+The daemon records `$LLAMA_KEY` in the engine config, never the
+secret itself. It resolves the variable when it loads the config.
+Then it stamps the key as `Authorization: Bearer` on every engine
+call. An unset variable refuses the boot.
+
+You can also write the key into the config by hand. A top-level
+`api_key` covers every model. A model may carry its own `api_key`
+for a process that demands a different key. A value is an
+environment variable (`$LLAMA_KEY`) or the literal key.
+`api_key_file` is a path whose contents are the key. At the same
+level `api_key` wins over `api_key_file`. A model's own entry wins
+over the top-level one.
+
+Auth is a property of the engine process, like the port: one URL,
+one key. Two models on one URL that resolve to different keys
+refuse the boot.
+
+The key stays on the node. It appears in no advertisement, no
+proposal, and no guildhall store.
+
 ## Start the daemon
 
 The attach command prints the line to run. For an https hall it
