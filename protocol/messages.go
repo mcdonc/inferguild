@@ -3,7 +3,7 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -520,7 +520,7 @@ func absorbMaxTokensAlias(r *ChatRequest, unknown map[string]json.RawMessage) {
 	if len(names) == 0 {
 		return
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	for _, name := range names {
 		raw := unknown[name]
 		delete(unknown, name)

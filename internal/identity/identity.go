@@ -8,6 +8,7 @@
 package identity
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -15,7 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"sort"
+	"slices"
 	"sync"
 
 	"github.com/mcdonc/inferguild/internal/atomicfile"
@@ -248,9 +249,9 @@ func (s *Map) List(ctx context.Context) ([]Binding, error) {
 	for id, e := range s.m {
 		out = append(out, Binding{NodeID: id, Member: e.Member})
 	}
-	sort.Slice(
+	slices.SortFunc(
 		out,
-		func(i, j int) bool { return out[i].NodeID < out[j].NodeID },
+		func(a, b Binding) int { return cmp.Compare(a.NodeID, b.NodeID) },
 	)
 	return out, nil
 }
@@ -442,9 +443,9 @@ func (s *File) List(ctx context.Context) ([]Binding, error) {
 	for id, e := range m {
 		out = append(out, Binding{NodeID: id, Member: e.Member})
 	}
-	sort.Slice(
+	slices.SortFunc(
 		out,
-		func(i, j int) bool { return out[i].NodeID < out[j].NodeID },
+		func(a, b Binding) int { return cmp.Compare(a.NodeID, b.NodeID) },
 	)
 	return out, nil
 }

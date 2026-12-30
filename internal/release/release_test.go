@@ -11,7 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,7 +95,7 @@ func stageSet(t *testing.T, mutate func(files map[string][]byte)) *fixture {
 			names = append(names, name)
 		}
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	var sums bytes.Buffer
 	for _, name := range names {
 		sum := sha256.Sum256(files[name])

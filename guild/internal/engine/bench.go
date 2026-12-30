@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -75,7 +76,7 @@ func (s *Supervisor) benchmark(ctx context.Context) {
 	// cadence. A partially-succeeding retry (one model measured a
 	// fresh rate) does poke: the rates moved. Bounded either way.
 	changed := s.benchOK != (len(errs) == 0) || s.benchErr != benchErr ||
-		!equalRates(s.bench, results)
+		!maps.Equal(s.bench, results)
 	s.bench = results
 	s.benchOK = len(errs) == 0
 	s.benchErr = benchErr
@@ -150,16 +151,4 @@ func (s *Supervisor) benchPassed() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.benchOK
-}
-
-func equalRates(a, b map[string]float64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k, v := range a {
-		if w, ok := b[k]; !ok || v != w {
-			return false
-		}
-	}
-	return true
 }

@@ -7,22 +7,6 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/gpu"
 )
 
-// equalRates' refusal shapes: a different count, a different rate,
-// and the agreement shape.
-func TestEqualRatesFaults(t *testing.T) {
-	if equalRates(map[string]float64{"a": 1}, map[string]float64{}) {
-		t.Fatal("different lengths called equal")
-	}
-	if equalRates(map[string]float64{"a": 1}, map[string]float64{"a": 2}) {
-		t.Fatal("different rates called equal")
-	}
-	if !equalRates(
-		map[string]float64{"a": 1}, map[string]float64{"a": 1},
-	) {
-		t.Fatal("same rates called unequal")
-	}
-}
-
 // alwaysOKVerifier claims every model verified.
 type alwaysOKVerifier struct{}
 

@@ -30,7 +30,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 
@@ -366,7 +366,7 @@ func containerFiles(container, dir, file string) ([]string, error) {
 		}
 		names = append(names, e.Name())
 	}
-	sort.Strings(names)
+	slices.Sort(names)
 	switch container {
 	case protocol.ContainerGGUF:
 		return oneOf(names, ".gguf", container, dir, file)
@@ -526,6 +526,6 @@ func safetensorsSet(
 		}
 		out = append(out, shard)
 	}
-	sort.Strings(out[1:])
+	slices.Sort(out[1:])
 	return out, nil
 }

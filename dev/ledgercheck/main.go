@@ -23,7 +23,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"sort"
+	"slices"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
 )
@@ -178,7 +178,7 @@ func checkProjection(
 	for m := range running {
 		members = append(members, m)
 	}
-	sort.Strings(members)
+	slices.Sort(members)
 	for _, m := range members {
 		got, err := s.Balance(ctx, m)
 		if err != nil {

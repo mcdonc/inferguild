@@ -1,12 +1,13 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"sort"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -366,7 +367,7 @@ func (h *Hub) Nodes() []Node {
 	for _, e := range h.nodes {
 		out = append(out, e.node.snapshot())
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	slices.SortFunc(out, func(a, b Node) int { return cmp.Compare(a.ID, b.ID) })
 	return out
 }
 
@@ -571,7 +572,7 @@ func pruneAdvertisedMemory(m map[string]time.Time) {
 	for model, at := range m {
 		all = append(all, stamp{model, at})
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i].at.After(all[j].at) })
+	slices.SortFunc(all, func(a, b stamp) int { return b.at.Compare(a.at) })
 	for _, s := range all[maxAdvertisedMemory:] {
 		delete(m, s.model)
 	}
