@@ -777,8 +777,8 @@ If a box retired or an engine moved, ignore this. If not, guild
 status shows what the hall sees, and the install one-liner is on
 the front door.
 
-One of these a day at most, and one per quiet spell: the club
-nudges once, and silence answers the rest.
+You get one mail per absence, and at most one per day.
+No reminders between mails.
 `)
 	return subject, b.String()
 }
@@ -798,8 +798,9 @@ func founderAbsenceMail(
 	}
 	b.WriteString(`The catalog promises the model; no connected node
 advertises it now. Delist it by a hand edit, or wait for the
-node's return. This doorbell rings once per quiet spell; silence
-answers the rest.
+node's return. This is the only mail about this absence. You
+will not hear from us again unless the model goes quiet again
+after being served.
 `)
 	return subject, b.String()
 }
