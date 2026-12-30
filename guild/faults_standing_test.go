@@ -45,8 +45,8 @@ func TestRepointEngineURLRefusesBadDrain(t *testing.T) {
 	if err := os.WriteFile(path, []byte(cfg), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repointEngineURL(path, "http://127.0.0.1:9099"); err == nil ||
-		!strings.Contains(err.Error(), "pause_drain_s") {
+	_, err := repointEngineURL(path, "http://127.0.0.1:9099", "")
+	if err == nil || !strings.Contains(err.Error(), "pause_drain_s") {
 		t.Errorf("bad drain: %v", err)
 	}
 }

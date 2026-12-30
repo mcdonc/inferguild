@@ -12,6 +12,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/mcdonc/inferguild/guild/internal/engine"
@@ -58,9 +59,13 @@ func TestResolveAPIKeysPerModelThenTopLevel(t *testing.T) {
 	f := engineFile{
 		APIKey: "$GUILD_TEST_TOP",
 		Models: []engine.ModelSpec{
-			{ID: "inherits-top"},                  // no own key
-			{ID: "own-literal", APIKey: "sk-own"}, // own literal
-			{ID: "own-variable", APIKey: "$GUILD_TEST_OWN"},
+			// Distinct urls: auth is a property of the engine
+			// process, and one url carries one key.
+			{ID: "inherits-top", URL: "http://a:8000"},
+			{ID: "own-literal", APIKey: "sk-own",
+				URL: "http://b:8000"}, // own literal
+			{ID: "own-variable", APIKey: "$GUILD_TEST_OWN",
+				URL: "http://c:8000"},
 		},
 	}
 	got, err := f.resolveAPIKeys()
@@ -113,8 +118,8 @@ func TestResolveAPIKeysFromFile(t *testing.T) {
 	f := engineFile{
 		APIKeyFile: top,
 		Models: []engine.ModelSpec{
-			{ID: "inherits-top-file"},
-			{ID: "own-file", APIKeyFile: own},
+			{ID: "inherits-top-file", URL: "http://a:8000"},
+			{ID: "own-file", APIKeyFile: own, URL: "http://b:8000"},
 		},
 	}
 	got, err := f.resolveAPIKeys()
@@ -141,9 +146,11 @@ func TestResolveAPIKeyPrecedence(t *testing.T) {
 		APIKey:     "sk-top-literal",
 		APIKeyFile: topFile,
 		Models: []engine.ModelSpec{
-			{ID: "own-key-wins", APIKey: "sk-own-lit", APIKeyFile: ownFile},
-			{ID: "own-file-wins", APIKeyFile: ownFile},
-			{ID: "inherits-top"},
+			{ID: "own-key-wins", APIKey: "sk-own-lit",
+				APIKeyFile: ownFile, URL: "http://a:8000"},
+			{ID: "own-file-wins", APIKeyFile: ownFile,
+				URL: "http://b:8000"},
+			{ID: "inherits-top", URL: "http://c:8000"},
 		},
 	}
 	got, err := f.resolveAPIKeys()
@@ -181,6 +188,87 @@ func TestReadAPIKeyFileTrims(t *testing.T) {
 	}
 	if got != "sk-trimmed" {
 		t.Fatalf("readAPIKeyFile = %q, want %q", got, "sk-trimmed")
+	}
+}
+
+// TestResolveAPIKeysEmptyFileDoesNotFallThrough pins the explicit-source
+// rule: a set api_key_file is a choice of source, so an empty (or
+// blank) file yields an empty key even when a top-level key stands.
+// Falling through would send the wrong credential, and the wrong
+// credential is a confusing 401, not an honest empty.
+func TestResolveAPIKeysEmptyFileDoesNotFallThrough(t *testing.T) {
+	t.Setenv("GUILD_TEST_TOP_FALL", "sk-top")
+	dir := t.TempDir()
+	empty := writeKeyFile(t, dir, "empty.key", "")
+	blank := writeKeyFile(t, dir, "blank.key", "  \n")
+	f := engineFile{
+		APIKey: "$GUILD_TEST_TOP_FALL",
+		Models: []engine.ModelSpec{
+			{ID: "empty-file", APIKeyFile: empty, URL: "http://a:8000"},
+			{ID: "blank-file", APIKeyFile: blank, URL: "http://b:8000"},
+		},
+	}
+	got, err := f.resolveAPIKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range got {
+		if m.APIKey != "" {
+			t.Errorf("model %q APIKey = %q, want empty: a set "+
+				"api_key_file is an explicit source, it does not "+
+				"fall through to the top-level key",
+				m.ID, m.APIKey)
+		}
+	}
+}
+
+// TestResolveAPIKeysConflictingKeysOnOneURLRefuse: auth is a property
+// of the engine process — one url, one key. Two models on one url with
+// different keys contradict that, and the endpoint probe sends one
+// credential per url, so the config refuses at load instead of the
+// probe silently picking whichever model the config lists first.
+func TestResolveAPIKeysConflictingKeysOnOneURLRefuse(t *testing.T) {
+	t.Setenv("GUILD_TEST_A", "sk-a")
+	t.Setenv("GUILD_TEST_B", "sk-b")
+	f := engineFile{
+		URL: "http://shared:8000",
+		Models: []engine.ModelSpec{
+			{ID: "first", APIKey: "$GUILD_TEST_A"},
+			{ID: "second", APIKey: "$GUILD_TEST_B"},
+		},
+	}
+	_, err := f.resolveAPIKeys()
+	if err == nil {
+		t.Fatal("conflicting keys on one url were not refused")
+	}
+	if !strings.Contains(err.Error(), "one url, one key") {
+		t.Errorf("error = %q, want it to name the one-url-one-key rule",
+			err)
+	}
+}
+
+// TestResolveAPIKeysSharedKeyOnOneURL: the same key on two models of
+// one engine is coherent — one process, one credential — and resolves.
+func TestResolveAPIKeysSharedKeyOnOneURL(t *testing.T) {
+	t.Setenv("GUILD_TEST_SHARED", "sk-shared")
+	f := engineFile{
+		APIKey: "$GUILD_TEST_SHARED",
+		Models: []engine.ModelSpec{
+			{ID: "first", URL: "http://a:8000"},
+			{ID: "second", URL: "http://b:8000"},
+			{ID: "third", APIKey: "$GUILD_TEST_SHARED",
+				URL: "http://a:8000"}, // same engine as first
+		},
+	}
+	got, err := f.resolveAPIKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range got {
+		if m.APIKey != "sk-shared" {
+			t.Errorf("model %q APIKey = %q, want %q",
+				m.ID, m.APIKey, "sk-shared")
+		}
 	}
 }
 

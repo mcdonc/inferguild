@@ -156,12 +156,16 @@ An engine may demand a credential. The config carries it as
 `api_key`, the same class as the url: transport detail that stays
 on the node. A top-level `api_key` covers every model, and a model
 may name its own for a process that demands a different key.
+Auth is a property of the engine process, like the port: one url,
+one key. Two models on one url that resolve to different keys
+refuse the boot.
 
-The key comes one of two ways. The value may name an environment
-variable, `$LLAMA_KEY`. The secret stays in the engine's launcher
-and the config carries the name. Or the config may name
-`api_key_file`, a path whose contents are the key. The daemon reads
-it at config load and trims it. Where both stand, `api_key` wins.
+The value may name an environment variable, `$LLAMA_KEY`. The secret
+stays in the engine's launcher and the config carries the name. Or
+the config may name `api_key_file`, a path whose contents are the
+key. The daemon reads it at config load and trims it. A value with
+no `$` is a literal key. It enters the config file as written.
+Where both stand on a level, `api_key` wins.
 
 The installer records the variable with `--engine-api-key-env`.
 The daemon stamps the resolved key as `Authorization: Bearer` on

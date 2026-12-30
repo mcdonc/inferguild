@@ -125,3 +125,106 @@ func TestRefusedCredentialsIsItsOwnReason(t *testing.T) {
 		t.Errorf("state = %s, want unhealthy", s.Capacity().State)
 	}
 }
+
+// TestEngineKeyGated: EngineKey is gated the way EngineURL is — a
+// verified model gets its engine's credential, and an unverified or
+// unknown model gets nothing. The job and challenge runners stamp a
+// non-empty answer as the engine request's Authorization header.
+func TestEngineKeyGated(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.WriteHeader(http.StatusOK) // empty body, the vLLM shape
+			return
+		}
+		http.NotFound(w, r)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	cfg := urlConfig(srv.URL)
+	cfg.Models[0].APIKey = "sk-resolved"
+	// A configured model the verifier does not know: no credential.
+	cfg.Models = append(cfg.Models, engine.ModelSpec{ID: "unverified-model"})
+	s := engine.New(cfg)
+	stop, _ := runSupervisor(t, s)
+	defer stop()
+
+	testutil.Poll(t, "the endpoint derives", 2*time.Second, func() bool {
+		return s.EngineKey(testModel) == "sk-resolved"
+	})
+	if got := s.EngineKey("unverified-model"); got != "" {
+		t.Errorf("EngineKey(unverified-model) = %q, want empty", got)
+	}
+	if got := s.EngineKey("not-configured"); got != "" {
+		t.Errorf("EngineKey(not-configured) = %q, want empty", got)
+	}
+
+	// Fail-closed: a config with no verifier yields no credential.
+	ns := engine.New(engine.Config{})
+	if got := ns.EngineKey(testModel); got != "" {
+		t.Errorf("EngineKey with no verifier = %q, want empty", got)
+	}
+}
+
+// TestBenchRefusedCredentialsIsItsOwnReason: the credential gap is
+// in the job path too. An engine that answers the health probe but
+// refuses the benchmark's generation with a 401 names the credential
+// in the journal, not a generic flap.
+func TestBenchRefusedCredentialsIsItsOwnReason(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.WriteHeader(http.StatusOK) // empty body, the vLLM shape
+			return
+		}
+		http.Error(w, "nope", http.StatusUnauthorized)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	logBuf := &syncBuffer{}
+	cfg := urlConfig(srv.URL)
+	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
+	s := engine.New(cfg)
+	stop, _ := runSupervisor(t, s)
+	defer stop()
+
+	testutil.Poll(t, "a 401-ing bench names the credential",
+		2*time.Second, func() bool {
+			return strings.Contains(logBuf.String(),
+				"engine refused credentials")
+		})
+	if !stateIs(s, protocol.NodeStateUnhealthy) {
+		t.Errorf("state = %s, want unhealthy", s.Capacity().State)
+	}
+}
+
+// TestRedirectIsRefusedOnEngineCalls: an engine endpoint is a fixed
+// process. A redirect means the url is wrong or a proxy fronts it,
+// and following one would carry the member's credential to an
+// endpoint nobody configured. The probe fails with the honest reason.
+func TestRedirectIsRefusedOnEngineCalls(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/login", http.StatusFound)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	logBuf := &syncBuffer{}
+	cfg := urlConfig(srv.URL)
+	cfg.Log = slog.New(slog.NewTextHandler(logBuf, nil))
+	s := engine.New(cfg)
+	stop, _ := runSupervisor(t, s)
+	defer stop()
+
+	testutil.Poll(t, "a redirecting engine is refused",
+		2*time.Second, func() bool {
+			return strings.Contains(logBuf.String(),
+				"the engine answered a redirect")
+		})
+	if !stateIs(s, protocol.NodeStateUnhealthy) {
+		t.Errorf("state = %s, want unhealthy", s.Capacity().State)
+	}
+}

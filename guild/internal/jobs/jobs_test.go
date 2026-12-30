@@ -451,3 +451,83 @@ func TestRunAgainstMockengine(t *testing.T) {
 		t.Fatalf("done %+v", done)
 	}
 }
+
+// TestRunStampsEngineKey pins #153's job-path wiring: a resolved
+// answer rides as the engine request's Authorization header. A nil
+// resolver or an empty answer sends no header — the optional key
+// stays optional, and the header never rides empty.
+func TestRunStampsEngineKey(t *testing.T) {
+	cases := []struct {
+		name string
+		key  func(string) string
+		want string
+	}{
+		{
+			name: "a resolved answer stamps the header",
+			key:  func(string) string { return "sk-job-key" },
+			want: "Bearer sk-job-key",
+		},
+		{
+			name: "a nil resolver sends no header",
+			key:  nil,
+			want: "",
+		},
+		{
+			name: "an empty answer sends no header",
+			key:  func(string) string { return "" },
+			want: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var gotAuth string
+			_, srv := startCaptureEngine(t, func(
+				w http.ResponseWriter, r *http.Request,
+			) {
+				mu.Lock()
+				gotAuth = r.Header.Get("Authorization")
+				mu.Unlock()
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, "data: [DONE]\n\n")
+			})
+			r := jobs.New(jobs.Config{
+				Resolve: fixedResolver(srv.URL),
+				Key:     tc.key,
+			})
+			collect(context.Background(), r, testJobStart())
+			mu.Lock()
+			defer mu.Unlock()
+			if gotAuth != tc.want {
+				t.Errorf("Authorization = %q, want %q",
+					gotAuth, tc.want)
+			}
+		})
+	}
+}
+
+// TestJobRedirectIsRefused: an engine endpoint is a fixed process.
+// A redirect means the url is wrong or a proxy fronts it, and
+// following one would carry the member's credential to an endpoint
+// nobody configured. The job fails with the honest reason.
+func TestJobRedirectIsRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/login", http.StatusFound)
+		},
+	))
+	defer srv.Close()
+	r := jobs.New(jobs.Config{Resolve: fixedResolver(srv.URL)})
+	events := collect(context.Background(), r, testJobStart())
+	var found bool
+	for _, m := range events {
+		if ev, ok := m.(*protocol.StreamError); ok &&
+			strings.Contains(ev.Message,
+				"the engine answered a redirect") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no redirect refusal among the events: %+v", events)
+	}
+}

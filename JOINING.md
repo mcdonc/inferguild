@@ -280,7 +280,8 @@ An engine that demands an API key can join. Name the key with
 the engine's launcher. Or the attach config may carry `api_key_file`,
 a path whose contents are the key. The daemon resolves the key at
 boot and stamps it on every engine call. The secret never enters the
-config or the advertisement. An engine with no key needs nothing.
+advertisement. A variable name or a file path keeps it out of the
+config as well. An engine with no key needs nothing.
 
 The one-liner runs on Linux, on Apple Silicon Macs, and on
 Windows. An Intel Mac

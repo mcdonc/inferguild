@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -126,6 +127,23 @@ func TestProbeServedNoKeySendsNoHeader(t *testing.T) {
 	}
 	if sawAuth {
 		t.Fatal("a probe with no key sent an Authorization header")
+	}
+}
+
+// TestProbeServedRedirectIsRefused: the probe's client refuses a
+// redirect — an engine is a fixed process, and following one would
+// carry the member's credential to an endpoint nobody configured.
+func TestProbeServedRedirectIsRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/login", http.StatusFound)
+		},
+	))
+	defer srv.Close()
+	_, err := probeServed(srv.URL, "sk-test")
+	if err == nil || !strings.Contains(err.Error(),
+		"the engine answered a redirect") {
+		t.Fatalf("probe err = %v, want the redirect refusal", err)
 	}
 }
 
@@ -364,5 +382,13 @@ func TestProbeWithDiscoveryIgnoresHTTPErrors(t *testing.T) {
 	if discovered != "" || len(tried) != 0 {
 		t.Fatalf("the scan fired on an HTTP error: %s %v",
 			discovered, tried)
+	}
+}
+
+// TestProbeServedRejectsMalformedURL: the probe refuses a url the
+// http client cannot even build, with the honest error.
+func TestProbeServedRejectsMalformedURL(t *testing.T) {
+	if _, err := probeServed("://not-a-url", ""); err == nil {
+		t.Fatal("a malformed url was not refused")
 	}
 }

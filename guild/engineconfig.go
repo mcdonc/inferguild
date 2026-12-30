@@ -125,8 +125,16 @@ func loadEngineConfig(path string) (engineFile, error) {
 // same way. The on-disk engineFile keeps its raw values, so a config
 // the daemon rewrites (a delist, say) carries the variable name or the
 // file path, never the secret.
+//
+// Auth is a property of the engine process, like the port: one url,
+// one key. Two models on one url that resolve to different keys is a
+// contradictory config, and it refuses here — the endpoint probe
+// sends one credential per url, and picking whichever model the config
+// lists first would be silently order-dependent.
 func (f engineFile) resolveAPIKeys() ([]engine.ModelSpec, error) {
 	out := make([]engine.ModelSpec, len(f.Models))
+	first := map[string]string{} // url -> first model on it
+	keys := map[string]string{}  // url -> the key it resolved to
 	for i, m := range f.Models {
 		key, err := f.resolveModelKey(m)
 		if err != nil {
@@ -134,6 +142,20 @@ func (f engineFile) resolveAPIKeys() ([]engine.ModelSpec, error) {
 		}
 		m.APIKey = key
 		out[i] = m
+		u := strings.TrimRight(m.URL, "/")
+		if u == "" {
+			u = strings.TrimRight(f.URL, "/")
+		}
+		if seen, ok := first[u]; ok && keys[u] != key {
+			return nil, fmt.Errorf(
+				"models %q and %q share the url %q but resolve to "+
+					"different api_keys — auth is a property of the "+
+					"engine process: one url, one key",
+				seen, m.ID, u)
+		}
+		if _, ok := first[u]; !ok {
+			first[u], keys[u] = m.ID, key
+		}
 	}
 	return out, nil
 }

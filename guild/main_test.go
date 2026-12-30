@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mcdonc/inferguild/guild/internal/creds"
 	"github.com/mcdonc/inferguild/guild/internal/dial"
 	"github.com/mcdonc/inferguild/guild/internal/engine"
 	"github.com/mcdonc/inferguild/guild/internal/gpu"
@@ -770,3 +771,39 @@ type stubCreds struct{ id, tok string }
 func (s stubCreds) Current() (string, string, bool) { return s.id, s.tok, true }
 func (s stubCreds) Save(string, string) error       { return nil }
 func (s stubCreds) Clear() error                    { return nil }
+
+// TestDaemonBootRefusesUnsetAPIKeyVar: the credential refusal (#153)
+// happens at boot — a config whose api_key names an unset variable
+// fails daemonBoot before any loop starts, and the reason names the
+// credential.
+func TestDaemonBootRefusesUnsetAPIKeyVar(t *testing.T) {
+	state := t.TempDir()
+	if err := creds.SaveNew(
+		filepath.Join(state, "node.json"), "node_1", "tok_1",
+	); err != nil {
+		t.Fatal(err)
+	}
+	enginePath := filepath.Join(state, "engine.json")
+	body := `{
+  "identity": "llama.cpp b6322",
+  "url": "http://127.0.0.1:8000",
+  "api_key": "$GUILD_TEST_DAEMON_NEVER_SET",
+  "models": [
+    {"id": "mock-8b-q4", "container": "gguf", "path": "/w",
+     "quant": "q4", "context": 8}
+  ]
+}`
+	if err := os.WriteFile(enginePath, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	opts := &daemonOpts{
+		nodeURL:        "http://127.0.0.1:0/node",
+		stateDir:       state,
+		enginePath:     enginePath,
+		catalogKeyPath: filepath.Join(state, "catalog.pub"),
+	}
+	bits := daemonBoot(slog.New(slog.DiscardHandler), opts)
+	if bits.code != 1 {
+		t.Fatalf("code = %d, want the boot refusal", bits.code)
+	}
+}

@@ -65,6 +65,10 @@ const (
 // the engine config, judge them against the accepted catalog when
 // one exists, validate the whole document the way boot will, and
 // write it atomically. Exit 0 means the daemon will boot this.
+// The one exception resolves at boot, not here: an api_key
+// variable that is unset in this shell is a warning. The daemon
+// reads it from the service's environment, which may differ from
+// the installer's shell.
 func runSetupWrite(cmd *cobra.Command, args []string) int {
 	id, _ := cmd.Flags().GetString("id")
 	container, _ := cmd.Flags().GetString("container")
@@ -155,9 +159,7 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 		cfg.Identity = in.identity
 		res.Warnings = append(res.Warnings, "identity set: "+in.identity)
 	}
-	if in.apiKeyEnv != "" {
-		cfg.APIKey = "$" + in.apiKeyEnv
-	}
+	recordAPIKeyEnv(cfg, in.apiKeyEnv, res)
 	pc, linked, err := readPersistedCatalog(in.state)
 	if err != nil {
 		return nil, err
@@ -249,6 +251,27 @@ func compareOrMeasure(
 	return nil
 }
 
+// recordAPIKeyEnv records the --engine-api-key-env flag on the
+// config (#153): the $VAR form only, so the secret stays out of the
+// file. An unset variable in this shell is a warning, not a refusal:
+// the daemon resolves the variable from the service's environment at
+// boot, and that environment may differ from the installer's shell.
+func recordAPIKeyEnv(
+	cfg *engineFile, apiKeyEnv string, res *setupWriteResult,
+) {
+	if apiKeyEnv == "" {
+		return
+	}
+	cfg.APIKey = "$" + apiKeyEnv
+	if os.Getenv(apiKeyEnv) == "" {
+		res.Warnings = append(res.Warnings,
+			"api_key names $"+apiKeyEnv+", which is unset in this "+
+				"shell — the daemon reads it from the service's "+
+				"environment at boot, and refuses there if the "+
+				"service lacks it too")
+	}
+}
+
 // repointEngineURL re-points a kept config's engine URL: `guild
 // attach`'s no-model run with --engine-url (the club follows your
 // engine). The models the old URL served leave the offer —
@@ -259,8 +282,11 @@ func compareOrMeasure(
 // refusal names the re-attach that moves the models instead. The
 // read, the change note, the boot-path validation, and the atomic
 // write are write's own — one pipeline, so a re-point cannot
-// drift from a write.
-func repointEngineURL(enginePath, url string) (string, error) {
+// drift from a write. An --engine-api-key-env flag on the run
+// replaces the recorded credential the same way write's does.
+func repointEngineURL(
+	enginePath, url, apiKeyEnv string,
+) (string, error) {
 	cfg, err := readOrEmptyConfig(enginePath)
 	if err != nil {
 		return "", err
@@ -284,6 +310,7 @@ func repointEngineURL(enginePath, url string) (string, error) {
 		}
 	}
 	applyURL(cfg, url, res)
+	recordAPIKeyEnv(cfg, apiKeyEnv, res)
 	note := strings.Join(res.Warnings, "; ")
 	if err := validateBootPath(cfg, enginePath); err != nil {
 		return "", err

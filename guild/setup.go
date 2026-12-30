@@ -262,8 +262,9 @@ func looksLikePath(id string) bool {
 // setupSchemaExample is the engine.json document shape, as a
 // working example: loadEngineConfig accepts it as written (a test
 // pins that), so the contract an agent writes against is the
-// contract the daemon boots from. Every field of engineFile and
-// ModelSpec appears; the notes map names each one's meaning.
+// contract the daemon boots from. The notes map names every
+// field's meaning; the refused command field (#110) is the one
+// field the document does not show, because writing it is an error.
 var setupSchemaExample = `{
   "identity": "llama.cpp b6322",
   "url": "http://127.0.0.1:8000",
@@ -301,6 +302,9 @@ var setupSchemaExample = `{
     "models[].quant": "the claimed quantization, verbatim in the proposal",
     "models[].context": "the claimed context window, verbatim in the proposal",
     "pause_drain_s": "in-flight grace, seconds; 0 = default 10; at most 25",
+    "gpu": "the serving box's declaration (name, backend, ` +
+	`memory_model, vram_total_mb); required when any model is ` +
+	`declared, optional otherwise (#481)",
     "notes": "this documentation block; loadEngineConfig ignores unknown keys"
   }
 }`

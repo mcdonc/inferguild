@@ -190,6 +190,20 @@ func apiKeyFromEnv(name string) string {
 	return os.Getenv(name)
 }
 
+// noRedirect refuses a redirect on the probe's engine calls: an
+// engine is a fixed process, named by the url the member typed, and a
+// redirect means the url is wrong or a proxy fronts it. Following one
+// would carry the member's credential to an endpoint nobody
+// configured.
+func noRedirect(
+	req *http.Request, _ []*http.Request,
+) error {
+	return fmt.Errorf(
+		"the engine answered a redirect to %s — the probe needs the "+
+			"url the engine serves; a redirect is a misconfiguration",
+		req.URL)
+}
+
 func setupGetJSON(url string, v any, apiKey string) error {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
@@ -198,7 +212,10 @@ func setupGetJSON(url string, v any, apiKey string) error {
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
-	client := &http.Client{Timeout: setupProbeTimeout}
+	client := &http.Client{
+		Timeout:       setupProbeTimeout,
+		CheckRedirect: noRedirect,
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

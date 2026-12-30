@@ -158,7 +158,7 @@ func attachConfig(
 		// (the club follows your engine — the one intake a no-model
 		// run carries). The same validators a full write applies.
 		if engineURL != "" {
-			note, err := repointEngineURL(enginePath, engineURL)
+			note, err := repointEngineURL(enginePath, engineURL, apiKeyEnv)
 			if err != nil {
 				log.Error("guild: attach", "err", err)
 				return 1

@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -61,10 +62,23 @@ type Runner struct {
 	log *slog.Logger
 }
 
+// noRedirect refuses a redirect on the job's engine call: an
+// engine is a fixed process, named by the config's url, and a
+// redirect means the url is wrong or a proxy fronts it. Following
+// one would carry the member's credential to an endpoint nobody
+// configured.
+func noRedirect(
+	req *http.Request, _ []*http.Request,
+) error {
+	return fmt.Errorf(
+		"the engine answered a redirect to %s — a job is sent to "+
+			"the engine the config names, and nowhere else", req.URL)
+}
+
 // New builds a Runner, completing cfg's zero fields.
 func New(cfg Config) *Runner {
 	if cfg.Client == nil {
-		cfg.Client = &http.Client{}
+		cfg.Client = &http.Client{CheckRedirect: noRedirect}
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
