@@ -227,20 +227,17 @@ var errEmptyBody = errors.New("empty body")
 // message is what the journal and `beadle status` carry.
 var errRefusedCredentials = errors.New("engine refused credentials")
 
-// errRedirect marks an engine endpoint that answered a redirect
-// (#153): an engine is a fixed process, named by its url. A
-// redirect means the url is wrong or a proxy fronts it. Following
-// one would carry the member's credential to an endpoint nobody
-// configured, and turn a clean refusal into a decode error.
-var errRedirect = errors.New("the engine answered a redirect")
-
 // noRedirect refuses redirects on engine calls, for the client New
-// builds. The error names where the endpoint sent the call.
+// builds. An engine is a fixed process, named by its url; a redirect
+// means the url is wrong or a proxy fronts it, and following one
+// would carry the member's credential to an endpoint nobody
+// configured.
 func noRedirect(
 	req *http.Request, _ []*http.Request,
 ) error {
-	return fmt.Errorf("%w to %s — an engine is a fixed "+
-		"process; name the url it serves", errRedirect, req.URL)
+	return fmt.Errorf(
+		"the engine answered a redirect to %s — an engine is a fixed "+
+			"process; name the url it serves", req.URL)
 }
 
 // slotProbe is one endpoint's /slots answer, trimmed to the two

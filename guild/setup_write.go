@@ -65,10 +65,11 @@ const (
 // the engine config, judge them against the accepted catalog when
 // one exists, validate the whole document the way boot will, and
 // write it atomically. Exit 0 means the daemon will boot this.
-// The one exception resolves at boot, not here: an api_key
-// variable that is unset in this shell is a warning. The daemon
-// reads it from the service's environment, which may differ from
-// the installer's shell.
+// The credential checks mirror boot as far as this shell allows.
+// An api_key variable unset here is a warning, and the key-conflict
+// check compares only the keys that resolve here: the daemon reads
+// the service's environment, which may differ from this shell's,
+// and refuses at boot what this shell could not see.
 func runSetupWrite(cmd *cobra.Command, args []string) int {
 	id, _ := cmd.Flags().GetString("id")
 	container, _ := cmd.Flags().GetString("container")
@@ -263,12 +264,18 @@ func recordAPIKeyEnv(
 		return
 	}
 	cfg.APIKey = "$" + apiKeyEnv
-	if os.Getenv(apiKeyEnv) == "" {
+	val, ok := os.LookupEnv(apiKeyEnv)
+	if !ok {
 		res.Warnings = append(res.Warnings,
 			"api_key names $"+apiKeyEnv+", which is unset in this "+
 				"shell — the daemon reads it from the service's "+
 				"environment at boot, and refuses there if the "+
 				"service lacks it too")
+	} else if val == "" {
+		res.Warnings = append(res.Warnings,
+			"api_key names $"+apiKeyEnv+", which is set but empty in "+
+				"this shell — the daemon reads it from the service's "+
+				"environment at boot, and an empty value refuses there")
 	}
 }
 
@@ -593,7 +600,10 @@ func validateBootPath(cfg *engineFile, enginePath string) error {
 	if err := cfg.validateModels(enginePath); err != nil {
 		return err
 	}
-	return cfg.validateLocalFirst(enginePath)
+	if err := cfg.validateLocalFirst(enginePath); err != nil {
+		return err
+	}
+	return cfg.validateAPIKeyConflicts()
 }
 
 func readOrEmptyConfig(path string) (*engineFile, error) {

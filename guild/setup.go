@@ -262,9 +262,9 @@ func looksLikePath(id string) bool {
 // setupSchemaExample is the engine.json document shape, as a
 // working example: loadEngineConfig accepts it as written (a test
 // pins that), so the contract an agent writes against is the
-// contract the daemon boots from. The notes map names every
-// field's meaning; the refused command field (#110) is the one
-// field the document does not show, because writing it is an error.
+// contract the daemon boots from. The notes map names every field's
+// meaning; the refused command field (#110) is the only one it does
+// not name, because writing it is an error.
 var setupSchemaExample = `{
   "identity": "llama.cpp b6322",
   "url": "http://127.0.0.1:8000",

@@ -73,6 +73,23 @@ func TestSetupWriteWarnsWhenKeyVarUnset(t *testing.T) {
 			t.Fatalf("a set key variable drew a warning: %q", w)
 		}
 	}
+
+	// The variable set but empty: the warning says which.
+	t.Setenv("GUILD_TEST_KEY_EMPTY", "")
+	res = mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.apiKeyEnv = "GUILD_TEST_KEY_EMPTY"
+	}))
+	var warnedEmpty bool
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "set but empty") {
+			warnedEmpty = true
+		}
+	}
+	if !warnedEmpty {
+		t.Fatalf("an empty key variable drew no warning: %v",
+			res.Warnings)
+	}
 }
 
 // TestRepointRecordsAPIKeyEnv: attach's no-model run carries
@@ -102,5 +119,77 @@ func TestRepointRecordsAPIKeyEnv(t *testing.T) {
 	if cfg.APIKey != "$GUILD_TEST_REPOINT_KEY" {
 		t.Fatalf("api_key after re-point = %q, want the $-form",
 			cfg.APIKey)
+	}
+}
+
+// TestSetupWriteRefusesKeyConflictOnOneURL: the one-url-one-key rule
+// holds at write, not only at boot. A standing config whose model
+// carries its own key, then a write that names a different top-level
+// key, puts two models on one url with two keys — the shape the daemon
+// refuses at boot. write refuses it at intake, with the same reason.
+func TestSetupWriteRefusesKeyConflictOnOneURL(t *testing.T) {
+	t.Setenv("GUILD_TEST_NEWKEY", "sk-new")
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	if err := os.WriteFile(cfgPath, []byte(`{
+  "identity": "llama.cpp b6322",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "old-model", "api_key": "sk-old",
+     "container": "gguf", "path": "/w",
+     "quant": "q4", "context": 8}
+  ]
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.id = "new-model"
+		in.path = dir
+		in.apiKeyEnv = "GUILD_TEST_NEWKEY"
+	}))
+	if err == nil || !strings.Contains(err.Error(), "one url, one key") {
+		t.Fatalf("err = %v, want the one-url-one-key refusal", err)
+	}
+}
+
+// TestSetupWriteKeyConflictSkippedWhenVarUnset: the conflict check
+// compares only the keys that resolve in this shell. A new top-level
+// key naming an unset variable cannot be compared against the
+// standing key, so write does not refuse — it warns about the variable
+// and leaves the conflict for boot, whose service environment may
+// resolve it. This is the documented exception, pinned.
+func TestSetupWriteKeyConflictSkippedWhenVarUnset(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	dir, _ := ggufDir(t, "mock-8b-q4")
+	if err := os.WriteFile(cfgPath, []byte(`{
+  "identity": "llama.cpp b6322",
+  "url": "http://127.0.0.1:8000",
+  "models": [
+    {"id": "old-model", "api_key": "sk-old",
+     "container": "gguf", "path": "/w",
+     "quant": "q4", "context": 8}
+  ]
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.id = "new-model"
+		in.path = dir
+		in.apiKeyEnv = "GUILD_TEST_WRITE_NEVER_SET"
+	}))
+	if err != nil {
+		t.Fatalf("writeConfig: %v", err)
+	}
+	var warned bool
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "GUILD_TEST_WRITE_NEVER_SET") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Fatalf("an unset key variable drew no warning: %v",
+			res.Warnings)
 	}
 }

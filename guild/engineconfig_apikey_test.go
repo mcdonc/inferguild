@@ -20,17 +20,22 @@ import (
 
 func TestInterpolateAPIKey(t *testing.T) {
 	t.Setenv("GUILD_TEST_KEY_SET", "sk-real")
+	t.Setenv("GUILD_TEST_KEY_EMPTY", "")
 	cases := []struct {
 		name    string
 		raw     string
 		want    string
 		wantErr bool
+		errHas  string
 	}{
-		{"empty is no credential", "", "", false},
-		{"literal key passes through", "sk-literal", "sk-literal", false},
-		{"variable is interpolated", "$GUILD_TEST_KEY_SET", "sk-real", false},
-		{"unset variable refuses", "$GUILD_TEST_KEY_UNSET", "", true},
-		{"bare dollar refuses", "$", "", true},
+		{"empty is no credential", "", "", false, ""},
+		{"literal key passes through", "sk-literal", "sk-literal", false, ""},
+		{"variable is interpolated", "$GUILD_TEST_KEY_SET", "sk-real", false, ""},
+		{"unset variable refuses", "$GUILD_TEST_KEY_UNSET", "", true,
+			"which is unset"},
+		{"empty variable refuses", "$GUILD_TEST_KEY_EMPTY", "", true,
+			"which is set but empty"},
+		{"bare dollar refuses", "$", "", true, "names no variable"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -39,6 +44,11 @@ func TestInterpolateAPIKey(t *testing.T) {
 				if err == nil {
 					t.Fatalf("interpolateAPIKey(%q) = %q, want a refusal",
 						tc.raw, got)
+				}
+				if tc.errHas != "" &&
+					!strings.Contains(err.Error(), tc.errHas) {
+					t.Errorf("interpolateAPIKey(%q) err = %q, want it to "+
+						"contain %q", tc.raw, err, tc.errHas)
 				}
 				return
 			}

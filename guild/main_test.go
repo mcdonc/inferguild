@@ -775,7 +775,10 @@ func (s stubCreds) Clear() error                    { return nil }
 // TestDaemonBootRefusesUnsetAPIKeyVar: the credential refusal (#153)
 // happens at boot — a config whose api_key names an unset variable
 // fails daemonBoot before any loop starts, and the reason names the
-// credential.
+// credential. The log assertion is what makes the test discriminating:
+// the temp dir holds no catalog key, so a permissive credential check
+// would still fail the boot one step later (verify.New, missing key),
+// with the same exit code — but without naming the credential.
 func TestDaemonBootRefusesUnsetAPIKeyVar(t *testing.T) {
 	state := t.TempDir()
 	if err := creds.SaveNew(
@@ -802,8 +805,13 @@ func TestDaemonBootRefusesUnsetAPIKeyVar(t *testing.T) {
 		enginePath:     enginePath,
 		catalogKeyPath: filepath.Join(state, "catalog.pub"),
 	}
-	bits := daemonBoot(slog.New(slog.DiscardHandler), opts)
+	var logBuf bytes.Buffer
+	bits := daemonBoot(slog.New(slog.NewTextHandler(&logBuf, nil)), opts)
 	if bits.code != 1 {
 		t.Fatalf("code = %d, want the boot refusal", bits.code)
+	}
+	if !strings.Contains(logBuf.String(), "the engine config's api_key") {
+		t.Fatalf("the refusal did not name the credential: %s",
+			logBuf.String())
 	}
 }

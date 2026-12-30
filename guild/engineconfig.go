@@ -133,8 +133,6 @@ func loadEngineConfig(path string) (engineFile, error) {
 // lists first would be silently order-dependent.
 func (f engineFile) resolveAPIKeys() ([]engine.ModelSpec, error) {
 	out := make([]engine.ModelSpec, len(f.Models))
-	first := map[string]string{} // url -> first model on it
-	keys := map[string]string{}  // url -> the key it resolved to
 	for i, m := range f.Models {
 		key, err := f.resolveModelKey(m)
 		if err != nil {
@@ -142,22 +140,57 @@ func (f engineFile) resolveAPIKeys() ([]engine.ModelSpec, error) {
 		}
 		m.APIKey = key
 		out[i] = m
+	}
+	if err := f.checkOneKeyPerURL(out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// checkOneKeyPerURL refuses two models on one url that resolve to
+// different keys. Auth is a property of the engine process, like the
+// port: one url, one key. The endpoint probe sends one credential per
+// url, so picking whichever model the config lists first would be
+// silently order-dependent.
+func (f engineFile) checkOneKeyPerURL(specs []engine.ModelSpec) error {
+	first := map[string]string{} // url -> first model on it
+	keys := map[string]string{}  // url -> the key it resolved to
+	for _, m := range specs {
 		u := strings.TrimRight(m.URL, "/")
 		if u == "" {
 			u = strings.TrimRight(f.URL, "/")
 		}
-		if seen, ok := first[u]; ok && keys[u] != key {
-			return nil, fmt.Errorf(
+		if seen, ok := first[u]; ok && keys[u] != m.APIKey {
+			return fmt.Errorf(
 				"models %q and %q share the url %q but resolve to "+
 					"different api_keys — auth is a property of the "+
 					"engine process: one url, one key",
 				seen, m.ID, u)
 		}
 		if _, ok := first[u]; !ok {
-			first[u], keys[u] = m.ID, key
+			first[u], keys[u] = m.ID, m.APIKey
 		}
 	}
-	return out, nil
+	return nil
+}
+
+// validateAPIKeyConflicts runs the one-url-one-key check over whatever
+// resolves in this shell, so `setup write` refuses at intake what the
+// daemon would refuse at boot. A key that does not resolve here — an
+// unset variable, an unreadable file — skips the check: boot refuses
+// those configs anyway, and this shell's environment is not the
+// service's.
+func (f engineFile) validateAPIKeyConflicts() error {
+	specs := make([]engine.ModelSpec, len(f.Models))
+	for i, m := range f.Models {
+		key, err := f.resolveModelKey(m)
+		if err != nil {
+			return nil
+		}
+		m.APIKey = key
+		specs[i] = m
+	}
+	return f.checkOneKeyPerURL(specs)
 }
 
 // resolveModelKey resolves one model's credential. The sources are
@@ -209,10 +242,16 @@ func interpolateAPIKey(raw string) (string, error) {
 	if name == "" {
 		return "", fmt.Errorf("api_key %q names no variable", raw)
 	}
-	val := os.Getenv(name)
-	if val == "" {
+	val, ok := os.LookupEnv(name)
+	if !ok {
 		return "", fmt.Errorf(
 			"api_key %q names the variable %s, which is unset", raw, name,
+		)
+	}
+	if val == "" {
+		return "", fmt.Errorf(
+			"api_key %q names the variable %s, which is set but empty",
+			raw, name,
 		)
 	}
 	return val, nil
