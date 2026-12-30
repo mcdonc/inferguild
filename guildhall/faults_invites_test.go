@@ -19,7 +19,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
 	"github.com/mcdonc/inferguild/internal/membertoken"
-	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 // The invitation surface's fault arms (#443): wrong-method guards,
@@ -58,11 +57,17 @@ func faultInviteHall(
 		}
 		keyBy[m] = k
 	}
+	// The faulted hall has the same fresh-hall tenure race the
+	// healthy fixture waits out (#485). The member's draft write is
+	// pinned to the ledger's trigger, not to the gate, so the gate
+	// must be clear before the write.
+	limits := generous()
+	waitTenureGate(t, led, limits, members...)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	isurf := &inviteSurface{
 		memberTokens: memberTokens, led: led,
 		base: "http://hall.example", guild: "Longhall",
-		limits: generous(), founder: "founder",
+		limits: limits, founder: "founder",
 		log: log, floorDefault: -100,
 	}
 	mux := http.NewServeMux()
@@ -348,12 +353,11 @@ func TestBadgesRefuseAllUnderFaults(t *testing.T) {
 	ctx := context.Background()
 	_, isurf, _, db, _ := faultInviteHall(t, "founder", "ada")
 
-	// A healthy read first — waited past the tenure gate the way
-	// a real guild's age does.
-	testutil.Poll(t, "the fixture's member to clear the tenure gate",
-		5*time.Second, func() bool {
-			return isurf.badgesOf(ctx, "ada").CanInvite
-		})
+	// A healthy read first — the fixture waits the tenure gate
+	// out, so the badges grant here.
+	if b := isurf.badgesOf(ctx, "ada"); !b.CanInvite {
+		t.Fatalf("badges: %+v, want CanInvite", b)
+	}
 
 	// The genesis read fails.
 	exec(t, db, "PRAGMA foreign_keys=OFF; DROP TABLE journal")

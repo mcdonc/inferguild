@@ -18,7 +18,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
-	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
 func capHall(
@@ -47,35 +46,17 @@ func capHall(
 	}
 	// The tenure gate is a percentage of the hall's lifetime, and
 	// the fixture's members are born microseconds after the ledger
-	// opened — wait the setup window out the way inviteHall does,
+	// opened — wait the setup window out the way inviteMux does,
 	// so the badge test's cosign leg is deterministic.
-	genesis, err := led.Genesis(ctx)
-	if err != nil {
-		t.Fatalf("Genesis: %v", err)
+	limits := invite.Limits{
+		SponsorPct: 10, CosignerPct: 10, MaxMembers: maxMembers,
 	}
-	testutil.Poll(t, "the fixture's members to clear the 10% gate",
-		5*time.Second, func() bool {
-			tenured := true
-			for _, m := range names {
-				joined, _, _, err := led.MemberFacts(ctx, m)
-				if err != nil {
-					t.Fatalf("MemberFacts(%s): %v", m, err)
-				}
-				if time.Since(joined) <
-					invite.Threshold(10, time.Since(genesis), 0) {
-					tenured = false
-					break
-				}
-			}
-			return tenured
-		})
+	waitTenureGate(t, led, limits, names...)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	isurf := &inviteSurface{
 		memberTokens: memberTokens, led: led, base: "http://hall.example",
-		guild: "Longhall",
-		limits: invite.Limits{
-			SponsorPct: 10, CosignerPct: 10, MaxMembers: maxMembers,
-		},
+		guild:   "Longhall",
+		limits:  limits,
 		founder: "founder", mailOff: "--smtp-addr",
 		log: log, floorDefault: -100,
 	}
