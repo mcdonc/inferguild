@@ -597,6 +597,9 @@ func TestConfigErrors(t *testing.T) {
 		"no gpu probe": func(c *engine.Config) { c.GPUProbe = nil },
 		"no verifier":  func(c *engine.Config) { c.Verifier = nil },
 		"no models":    func(c *engine.Config) { c.Models = nil },
+		"malformed health path": func(c *engine.Config) {
+			c.HealthPath = "healthz"
+		},
 		"duplicate model id": func(c *engine.Config) {
 			c.Models = append(c.Models, c.Models[0])
 		},

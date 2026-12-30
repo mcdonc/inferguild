@@ -195,6 +195,21 @@ func TestAttachHealthPathFlagLands(t *testing.T) {
 	}
 }
 
+// TestAttachRefusesBadHealthPath pins #505's intake refusal: a
+// --health-path the probe cannot send refuses the attach, and the
+// message names the flag's value — the member's own typo, not a
+// hand-edited file's.
+func TestAttachRefusesBadHealthPath(t *testing.T) {
+	e := newAttachEnv(t)
+	code, errOut := e.run(t, "--health-path", "healthz")
+	if code == 0 {
+		t.Fatalf("attach: exit 0, want a refusal: %s", errOut)
+	}
+	if !strings.Contains(errOut, "no leading slash") {
+		t.Errorf("stderr = %q, want the no-leading-slash refusal", errOut)
+	}
+}
+
 func TestAttachFileFlagLands(t *testing.T) {
 	e := newAttachEnv(t)
 	code, errOut := e.run(t, "--file", "new-model.gguf")

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/mcdonc/inferguild/guild/internal/gpu"
@@ -135,7 +136,40 @@ func (c *Config) validate() error {
 	if len(c.Models) == 0 {
 		return errors.New("engine: no models configured")
 	}
+	// The file layer refuses a malformed health_path at load and at
+	// every write; this is the runtime gate for a programmatic
+	// caller that never went through either (setDefaults keeps a
+	// non-empty value, so a bad one reaches here).
+	if err := CheckHealthPathValue(c.HealthPath); err != nil {
+		return fmt.Errorf("engine: %w", err)
+	}
 	return c.validateModels()
+}
+
+// CheckHealthPathValue judges one health path: the probe appends it
+// to the engine's base URL, so it must be a bare path — a leading
+// slash, no whitespace or control characters, no query or fragment.
+// Empty is the default and always passes. The file layer runs it at
+// load and at every write; validate() runs it at boot.
+func CheckHealthPathValue(hp string) error {
+	if hp == "" {
+		return nil
+	}
+	if !strings.HasPrefix(hp, "/") {
+		return fmt.Errorf(
+			"health_path %q names no leading slash — "+
+				"the probe appends it to the engine's url",
+			hp,
+		)
+	}
+	if strings.ContainsAny(hp, " \t\r\n\v\f\x00\x7f?#") {
+		return fmt.Errorf(
+			"health_path %q carries whitespace, a control character, "+
+				"a query, or a fragment — the probe sends a bare path",
+			hp,
+		)
+	}
+	return nil
 }
 
 func (c *Config) validateModels() error {

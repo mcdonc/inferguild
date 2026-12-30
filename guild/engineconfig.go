@@ -277,27 +277,11 @@ func interpolateAPIKey(raw string) (string, error) {
 }
 
 // checkHealthPath refuses a health_path the probe cannot send
-// (#505): the probe appends it to the engine's base URL, so it must
-// be a bare path — a leading slash, no whitespace, no query or
-// fragment. Empty is the default and always passes.
+// (#505), naming the config file as the source. The value's shape is
+// the engine package's rule (engine.CheckHealthPathValue).
 func (f engineFile) checkHealthPath(path string) error {
-	hp := f.HealthPath
-	if hp == "" {
-		return nil
-	}
-	if !strings.HasPrefix(hp, "/") {
-		return fmt.Errorf(
-			"engine config %s: health_path %q names no leading slash — "+
-				"the probe appends it to the engine's url",
-			path, hp,
-		)
-	}
-	if strings.ContainsAny(hp, " \t\r\n?#") {
-		return fmt.Errorf(
-			"engine config %s: health_path %q carries whitespace, a query, "+
-				"or a fragment — the probe sends a bare path",
-			path, hp,
-		)
+	if err := engine.CheckHealthPathValue(f.HealthPath); err != nil {
+		return fmt.Errorf("engine config %s: %w", path, err)
 	}
 	return nil
 }

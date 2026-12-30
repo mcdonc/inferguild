@@ -291,8 +291,9 @@ var setupSchemaExample = `{
     "api_key_file": "a file whose contents are the key, trimmed; ` +
 	`api_key wins where both stand on a level (#153)",
     "health_path": "the path the engine answers health on; default ` +
-	`/health; K8s-shaped engines answer /healthz (#505); a bare ` +
-	`path — leading slash, no whitespace, no query",
+	`/health; K8s-shaped engines answer /healthz; one path for every ` +
+	`endpoint the config probes; a bare path — leading slash, no ` +
+	`whitespace, no query (#505)",
     "parallel": "engine concurrency when the engine speaks no /slots ` +
 	`(#82); match the running number (max-num-seqs, --parallel), never ` +
 	`the queue acceptance (#382); the daemon gates jobs on the same ` +

@@ -182,10 +182,9 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	if err := applyFacts(in, &spec); err != nil {
 		return nil, err
 	}
-	if err := applyGPUOverride(in, cfg); err != nil {
+	if err := applyIntakeOverrides(in, cfg, res); err != nil {
 		return nil, err
 	}
-	applyHealthPath(in, cfg, res)
 	entry := catalogEntryOf(pc, linked, in.id)
 	// The byte floor's answer to the declared lane (#481): an
 	// entry that blesses bytes is a bytes contract, and a config
@@ -329,7 +328,9 @@ func repointEngineURL(
 	}
 	applyURL(cfg, url, res)
 	recordAPIKeyEnv(cfg, apiKeyEnv, res)
-	applyHealthPathValue(cfg, healthPath, res)
+	if err := applyHealthPathValue(cfg, healthPath, res); err != nil {
+		return "", err
+	}
 	note := strings.Join(res.Warnings, "; ")
 	if err := validateBootPath(cfg, enginePath); err != nil {
 		return "", err
@@ -440,28 +441,42 @@ func dropResolvedTo(cfg *engineFile, url string) []string {
 	return dropped
 }
 
-// applyHealthPath records this run's --health-path flag on the
-// config (#505): the shallow probe's path, the engine's own choice.
-// Empty states nothing, so a standing value is kept; a changed value
-// warns the way the URL's does. The value itself is judged by
-// checkHealthPath at the boot path, which runs after the merge.
-func applyHealthPath(in writeInput, cfg *engineFile, res *setupWriteResult) {
-	applyHealthPathValue(cfg, in.healthPath, res)
-}
-
 // applyHealthPathValue is the write half and the re-point's half of
-// the same move: record the stated health path, warn on a change.
+// the same move (#505): record the stated health path, warn on a
+// change. A value the probe cannot send refuses here, at intake,
+// where the run's own flag is named — not at the boot path's
+// validation, where it would read as a hand-edited file.
 func applyHealthPathValue(
 	cfg *engineFile, healthPath string, res *setupWriteResult,
-) {
+) error {
 	if healthPath == "" {
-		return
+		return nil
+	}
+	if err := engine.CheckHealthPathValue(healthPath); err != nil {
+		return err
 	}
 	if cfg.HealthPath != "" && cfg.HealthPath != healthPath {
 		res.Warnings = append(res.Warnings,
 			"health path changed: "+cfg.HealthPath+" -> "+healthPath)
 	}
 	cfg.HealthPath = healthPath
+	return nil
+}
+
+// applyIntakeOverrides applies this run's override intake to the
+// config: the appliance lane's gpu (#481) and the health path
+// (#505). Each empty input keeps the standing value; each stated
+// one replaces its own. A stated value the probe cannot send
+// refuses here, at intake, where the member's own typo is named —
+// not later at the boot path's validation, where it would read as a
+// hand-edited file's.
+func applyIntakeOverrides(
+	in writeInput, cfg *engineFile, res *setupWriteResult,
+) error {
+	if err := applyGPUOverride(in, cfg); err != nil {
+		return err
+	}
+	return applyHealthPathValue(cfg, in.healthPath, res)
 }
 
 // applyGPUOverride writes this run's gpu override flags into the

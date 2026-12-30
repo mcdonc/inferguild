@@ -45,6 +45,18 @@ func TestSetupWriteHealthPath(t *testing.T) {
 	if cfg.HealthPath != "/health" {
 		t.Fatalf("health_path = %q, want the standing /health kept", cfg.HealthPath)
 	}
+
+	// The run's own typo refuses at intake, where the flag is
+	// named — not at the boot path, where it would read as a
+	// hand-edited file.
+	_, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.path = dir
+		in.healthPath = "healthz"
+	}))
+	if err == nil || !strings.Contains(err.Error(), "no leading slash") ||
+		strings.Contains(err.Error(), "engine config") {
+		t.Fatalf("err = %v, want the intake refusal naming the flag's value", err)
+	}
 }
 
 // TestSetupWriteRefusesBadStandingHealthPath pins the boot path's
@@ -112,5 +124,13 @@ func TestRepointHealthPath(t *testing.T) {
 	cfg = bootCheck(t, cfgPath)
 	if cfg.HealthPath != "/health" {
 		t.Fatalf("health_path = %q, want the standing /health kept", cfg.HealthPath)
+	}
+
+	// A re-point stating a bad path refuses the same way the
+	// write does, at intake.
+	if _, err := repointEngineURL(
+		cfgPath, "http://127.0.0.1:8000", "", "healthz",
+	); err == nil || !strings.Contains(err.Error(), "no leading slash") {
+		t.Fatalf("err = %v, want the no-leading-slash refusal", err)
 	}
 }
