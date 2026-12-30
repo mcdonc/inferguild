@@ -532,6 +532,11 @@ func TestIndexHandlerListsTheServedSet(t *testing.T) {
 		`<a href="SHA256SUMS">SHA256SUMS</a>`,
 		`<a href="guild.version">guild.version</a>`,
 		`<a href="guild-engine-signing.pub">guild-engine-signing.pub</a>`,
+		// the size column renders through go-humanize's IBytes (#492).
+		// guild.version is 18 bytes ("v0.1.0-3-gf0a2f63\n"), so this
+		// cell pins the wiring from the artifact's size through the
+		// formatter to the page.
+		"<td>18 B</td>",
 		// the derived manifest and the served version
 		`<a href="manifest.json">manifest.json</a>`,
 		"v0.1.0-3-gf0a2f63",
@@ -598,21 +603,5 @@ func TestIndexHandlerRedirectsAndRefuses(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("POST status %d, want 405", resp.StatusCode)
-	}
-}
-
-func TestHumanBytes(t *testing.T) {
-	for n, want := range map[int64]string{
-		0:          "0 B",
-		999:        "999 B",
-		1000:       "1.0 KB",
-		1024:       "1.0 KB",
-		1536:       "1.5 KB",
-		1048576:    "1.0 MB",
-		1073741824: "1.0 GB",
-	} {
-		if got := humanBytes(n); got != want {
-			t.Errorf("humanBytes(%d) = %q, want %q", n, got, want)
-		}
 	}
 }
