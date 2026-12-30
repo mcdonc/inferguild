@@ -19,7 +19,8 @@ A long-running interactive `devenv up` (backend + proxy + workspace image build)
 A green `go test ./...` is not a green tree. The suite passes with
 uncovered statements, the pre-commit hooks do not check coverage,
 and the CI `devenv` job is otherwise the first place a coverage gap
-surfaces. Before pushing a branch, run the repo's own gate:
+surfaces. The gate runs the test suite itself with coverage
+enabled. It is the only test run you need before pushing.
 
 ```bash
 devenv --quiet -O dotenv.enable:bool false shell -- ./scripts/coverage-gate.sh
