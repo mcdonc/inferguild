@@ -353,13 +353,6 @@ func runServer(cfg serverCfg) int {
 		}
 	}
 
-	// The invitation surface (#117): mounted when a ledger and a
-	// key store are both open — the rows ride the ledger, auth
-	// rides the member tokens. The confirm page mounts with the
-	// ledger alone (a public page, no auth): the attestation behind
-	// the mint's mail. The signup page (#120) mounts with the
-	// mint: the form beside the rules, the key shown once.
-	isurf := inviteWiringOf(cfg, memberTokens, led, base, log, ms)
 	inviteLookup := inviteLookupOf(led, log)
 
 	// New attaches the relay to the hub: node frames route to jobs,
@@ -399,6 +392,17 @@ func runServer(cfg serverCfg) int {
 		log.Error("the release channel could not open", "err", err)
 		return 1
 	}
+
+	// The invitation surface (#117): mounted when a ledger and a
+	// key store are both open — the rows ride the ledger, auth
+	// rides the member tokens. The confirm page mounts with the
+	// ledger alone (a public page, no auth): the attestation behind
+	// the mint's mail. The signup page (#120) mounts with the
+	// mint: the form beside the rules, the key shown once. The
+	// recipe pointer in the invite mail rides the release channel
+	// (#482): a hall with no channel serves no recipe, and its
+	// mail carries no pointer.
+	isurf := inviteWiringOf(cfg, memberTokens, led, base, rel, log, ms)
 
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())

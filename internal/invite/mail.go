@@ -1,6 +1,7 @@
 // The invite mail: the envelope the mint sends (#117, #127). The
 // hall emails the invite to the sponsor-named address — the signup
-// URL, the sponsor and cosigner names with the reason, the expiry.
+// URL, the recipe pointer (#482), the sponsor and cosigner names
+// with the reason, the expiry.
 // The code stays retrievable from the CLI, so a dead relay or a
 // typo'd address degrades to a hand-off: the sponsor reads the code
 // to the invitee, and nothing is lost.
@@ -18,8 +19,12 @@ import (
 // invitee sees exactly who answered for them. A founder's
 // self-executed invitation has cosigner == sponsor, and the body
 // says that honestly instead of printing the founder twice.
+// recipeURL is the pointer to the hall's agent recipe (#482): the
+// mail carries the pointer, never the recipe, so the steps age
+// with the software. Empty omits the paragraph: a hall with no
+// release channel serves no recipe.
 func Mail(
-	guild, invitee, sponsor, cosigner, reason, signupURL string,
+	guild, invitee, sponsor, cosigner, reason, signupURL, recipeURL string,
 	expires time.Time,
 ) (subject, body string) {
 	subject = "your invitation to " + guild
@@ -47,6 +52,14 @@ func Mail(
 			"accept.\n\n",
 	)
 	fmt.Fprintf(&b, "Open this link to sign up:\n\n  %s\n\n", signupURL)
+	if recipeURL != "" {
+		fmt.Fprintf(
+			&b,
+			"After you sign up, let your coding agent set up the "+
+				"machine. The agent recipe lives at:\n\n  %s\n\n",
+			recipeURL,
+		)
+	}
 	fmt.Fprintf(
 		&b,
 		"The invitation expires %s. The link is yours alone — whoever "+

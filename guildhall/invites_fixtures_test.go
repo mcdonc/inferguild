@@ -62,17 +62,17 @@ func (f *fakeSender) snapshot() (to []string, subject, body string) {
 	return f.to, f.subject, f.body
 }
 
-// waitCalls blocks until the sender has taken at least n sends. A
-// call count read right after the handler returns is a race, not
+// waitCalls blocks until the sender has taken at least one send.
+// A call count read right after the handler returns is a race, not
 // a fact: the mint's send rides its own goroutine (#323). The
 // timeout is fatal with the count reached, the state a slow
 // runner needs to see.
-func (f *fakeSender) waitCalls(t *testing.T, n int) {
+func (f *fakeSender) waitCalls(t *testing.T) {
 	t.Helper()
 	if !testutil.WaitUntil(5*time.Second, func() bool {
-		return f.callCount() >= n
+		return f.callCount() >= 1
 	}) {
-		t.Fatalf("sender took %d sends; want %d", f.callCount(), n)
+		t.Fatalf("sender took %d sends; want 1", f.callCount())
 	}
 }
 
@@ -188,11 +188,15 @@ func inviteMux(
 			},
 		)
 	}
+	// releases: true models the hall with a release set — the one
+	// whose invite mail carries the recipe pointer (#482). The
+	// channel-less hall's mail is pinned separately, in
+	// TestInviteMailNoReleaseChannel.
 	isurf := &inviteSurface{
 		memberTokens: memberTokens, led: led, base: "http://hall.example",
 		guild: "Longhall", limits: limits, founder: founder,
 		sender: sender, log: log, floorDefault: -100,
-		senders: newMailSenders(log),
+		senders: newMailSenders(log), releases: true,
 	}
 	mux := http.NewServeMux()
 	mountInvitationRoutes(mux, isurf)

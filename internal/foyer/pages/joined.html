@@ -68,10 +68,11 @@ prints.</p>
 model needs the founder's approval. Your daemon measures the
 weights and sends the draft to the hall. The founder blesses it.
 You get a mail, and your node starts serving on its own.</p>
-<p>Or let your agent do it. Point it at the hall's agent recipe:
-{{.Origin}}/guild-recipe. The recipe walks the attach. It names the
-service that keeps the daemon serving across reboots: systemd,
-launchd, or whatever your machine uses.</p>
+<p>Or let your agent do it. Point it at the hall's agent recipe:</p>
+<pre>{{.Origin}}/guild-recipe</pre>
+<p>The recipe walks the attach. It names the service that keeps the
+daemon serving across reboots: systemd, launchd, or whatever your
+machine uses.</p>
 {{else}}
 <p>Ask the founder for the install command.</p>
 {{end}}

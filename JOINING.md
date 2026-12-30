@@ -76,7 +76,8 @@ file.
 Your apps get their own credential: an **API key**. The keys come
 from the `guild` binary, so fetch it first if you do not have it.
 Section 4 below has the download with its checksum check, and the
-agent recipe walks it end to end. With the binary in hand, mint one
+agent recipe at `https://<your guildhall>/guild-recipe` walks it
+end to end. With the binary in hand, mint one
 key per app, with your member token:
 
 ```
@@ -318,7 +319,8 @@ builds.)
   appliance box has no folder to read, so its model states the
   quant, the context, and the box's gpu instead (the appliance
   lane below). The
-  daemon's setup verbs collect them — see the agent recipe below.
+  daemon's setup verbs collect them — see the agent recipe at
+  `https://<your guildhall>/guild-recipe`.
   The daemon measures the weights where they lie, drafts the catalog
   entry itself, and sends it to the club. Nobody asks you for a
   file hash in chat; nobody types your model's numbers by hand.
@@ -362,11 +364,12 @@ builds.)
 
 ### The agent recipe — or, do it by hand
 
-The invite mail carries a paste-ready block for your coding agent:
-accept the invitation, then follow the recipe end to end. The
-recipe lives at one canonical place, `https://<your guildhall>/guild-recipe`,
-versioned with the guild it installs — the mail carries the
-pointer, never the recipe, so the steps age with the software.
+The agent recipe lives at one canonical place:
+`https://<your guildhall>/guild-recipe`. The recipe is versioned
+with the guild it installs. The invite mail carries a pointer to
+that URL, never the recipe itself, so the steps age with the
+software. Accept the invitation, then point your coding agent at
+the recipe and follow it end to end.
 
 The recipe in short: fetch the binary, probe, locate, check,
 attach with the four facts. An appliance box skips locate and

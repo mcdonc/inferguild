@@ -14,7 +14,9 @@ whom. No money changes hands.
 > [issue #1](https://github.com/mcdonc/inferguild/issues/1).
 > The member's guide: [the docs site](https://mcdonc.github.io/inferguild/).
 > Building and the dev loop: [HACKING.md](HACKING.md).
-> The member's joining story: [JOINING.md](JOINING.md).
+> The member's joining story: [JOINING.md](JOINING.md). After you
+> join, a coding agent can set up the machine: the hall's agent
+> recipe lives at `/guild-recipe`.
 > Full design notes: [DESIGN.md](DESIGN.md).
 > The wire protocol: [PROTOCOL.md](PROTOCOL.md).
 > Engines (bring your own — the attach contract): [ENGINES.md](ENGINES.md).
