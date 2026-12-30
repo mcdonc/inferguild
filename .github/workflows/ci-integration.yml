@@ -1,0 +1,173 @@
+name: ci-integration
+
+# The integration half of CI (issue #494): the NixOS flake (the
+# packages build, the modules' eval checks pass) and the end-to-end
+# lanes. The Go gates and the coverage invariant live in ci.yml. The
+# split lets the two halves run in parallel and land independently.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  # The path gate (issue #134), duplicated from ci.yml so this
+  # workflow gates on its own: a docs-only diff skips every compute
+  # job below. The gate fails open: when the changes job errors out,
+  # the compute jobs run the full suite instead of skipping it. A
+  # broken gate must not zero out the test signal; the worst case is
+  # today's full pipeline. See ci.yml's changes job for the full
+  # story.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 0
+
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          predicate-quantifier: 'some-with-excludes'
+          filters: |
+            code:
+              - '**'
+              - '!docs/**'
+              - '!**/*.md'
+              - '!LICENSE'
+
+  # The NixOS flake (issues #19, #77, #76, #157): the guildhall and guild
+  # packages build and the modules' eval checks pass. The build steps
+  # compile the git-stamped packages (the vendor hash's proof); `nix
+  # flake check` evaluates the module checks (nix/check-module*.nix —
+  # the rendered units asserted at eval time). The modules' default
+  # packages differ from the built ones only in the version stamp.
+  flake:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+
+      - name: Build the guildhall and guild packages
+        run: nix build --keep-failed .#guildhall .#guild .#releaseSet
+
+      # The build step's log shows only the last 25 lines of a
+      # failed derivation, and the suites' fault-injection noise
+      # buries the failing test's name (issue #478). The check
+      # phase tees its full output into go-test-output.log inside
+      # the build directory; --keep-failed leaves that directory
+      # behind. Print the log of every failed build. The kept
+      # directory's home varies by nix install: the system daemon
+      # keeps it under /nix/var/nix/builds, a user-level one under
+      # the store's own builds directory, and older nix under /tmp.
+      - name: Dump the failed build's full test log
+        if: failure()
+        run: |
+          # The kept dir is owned by whoever ran the build. When
+          # that is root (a system nix daemon), an unprivileged
+          # find cannot read it, so a first pass that finds nothing
+          # retries with sudo (the runner user has passwordless
+          # sudo). The check phase's digest still names the failing
+          # test even if this dump cannot run.
+          dump_logs() {
+            local use_sudo="$1" root f found=0
+            for root in /tmp /nix/var/nix/builds "$HOME/.nix/var/nix/builds"; do
+              [ -d "$root" ] || continue
+              while IFS= read -r f; do
+                found=1
+                echo "===== $f ====="
+                if [ -n "$use_sudo" ]; then sudo cat "$f"; else cat "$f"; fi
+              done < <(
+                if [ -n "$use_sudo" ]; then
+                  sudo find "$root" -maxdepth 6 -name go-test-output.log -type f 2>/dev/null
+                else
+                  find "$root" -maxdepth 6 -name go-test-output.log -type f 2>/dev/null
+                fi
+              )
+            done
+            [ "$found" = "1" ]
+          }
+          if dump_logs ""; then
+            echo "dumped the kept build logs"
+          elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null && dump_logs sudo; then
+            echo "dumped the kept build logs (root-owned dir, read via sudo)"
+          else
+            echo "no kept build directory with a test log found"
+          fi
+
+      - name: Check the flake (the modules' eval checks)
+        run: nix flake check
+
+  # The end-to-end lanes as one matrix job (issue #431): every lane
+  # is the same shape — the shared devenv setup, then a single
+  # `devenv shell -- <lane>` — so the eight near-identical jobs
+  # collapse into one. The check names become `lane (mock-lane)` and
+  # so on; no branch-protection required check referenced the old
+  # names. The path gate skips the whole job for docs-only diffs and
+  # fails open like the other compute jobs. Each lane's full story
+  # lives in its scripts/*-lane.sh header.
+  lane:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.code == 'true' || needs.changes.result == 'failure') }}
+    runs-on: ubuntu-latest
+    strategy:
+      # One red lane must not cancel the others: each lane pins a
+      # different contract, and a failure in one says nothing about
+      # the rest.
+      fail-fast: false
+      matrix:
+        lane:
+          # The mock lane (#57): the real binaries around a fake
+          # engine, pinned to the dial → chat → meter cycle.
+          # release.yml re-runs it at the commit it signs.
+          - mock-lane
+          # The token lane (#133): the API-key cut's HTTP contract —
+          # /v1 answers the API key and refuses everything else.
+          - token-lane
+          # The pi lane (#376): the pi extension's contract test
+          # against a pinned pi from npm.
+          - pi-lane
+          # The consumer journey (#157): invite → guild join →
+          # guild issue → the minted token answering 200 on /v1.
+          - guild-lane
+          # The no-chat journey (#120): signup page, member token,
+          # API key answering 200 on /v1.
+          - signup-lane
+          # The absence doorbell (#122): holds and dead-node mails,
+          # the dead-dial ring, the return reset.
+          - absence-lane
+          # The chaos lane (#371): random kills under live traffic,
+          # the ledger checked afterwards. The seed is pinned in the
+          # run step below so CI stays deterministic.
+          - chaos-lane
+          # The release channel (#54): the release set staged,
+          # signed, served, and installed end to end. The script is
+          # release-lane; the matrix entry keeps the job's name.
+          - release-channel
+    steps:
+      # The checkout stays in the job: the runner resolves the local
+      # action from the workspace before any step runs, so the action
+      # cannot check out its own repo (see the action's header).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: ./.github/actions/devenv-setup
+
+      # Two of the lanes are not name-for-name: the release channel
+      # runs the release-lane script, and the chaos lane pins its
+      # seed (pass SEED/ROUNDS to run a different shakedown).
+      - name: Run the ${{ matrix.lane }}
+        run: |
+          lane='${{ matrix.lane }}'
+          script="$lane"
+          if [ "$lane" = release-channel ]; then script=release-lane; fi
+          if [ "$lane" = chaos-lane ]; then export SEED=1234; fi
+          devenv shell -- "$script"
