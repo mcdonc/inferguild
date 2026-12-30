@@ -720,7 +720,7 @@ func TestRepointNoModel(t *testing.T) {
 }`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	note, err := repointEngineURL(cfgPath, "http://new:9000")
+	note, err := repointEngineURL(cfgPath, "http://new:9000", "")
 	if err != nil {
 		t.Fatalf("repoint: %v", err)
 	}
@@ -773,7 +773,7 @@ func TestRepointSameURLIsANoOp(t *testing.T) {
 }`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	note, err := repointEngineURL(cfgPath, "http://127.0.0.1:8000")
+	note, err := repointEngineURL(cfgPath, "http://127.0.0.1:8000", "")
 	if err != nil {
 		t.Fatalf("repoint: %v", err)
 	}
@@ -798,7 +798,7 @@ func TestRepointRefusesWhenItWouldDropEverything(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte(before), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := repointEngineURL(cfgPath, "http://new:9000")
+	_, err := repointEngineURL(cfgPath, "http://new:9000", "")
 	if err == nil || !strings.Contains(err.Error(), "--model run each") {
 		t.Fatalf("the total drop's refusal = %v", err)
 	}
@@ -827,7 +827,7 @@ func TestRepointWithNothingOnTheSharedLaneNotesNoDrop(t *testing.T) {
 }`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	note, err := repointEngineURL(cfgPath, "http://new:9000")
+	note, err := repointEngineURL(cfgPath, "http://new:9000", "")
 	if err != nil {
 		t.Fatalf("repoint: %v", err)
 	}

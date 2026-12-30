@@ -65,6 +65,12 @@ const (
 // the engine config, judge them against the accepted catalog when
 // one exists, validate the whole document the way boot will, and
 // write it atomically. Exit 0 means the daemon will boot this.
+// The credential checks mirror boot as far as this shell allows.
+// An api_key variable unset here is a warning. The key-conflict
+// check compares the keys that resolve here; a key this shell
+// cannot read is left to boot, which reads the service's
+// environment and may resolve it to a conflicting value. Boot is
+// the authority for those, and refuses at restart.
 func runSetupWrite(cmd *cobra.Command, args []string) int {
 	id, _ := cmd.Flags().GetString("id")
 	container, _ := cmd.Flags().GetString("container")
@@ -80,6 +86,7 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 	identity, _ := cmd.Flags().GetString("engine-identity")
 	state, _ := cmd.Flags().GetString("state")
 	enginePath, _ := cmd.Flags().GetString("engine")
+	apiKeyEnv, _ := cmd.Flags().GetString("engine-api-key-env")
 	if id == "" {
 		setupNote("write needs --id")
 		return 2
@@ -103,6 +110,7 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 		identity:       identity,
 		state:          state,
 		enginePath:     enginePath,
+		apiKeyEnv:      apiKeyEnv,
 	})
 	if err != nil {
 		setupPrint(struct {
@@ -131,6 +139,11 @@ type writeInput struct {
 	context             int
 	engineURL, identity string
 	state, enginePath   string
+	// apiKeyEnv names the environment variable holding the engine's
+	// API key (#153). writeConfig records it as the config's
+	// $-form api_key, so the secret stays out of the file. Empty
+	// leaves any standing key in place.
+	apiKeyEnv string
 }
 
 // writeConfig is write's whole logic on one input, so tests can
@@ -148,6 +161,7 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 		cfg.Identity = in.identity
 		res.Warnings = append(res.Warnings, "identity set: "+in.identity)
 	}
+	recordAPIKeyEnv(cfg, in.apiKeyEnv, res)
 	pc, linked, err := readPersistedCatalog(in.state)
 	if err != nil {
 		return nil, err
@@ -239,6 +253,33 @@ func compareOrMeasure(
 	return nil
 }
 
+// recordAPIKeyEnv records the --engine-api-key-env flag on the
+// config (#153): the $VAR form only, so the secret stays out of the
+// file. An unset variable in this shell is a warning, not a refusal:
+// the daemon resolves the variable from the service's environment at
+// boot, and that environment may differ from the installer's shell.
+func recordAPIKeyEnv(
+	cfg *engineFile, apiKeyEnv string, res *setupWriteResult,
+) {
+	if apiKeyEnv == "" {
+		return
+	}
+	cfg.APIKey = "$" + apiKeyEnv
+	val, ok := os.LookupEnv(apiKeyEnv)
+	if !ok {
+		res.Warnings = append(res.Warnings,
+			"api_key names $"+apiKeyEnv+", which is unset in this "+
+				"shell — the daemon reads it from the service's "+
+				"environment at boot, and refuses there if the "+
+				"service lacks it too")
+	} else if val == "" {
+		res.Warnings = append(res.Warnings,
+			"api_key names $"+apiKeyEnv+", which is set but empty in "+
+				"this shell — the daemon reads it from the service's "+
+				"environment at boot, and an empty value refuses there")
+	}
+}
+
 // repointEngineURL re-points a kept config's engine URL: `guild
 // attach`'s no-model run with --engine-url (the club follows your
 // engine). The models the old URL served leave the offer —
@@ -249,8 +290,11 @@ func compareOrMeasure(
 // refusal names the re-attach that moves the models instead. The
 // read, the change note, the boot-path validation, and the atomic
 // write are write's own — one pipeline, so a re-point cannot
-// drift from a write.
-func repointEngineURL(enginePath, url string) (string, error) {
+// drift from a write. An --engine-api-key-env flag on the run
+// replaces the recorded credential the same way write's does.
+func repointEngineURL(
+	enginePath, url, apiKeyEnv string,
+) (string, error) {
 	cfg, err := readOrEmptyConfig(enginePath)
 	if err != nil {
 		return "", err
@@ -274,6 +318,7 @@ func repointEngineURL(enginePath, url string) (string, error) {
 		}
 	}
 	applyURL(cfg, url, res)
+	recordAPIKeyEnv(cfg, apiKeyEnv, res)
 	note := strings.Join(res.Warnings, "; ")
 	if err := validateBootPath(cfg, enginePath); err != nil {
 		return "", err
@@ -553,10 +598,16 @@ func validateBootPath(cfg *engineFile, enginePath string) error {
 	if err := cfg.checkModes(enginePath); err != nil {
 		return err
 	}
+	if err := cfg.checkEngineHosts(enginePath); err != nil {
+		return err
+	}
 	if err := cfg.validateModels(enginePath); err != nil {
 		return err
 	}
-	return cfg.validateLocalFirst(enginePath)
+	if err := cfg.validateLocalFirst(enginePath); err != nil {
+		return err
+	}
+	return cfg.validateAPIKeyConflicts()
 }
 
 func readOrEmptyConfig(path string) (*engineFile, error) {

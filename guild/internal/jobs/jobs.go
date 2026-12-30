@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -40,6 +41,13 @@ type Config struct {
 	// an advertisement this daemon no longer backs.
 	Resolve func(model string) (baseURL string, ok bool)
 
+	// Key returns the credential the engine serving model demands
+	// (#153), or "" for none. Optional: a nil Key — or an empty
+	// answer — sends no Authorization header, so an engine that takes
+	// no credential is unaffected. The key is transport detail,
+	// stamped on the engine request and nothing else.
+	Key func(model string) string
+
 	// default: no timeout — generation is long; cancellation is ctx's job
 	Client *http.Client
 	Now    func() time.Time
@@ -54,10 +62,23 @@ type Runner struct {
 	log *slog.Logger
 }
 
+// noRedirect refuses a redirect on the job's engine call: an
+// engine is a fixed process, named by the config's url, and a
+// redirect means the url is wrong or a proxy fronts it. Following
+// one would carry the member's credential to an endpoint nobody
+// configured.
+func noRedirect(
+	req *http.Request, _ []*http.Request,
+) error {
+	return fmt.Errorf(
+		"the engine answered a redirect to %s — a job is sent to "+
+			"the engine the config names, and nowhere else", req.URL)
+}
+
 // New builds a Runner, completing cfg's zero fields.
 func New(cfg Config) *Runner {
 	if cfg.Client == nil {
-		cfg.Client = &http.Client{}
+		cfg.Client = &http.Client{CheckRedirect: noRedirect}
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
@@ -159,6 +180,7 @@ func (r *Runner) Run(
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
+	stampEngineKey(req, r.cfg.Key, job.Model)
 
 	resp, err := r.cfg.Client.Do(req)
 	if err != nil {
@@ -198,6 +220,21 @@ func (r *Runner) Run(
 		return
 	}
 	r.runSSE(ctx, job, resp, emit)
+}
+
+// stampEngineKey sets the engine's Authorization header when the
+// model's engine demands a credential (#153). A nil Key resolver or
+// an empty answer leaves the request unauthenticated.
+func stampEngineKey(
+	req *http.Request, key func(model string) string, model string,
+) {
+	if key == nil {
+		return
+	}
+	k := key(model)
+	if k != "" {
+		req.Header.Set("Authorization", "Bearer "+k)
+	}
 }
 
 func engineBody(job *protocol.JobStart) ([]byte, error) {

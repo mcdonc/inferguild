@@ -54,6 +54,9 @@ func newSetupProbeCmd() *cobra.Command {
 		RunE:  wrapPlain(runSetupProbe),
 	}
 	cmd.Flags().String("engine-url", "", "the engine's base URL")
+	cmd.Flags().String("engine-api-key-env", "",
+		"name of the environment variable holding the engine's API key "+
+			"(#153); the probe stamps it on every engine call")
 	return cmd
 }
 
@@ -113,6 +116,9 @@ func newSetupWriteCmd() *cobra.Command {
 	cmd.Flags().String("engine-url", "", "the engine's base URL")
 	cmd.Flags().String("engine-identity", "",
 		"the engine's label, when the config does not carry one yet")
+	cmd.Flags().String("engine-api-key-env", "",
+		"name of the environment variable holding the engine's API key "+
+			"(#153); stored as $VAR so the secret stays out of the config")
 	cmd.Flags().String("state", defaultStateDir(), "the state directory")
 	cmd.Flags().String("engine", "",
 		"the engine config path (default <state>/engine.json)")
@@ -167,12 +173,14 @@ type setupProbeResult struct {
 
 func runSetupProbe(cmd *cobra.Command, args []string) int {
 	url, _ := cmd.Flags().GetString("engine-url")
+	apiKeyEnv, _ := cmd.Flags().GetString("engine-api-key-env")
 	if url == "" {
 		setupNote("probe needs --engine-url")
 		return 2
 	}
 	url = strings.TrimSuffix(url, "/")
-	models, discovered, tried, err := probeWithDiscovery(url)
+	apiKey := apiKeyFromEnv(apiKeyEnv)
+	models, discovered, tried, err := probeWithDiscovery(url, apiKey)
 	if err != nil {
 		setupPrintRefusal(err, tried)
 		return 1
@@ -189,7 +197,7 @@ func runSetupProbe(cmd *cobra.Command, args []string) int {
 	// another model's path.
 	hint := ""
 	if len(models) == 1 {
-		hint = probeProps(res.EngineURL)
+		hint = probeProps(res.EngineURL, apiKey)
 	}
 	for _, m := range models {
 		pm := setupProbeModel{ID: m.ID, ContextHint: m.Context}
@@ -254,8 +262,9 @@ func looksLikePath(id string) bool {
 // setupSchemaExample is the engine.json document shape, as a
 // working example: loadEngineConfig accepts it as written (a test
 // pins that), so the contract an agent writes against is the
-// contract the daemon boots from. Every field of engineFile and
-// ModelSpec appears; the notes map names each one's meaning.
+// contract the daemon boots from. The notes map names every field's
+// meaning; the refused command field (#110) is the only one it does
+// not name, because writing it is an error.
 var setupSchemaExample = `{
   "identity": "llama.cpp b6322",
   "url": "http://127.0.0.1:8000",
@@ -274,6 +283,10 @@ var setupSchemaExample = `{
   "notes": {
     "identity": "the engine's label; first word = the family the club records",
     "url": "shared engine base URL; a model's own url overrides it (#81)",
+    "api_key": "the engine credential; a literal key or $VAR naming ` +
+	`an environment variable; a model's own api_key overrides it (#153)",
+    "api_key_file": "a file whose contents are the key, trimmed; ` +
+	`api_key wins where both stand on a level (#153)",
     "parallel": "engine concurrency when the engine speaks no /slots ` +
 	`(#82); match the running number (max-num-seqs, --parallel), never ` +
 	`the queue acceptance (#382); the daemon gates jobs on the same ` +
@@ -281,6 +294,10 @@ var setupSchemaExample = `{
     "models": "one entry per model the daemon offers the club (#81)",
     "models[].id": "the id the engine's /v1/models serves; probe reads it",
     "models[].url": "a per-model base URL; empty resolves to the shared url",
+    "models[].api_key": "a model's own credential; ` +
+	`overrides the top-level pair for this model (#153)",
+    "models[].api_key_file": "a per-model key file, trimmed; ` +
+	`overrides the top-level file source (#153)",
     "models[].container": "gguf, rad, safetensors, exl2, exl3, nvfp4 (#89)",
     "models[].path": "the directory the container lies in",
     "models[].file": "the one container file inside path, ` +
@@ -289,6 +306,9 @@ var setupSchemaExample = `{
     "models[].quant": "the claimed quantization, verbatim in the proposal",
     "models[].context": "the claimed context window, verbatim in the proposal",
     "pause_drain_s": "in-flight grace, seconds; 0 = default 10; at most 25",
+    "gpu": "the serving box's declaration (name, backend, ` +
+	`memory_model, vram_total_mb); required when any model is ` +
+	`declared, optional otherwise (#481)",
     "notes": "this documentation block; loadEngineConfig ignores unknown keys"
   }
 }`

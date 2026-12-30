@@ -51,8 +51,11 @@ func TestSetupSchemaNamesEveryField(t *testing.T) {
 
 	fields := []string{
 		"identity", "url", "parallel", "models",
-		"pause_drain_s",
+		"pause_drain_s", "gpu",
+		"api_key", "api_key_file",
 		"id", "container", "path", "quant", "context",
+		"models[].url", "models[].api_key", "models[].api_key_file",
+		"models[].file",
 	}
 	for _, f := range fields {
 		if !strings.Contains(out, `"`+f+`"`) {

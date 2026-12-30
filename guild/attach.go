@@ -75,6 +75,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	gpuBackend, _ := cmd.Flags().GetString("gpu-backend")
 	gpuMemoryModel, _ := cmd.Flags().GetString("gpu-memory-model")
 	gpuVRAM, _ := cmd.Flags().GetInt("gpu-vram")
+	apiKeyEnv, _ := cmd.Flags().GetString("engine-api-key-env")
 	hall, _ := cmd.Flags().GetString("hall")
 	if enginePath == "" {
 		enginePath = filepath.Join(state, "engine.json")
@@ -91,7 +92,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 
 	if code := attachConfig(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, state, enginePath, gpuIntake{
+		path, file, quant, context, state, enginePath, apiKeyEnv, gpuIntake{
 			name:        gpuName,
 			backend:     gpuBackend,
 			memoryModel: gpuMemoryModel,
@@ -123,7 +124,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 func attachConfig(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, file, quant string,
-	context int, state, enginePath string, gpu gpuIntake,
+	context int, state, enginePath, apiKeyEnv string, gpu gpuIntake,
 ) int {
 	// The trim happens once, here: both intake halves write the
 	// config's URL in the same shape — every trailing slash goes,
@@ -157,7 +158,7 @@ func attachConfig(
 		// (the club follows your engine — the one intake a no-model
 		// run carries). The same validators a full write applies.
 		if engineURL != "" {
-			note, err := repointEngineURL(enginePath, engineURL)
+			note, err := repointEngineURL(enginePath, engineURL, apiKeyEnv)
 			if err != nil {
 				log.Error("guild: attach", "err", err)
 				return 1
@@ -169,13 +170,13 @@ func attachConfig(
 		return 0
 	}
 	return attachNewModel(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, state, enginePath, gpu)
+		path, file, quant, context, state, enginePath, apiKeyEnv, gpu)
 }
 
 func attachNewModel(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, file, quant string,
-	context int, state, enginePath string, gpu gpuIntake,
+	context int, state, enginePath, apiKeyEnv string, gpu gpuIntake,
 ) int {
 	if engineURL == "" {
 		log.Error("guild: attach needs --engine-url — the guild meters an " +
@@ -188,7 +189,8 @@ func attachNewModel(
 	// one (#246). Derivation runs before the completeness
 	// refusal, so a stated context never demands a keystroke.
 	if context <= 0 {
-		noteDerivedContext(&context, engineURL, model)
+		apiKey := apiKeyFromEnv(apiKeyEnv)
+		noteDerivedContext(&context, engineURL, model, apiKey)
 	}
 	if missing := missingIntake(container, path, quant, context); missing != "" {
 		log.Error("guild: attach: a --model needs its whole intake",
@@ -207,6 +209,7 @@ func attachNewModel(
 		identity:       identity,
 		state:          state,
 		enginePath:     enginePath,
+		apiKeyEnv:      apiKeyEnv,
 	})
 	if err != nil {
 		log.Error("guild: attach", "err", err)
@@ -244,8 +247,8 @@ func missingIntake(container, path, quant string, context int) string {
 	return strings.Join(missing, ", ")
 }
 
-func noteDerivedContext(context *int, engineURL, model string) {
-	got := deriveEngineContext(engineURL, model)
+func noteDerivedContext(context *int, engineURL, model, apiKey string) {
+	got := deriveEngineContext(engineURL, model, apiKey)
 	if got.err != nil {
 		setupNote("the engine did not answer the context question: "+
 			"%v", got.err)

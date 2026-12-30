@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -68,6 +69,8 @@ type harness struct {
 	engine   *mockengine.Engine
 	srv      *httptest.Server
 	requests chan string
+	authMu   sync.Mutex
+	auth     string // the last probe's Authorization header (#153)
 }
 
 func startHarness(t *testing.T, mut func(cfg *challenge.Config)) *harness {
@@ -87,6 +90,9 @@ func startHarness(t *testing.T, mut func(cfg *challenge.Config)) *harness {
 	engineSrv := httptest.NewServer(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/v1/chat/completions" {
+				h.authMu.Lock()
+				h.auth = r.Header.Get("Authorization")
+				h.authMu.Unlock()
 				b, _ := io.ReadAll(r.Body)
 				r.Body = io.NopCloser(
 					bytes.NewReader(b),
@@ -646,4 +652,68 @@ func joinErrors(res *protocol.ChallengeResult) string {
 		}
 	}
 	return b.String()
+}
+
+// TestChallengeProbeCarriesTheEngineKey pins #153's challenge-path
+// wiring: a resolved key rides as the probe request's Authorization
+// header. A nil resolver sends no header — the optional key stays
+// optional.
+func TestChallengeProbeCarriesTheEngineKey(t *testing.T) {
+	cases := []struct {
+		name string
+		key  func(string) string
+		want string
+	}{
+		{
+			name: "a resolved key stamps the probe",
+			key:  func(string) string { return "sk-challenge" },
+			want: "Bearer sk-challenge",
+		},
+		{
+			name: "a nil resolver sends no header",
+			key:  nil,
+			want: "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := startHarness(t, func(cfg *challenge.Config) {
+				cfg.Key = tc.key
+			})
+			run(t, h, dispatch("mock-8b-q4", canaryProbe("c1")))
+			h.authMu.Lock()
+			got := h.auth
+			h.authMu.Unlock()
+			if got != tc.want {
+				t.Errorf("Authorization = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestChallengeRedirectIsRefused: an engine endpoint is a fixed
+// process. Following a redirect would carry the member's credential
+// to an endpoint nobody configured, so the probe fails with the
+// honest reason instead.
+func TestChallengeRedirectIsRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/login", http.StatusFound)
+		},
+	))
+	defer srv.Close()
+	h := startHarness(t, func(cfg *challenge.Config) {
+		cfg.Resolve = func(string) (string, bool) {
+			return srv.URL, true
+		}
+	})
+	res := run(t, h, dispatch("mock-8b-q4", canaryProbe("c1")))
+	if len(res.Probes) != 1 {
+		t.Fatalf("probes = %d, want 1", len(res.Probes))
+	}
+	if !strings.Contains(res.Probes[0].Error,
+		"the engine answered a redirect") {
+		t.Fatalf("probe error = %q, want the redirect refusal",
+			res.Probes[0].Error)
+	}
 }

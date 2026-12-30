@@ -34,10 +34,21 @@ import (
 // own, at Run: here the goal is a file a member can read and edit
 // without learning the Go types.
 type engineFile struct {
-	Identity string             `json:"identity"`
-	URL      string             `json:"url"`
-	Command  []string           `json:"command"` // refused: attach-only (#110)
-	Models   []engine.ModelSpec `json:"models"`
+	Identity string `json:"identity"`
+	URL      string `json:"url"`
+	// APIKey is the top-level engine credential (#153): the key every
+	// attached model resolves to unless it names its own. It may name
+	// an environment variable ($VAR), so the secret stays in the
+	// engine's own launcher. APIKeyFile is its file counterpart: a
+	// path whose contents are the key, trimmed of surrounding
+	// whitespace. When both stand on the same level, api_key wins.
+	// Endpoint and credential live together, here with the URL,
+	// because auth is a property of the engine process exactly like
+	// the port is.
+	APIKey     string             `json:"api_key,omitempty"`
+	APIKeyFile string             `json:"api_key_file,omitempty"`
+	Command    []string           `json:"command"` // refused: attach-only (#110)
+	Models     []engine.ModelSpec `json:"models"`
 
 	// Parallel is attach mode's engine-level concurrency (#82): the
 	// slots_free the advertisement carries when the engine speaks no
@@ -102,6 +113,156 @@ func loadEngineConfig(path string) (engineFile, error) {
 		return cfg, err
 	}
 	return cfg, nil
+}
+
+// resolveAPIKeys is the runtime half of #153's credential. It returns
+// the model list with each model's api_key resolved: the model's own
+// api_key, else its api_key_file, else the top-level api_key, else the
+// top-level api_key_file. A $VAR value is interpolated, and an unset
+// variable refuses here, at config load — the daemon cannot reach an
+// auth'd engine without the key, and a silent empty credential would
+// surface later as a confusing 401. An unreadable key file refuses the
+// same way. The on-disk engineFile keeps its raw values, so a config
+// the daemon rewrites (a delist, say) carries the variable name or the
+// file path, never the secret.
+//
+// Auth is a property of the engine process, like the port: one url,
+// one key. Two models on one url that resolve to different keys is a
+// contradictory config, and it refuses here — the endpoint probe
+// sends one credential per url, and picking whichever model the config
+// lists first would be silently order-dependent.
+func (f engineFile) resolveAPIKeys() ([]engine.ModelSpec, error) {
+	out := make([]engine.ModelSpec, len(f.Models))
+	for i, m := range f.Models {
+		key, err := f.resolveModelKey(m)
+		if err != nil {
+			return nil, fmt.Errorf("model %q: %w", m.ID, err)
+		}
+		m.APIKey = key
+		out[i] = m
+	}
+	if err := f.checkOneKeyPerURL(out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// checkOneKeyPerURL refuses two models on one url that resolve to
+// different keys. Auth is a property of the engine process, like the
+// port: one url, one key. The endpoint probe sends one credential per
+// url, so picking whichever model the config lists first would be
+// silently order-dependent.
+func (f engineFile) checkOneKeyPerURL(specs []engine.ModelSpec) error {
+	first := map[string]string{} // url -> first model on it
+	keys := map[string]string{}  // url -> the key it resolved to
+	for _, m := range specs {
+		// Group exactly as deriveEndpoints does: the model's own url,
+		// else the shared one, then trailing slashes off. The order
+		// matters only for a host-less url ("/"), which boot refuses
+		// earlier and write now refuses too, but the two must agree.
+		u := m.URL
+		if u == "" {
+			u = f.URL
+		}
+		u = strings.TrimRight(u, "/")
+		if seen, ok := first[u]; ok && keys[u] != m.APIKey {
+			return fmt.Errorf(
+				"models %q and %q share the url %q but resolve to "+
+					"different api_keys — auth is a property of the "+
+					"engine process: one url, one key",
+				seen, m.ID, u)
+		}
+		if _, ok := first[u]; !ok {
+			first[u], keys[u] = m.ID, m.APIKey
+		}
+	}
+	return nil
+}
+
+// validateAPIKeyConflicts runs the one-url-one-key check over the
+// keys that resolve in this shell, so `setup write` refuses at
+// intake the key conflicts visible in this shell. A key that does
+// not resolve here — an unset variable, an unreadable file — is left
+// out of the check rather than skipping it whole: this shell is not
+// the service's, and boot is the authority for keys this shell
+// cannot read. The residual is that a key left out here may resolve
+// in the service's environment to a value that conflicts with a
+// checked one; boot catches that at restart.
+func (f engineFile) validateAPIKeyConflicts() error {
+	specs := make([]engine.ModelSpec, 0, len(f.Models))
+	for _, m := range f.Models {
+		key, err := f.resolveModelKey(m)
+		if err != nil {
+			continue // unreadable here; boot is the authority for it
+		}
+		m.APIKey = key
+		specs = append(specs, m)
+	}
+	return f.checkOneKeyPerURL(specs)
+}
+
+// resolveModelKey resolves one model's credential. The sources are
+// tried in order: the model's own api_key, then its api_key_file, then
+// the top-level api_key, then the top-level api_key_file. api_key
+// overrides api_key_file at the same level, and the model's own source
+// overrides the top-level one. A set api_key_file is an explicit
+// choice of source: an empty file yields an empty key and does not
+// fall through to the next source.
+func (f engineFile) resolveModelKey(m engine.ModelSpec) (string, error) {
+	if m.APIKey != "" {
+		return interpolateAPIKey(m.APIKey)
+	}
+	if m.APIKeyFile != "" {
+		return readAPIKeyFile(m.APIKeyFile)
+	}
+	if f.APIKey != "" {
+		return interpolateAPIKey(f.APIKey)
+	}
+	if f.APIKeyFile != "" {
+		return readAPIKeyFile(f.APIKeyFile)
+	}
+	return "", nil
+}
+
+// readAPIKeyFile reads a key from the named file, trimming surrounding
+// whitespace so a trailing newline does not become part of the secret.
+// An unreadable file refuses the boot, like an unset variable.
+func readAPIKeyFile(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("api_key_file %q: %w", path, err)
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+// interpolateAPIKey resolves one raw api_key value. $VAR is the whole
+// interpolation: the name is everything after the $, no braces, and an
+// unset or empty variable is an error. Any other value is a literal
+// key, carried as-is.
+func interpolateAPIKey(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	if !strings.HasPrefix(raw, "$") {
+		return raw, nil
+	}
+	name := raw[1:]
+	if name == "" {
+		return "", fmt.Errorf("api_key %q names no variable", raw)
+	}
+	val, ok := os.LookupEnv(name)
+	if !ok {
+		return "", fmt.Errorf(
+			"api_key %q names the variable %s, which is unset", raw, name,
+		)
+	}
+	if val == "" {
+		return "", fmt.Errorf(
+			"api_key %q names the variable %s, which is set but empty",
+			raw, name,
+		)
+	}
+	return val, nil
 }
 
 // checkEngineHosts refuses a config url that names no host: the

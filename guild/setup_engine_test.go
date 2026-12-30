@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -79,7 +80,7 @@ func TestProbeServedReadsContext(t *testing.T) {
 		})
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
-	models, err := probeServed(srv.URL)
+	models, err := probeServed(srv.URL, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,6 +90,73 @@ func TestProbeServedReadsContext(t *testing.T) {
 	if models[0].Context != 262144 || models[1].Context != 0 ||
 		models[2].Context != 8192 {
 		t.Fatalf("contexts: %+v", models)
+	}
+}
+
+// TestProbeServedStampsAPIKey pins #153's installer half: the probe
+// carries the engine credential as an Authorization: Bearer header on
+// /v1/models, so a key-protected engine (an Olares box) answers.
+func TestProbeServedStampsAPIKey(t *testing.T) {
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			gotAuth = r.Header.Get("Authorization")
+			_, _ = w.Write([]byte(`{"data":[{"id":"a"}]}`))
+		}))
+	defer srv.Close()
+	if _, err := probeServed(srv.URL, "sk-test"); err != nil {
+		t.Fatal(err)
+	}
+	if gotAuth != "Bearer sk-test" {
+		t.Fatalf("Authorization = %q, want %q", gotAuth, "Bearer sk-test")
+	}
+}
+
+// TestProbeServedNoKeySendsNoHeader: a probe with no key sends no
+// Authorization header, so an open engine is unaffected.
+func TestProbeServedNoKeySendsNoHeader(t *testing.T) {
+	var sawAuth bool
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			sawAuth = r.Header.Get("Authorization") != ""
+			_, _ = w.Write([]byte(`{"data":[{"id":"a"}]}`))
+		}))
+	defer srv.Close()
+	if _, err := probeServed(srv.URL, ""); err != nil {
+		t.Fatal(err)
+	}
+	if sawAuth {
+		t.Fatal("a probe with no key sent an Authorization header")
+	}
+}
+
+// TestProbeServedRedirectIsRefused: the probe's client refuses a
+// redirect — an engine is a fixed process, and following one would
+// carry the member's credential to an endpoint nobody configured.
+func TestProbeServedRedirectIsRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/login", http.StatusFound)
+		},
+	))
+	defer srv.Close()
+	_, err := probeServed(srv.URL, "sk-test")
+	if err == nil || !strings.Contains(err.Error(),
+		"the engine answered a redirect") {
+		t.Fatalf("probe err = %v, want the redirect refusal", err)
+	}
+}
+
+func TestAPIKeyFromEnv(t *testing.T) {
+	if got := apiKeyFromEnv(""); got != "" {
+		t.Errorf("empty name = %q, want empty", got)
+	}
+	t.Setenv("GUILD_TEST_PROBE_KEY", "sk-from-env")
+	if got := apiKeyFromEnv("GUILD_TEST_PROBE_KEY"); got != "sk-from-env" {
+		t.Errorf("set variable = %q, want %q", got, "sk-from-env")
+	}
+	if got := apiKeyFromEnv("GUILD_TEST_PROBE_UNSET"); got != "" {
+		t.Errorf("unset variable = %q, want empty", got)
 	}
 }
 
@@ -110,7 +178,7 @@ func TestScanEnginePortsSkipsNonEngines(t *testing.T) {
 	}
 	_, found, tried, serr := scanEnginePorts(u, []int{
 		portOf(t, nonEngine.URL), portOf(t, engine.URL),
-	})
+	}, "")
 	if serr != nil {
 		t.Fatal(serr)
 	}
@@ -287,7 +355,7 @@ func TestProbeWithDiscoveryIgnoresMidBodyFailure(t *testing.T) {
 	old := commonEnginePorts
 	commonEnginePorts = []int{8000}
 	defer func() { commonEnginePorts = old }()
-	_, discovered, tried, perr := probeWithDiscovery(brokenBodyServer(t))
+	_, discovered, tried, perr := probeWithDiscovery(brokenBodyServer(t), "")
 	if perr == nil {
 		t.Fatal("the broken body answered without error")
 	}
@@ -307,12 +375,20 @@ func TestProbeWithDiscoveryIgnoresHTTPErrors(t *testing.T) {
 	old := commonEnginePorts
 	commonEnginePorts = []int{8000}
 	defer func() { commonEnginePorts = old }()
-	_, discovered, tried, perr := probeWithDiscovery(srv.URL)
+	_, discovered, tried, perr := probeWithDiscovery(srv.URL, "")
 	if perr == nil {
 		t.Fatal("the 404 answered without error")
 	}
 	if discovered != "" || len(tried) != 0 {
 		t.Fatalf("the scan fired on an HTTP error: %s %v",
 			discovered, tried)
+	}
+}
+
+// TestProbeServedRejectsMalformedURL: the probe refuses a url the
+// http client cannot even build, with the honest error.
+func TestProbeServedRejectsMalformedURL(t *testing.T) {
+	if _, err := probeServed("://not-a-url", ""); err == nil {
+		t.Fatal("a malformed url was not refused")
 	}
 }

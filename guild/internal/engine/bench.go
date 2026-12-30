@@ -108,6 +108,9 @@ func (s *Supervisor) benchmarkModel(
 		return 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if m.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+m.APIKey)
+	}
 
 	start := time.Now()
 	resp, err := s.http.Do(req)
@@ -115,6 +118,10 @@ func (s *Supervisor) benchmarkModel(
 		return 0, fmt.Errorf("benchmark request: %w", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized ||
+		resp.StatusCode == http.StatusForbidden {
+		return 0, errRefusedCredentials
+	}
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("benchmark status %s", resp.Status)
 	}

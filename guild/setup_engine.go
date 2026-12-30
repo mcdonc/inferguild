@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -37,14 +38,14 @@ type servedModel struct {
 	Context int
 }
 
-func probeServed(base string) ([]servedModel, error) {
+func probeServed(base, apiKey string) ([]servedModel, error) {
 	var doc struct {
 		Data []struct {
 			ID          string `json:"id"`
 			MaxModelLen any    `json:"max_model_len"`
 		} `json:"data"`
 	}
-	if err := setupGetJSON(base+"/v1/models", &doc); err != nil {
+	if err := setupGetJSON(base+"/v1/models", &doc, apiKey); err != nil {
 		return nil, fmt.Errorf("probe %s: %w", base+"/v1/models", err)
 	}
 	models := make([]servedModel, 0, len(doc.Data))
@@ -123,7 +124,7 @@ func isDialFailure(err error) bool {
 }
 
 func scanEnginePorts(
-	u *url.URL, ports []int,
+	u *url.URL, ports []int, apiKey string,
 ) (models []servedModel, found string, tried []int, err error) {
 	exclude := 0
 	if p, perr := strconv.Atoi(u.Port()); perr == nil {
@@ -136,13 +137,12 @@ func scanEnginePorts(
 		tried = append(tried, port)
 		// The path prefix survives the correction — an engine
 		// behind /api stays behind /api on the new port. Userinfo
-		// and query do not: the daemon speaks plain HTTP to a
-		// local engine, sends no credentials, and an engine URL
-		// carries no query.
+		// and query do not: the credential travels in a header,
+		// never the URL, and an engine URL carries no query.
 		candidate := u.Scheme + "://" +
 			net.JoinHostPort(u.Hostname(), strconv.Itoa(port)) +
 			u.EscapedPath()
-		served, perr := probeServed(candidate)
+		served, perr := probeServed(candidate, apiKey)
 		if perr == nil {
 			return served, candidate, tried, nil
 		}
@@ -151,10 +151,10 @@ func scanEnginePorts(
 		"no engine answered on %s (tried %v)", u.Hostname(), tried)
 }
 
-func probeWithDiscovery(base string) (
+func probeWithDiscovery(base, apiKey string) (
 	models []servedModel, discovered string, tried []int, err error,
 ) {
-	models, err = probeServed(base)
+	models, err = probeServed(base, apiKey)
 	if err == nil {
 		return models, "", nil, nil
 	}
@@ -162,26 +162,61 @@ func probeWithDiscovery(base string) (
 	if uerr != nil || !isLoopbackHost(u) || !isDialFailure(err) {
 		return nil, "", nil, err
 	}
-	served, found, ports, serr := scanEnginePorts(u, commonEnginePorts)
+	served, found, ports, serr := scanEnginePorts(u, commonEnginePorts, apiKey)
 	if serr != nil {
 		return nil, "", ports, err
 	}
 	return served, found, ports, nil
 }
 
-func probeProps(base string) string {
+func probeProps(base, apiKey string) string {
 	var doc struct {
 		ModelPath string `json:"model_path"`
 	}
-	if err := setupGetJSON(base+"/props", &doc); err != nil {
+	if err := setupGetJSON(base+"/props", &doc, apiKey); err != nil {
 		return ""
 	}
 	return doc.ModelPath
 }
 
-func setupGetJSON(url string, v any) error {
-	client := &http.Client{Timeout: setupProbeTimeout}
-	resp, err := client.Get(url)
+// apiKeyFromEnv resolves the engine credential named by the
+// --engine-api-key-env flag. An empty name, or a variable holding
+// nothing, yields an empty key: the probe then sends no header, which
+// is correct for an open engine.
+func apiKeyFromEnv(name string) string {
+	if name == "" {
+		return ""
+	}
+	return os.Getenv(name)
+}
+
+// noRedirect refuses a redirect on the probe's engine calls: an
+// engine is a fixed process, named by the url the member typed, and a
+// redirect means the url is wrong or a proxy fronts it. Following one
+// would carry the member's credential to an endpoint nobody
+// configured.
+func noRedirect(
+	req *http.Request, _ []*http.Request,
+) error {
+	return fmt.Errorf(
+		"the engine answered a redirect to %s — the probe needs the "+
+			"url the engine serves; a redirect is a misconfiguration",
+		req.URL)
+}
+
+func setupGetJSON(url string, v any, apiKey string) error {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	client := &http.Client{
+		Timeout:       setupProbeTimeout,
+		CheckRedirect: noRedirect,
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -320,8 +355,8 @@ type engineContext struct {
 	err      error
 }
 
-func deriveEngineContext(engineURL, model string) engineContext {
-	models, discovered, tried, err := probeWithDiscovery(engineURL)
+func deriveEngineContext(engineURL, model, apiKey string) engineContext {
+	models, discovered, tried, err := probeWithDiscovery(engineURL, apiKey)
 	if err != nil {
 		return engineContext{tried: tried, err: err}
 	}

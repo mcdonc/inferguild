@@ -37,3 +37,30 @@ func (s *Supervisor) EngineURL(model string) (string, bool) {
 	}
 	return "", false
 }
+
+// EngineKey returns the credential the engine serving model demands
+// (#153), or "" for none. It walks the same resolved map EngineURL
+// does and is gated the same way: an unverified model has no endpoint
+// and no credential. The job and challenge runners stamp a non-empty
+// answer as the engine request's Authorization header; the key never
+// goes anywhere else.
+func (s *Supervisor) EngineKey(model string) string {
+	if s.cfg.Verifier == nil {
+		// fail-closed: no verifier, no credential (the defensive
+		// floor; Run's validate refuses a config without one).
+		return ""
+	}
+	if _, _, ok := s.cfg.Verifier.Verified(model); !ok {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, ep := range s.endpoints {
+		for _, m := range ep.models {
+			if m.ID == model {
+				return m.APIKey
+			}
+		}
+	}
+	return ""
+}

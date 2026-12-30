@@ -16,7 +16,7 @@ func (s *Supervisor) effectiveEngineVersion(ctx context.Context) string {
 	current := s.engineVersion
 	s.mu.Unlock()
 	for _, ep := range s.endpoints {
-		if v, ok := s.probeEngineVersion(ctx, ep.baseURL); ok {
+		if v, ok := s.probeEngineVersion(ctx, ep.baseURL, ep.apiKey); ok {
 			return v
 		}
 	}
@@ -25,13 +25,13 @@ func (s *Supervisor) effectiveEngineVersion(ctx context.Context) string {
 
 func (s *Supervisor) probeEngineVersion(
 	ctx context.Context,
-	baseURL string,
+	baseURL, apiKey string,
 ) (string, bool) {
 	var body struct {
 		Version string `json:"version"`
 	}
 	url := strings.TrimRight(baseURL, "/") + "/version"
-	if err := s.getJSON(ctx, http.MethodGet, url, &body); err != nil ||
+	if err := s.getJSON(ctx, http.MethodGet, url, apiKey, &body); err != nil ||
 		body.Version == "" {
 		return "", false
 	}
