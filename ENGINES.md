@@ -19,7 +19,7 @@ An engine the daemon can meter speaks plain HTTP and answers:
 
 | endpoint | required | shape |
 |---|---|---|
-| `GET /health` | yes | 200 once the engine is up; the body may carry a device report (`{"device": {"name": …, "backend": …}}` — the mock's shape). The path is configurable: `health_path` in the engine config names it, and K8s-shaped engines that answer `/healthz` set it (#505) |
+| `GET /health` | yes | 200 once the engine is up; the body may carry a device report (`{"device": {"name": …, "backend": …}}` — the mock's shape). The path is configurable: `health_path` in the engine config sets it, one path for every endpoint the config probes. K8s-shaped engines that answer `/healthz` set it (#505) |
 | `POST /v1/chat/completions` | yes | OpenAI-compatible, streaming and non-streaming |
 | `GET /v1/models` | no | the ids the engine serves |
 | `GET /slots` | no | an array of slot objects with `is_processing` flags — llama-server's shape; `slots_free` is the not-processing count |

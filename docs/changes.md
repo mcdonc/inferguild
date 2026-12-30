@@ -36,9 +36,10 @@ tagged `vX.Y.Z`.
   engine config is the path the shallow probe GETs instead of the
   contract's `/health`. K8s-shaped engines that answer `/healthz`
   set it. `guild attach` and `setup write` carry `--health-path`,
-  which lands on the config, and a changed value warns. The value is
-  a bare path: it refuses at load with no leading slash, or with
-  whitespace, a query, or a fragment.
+  which the config records, and a changed value warns. The value is
+  a bare path. A run stating a bad one refuses at intake, and the
+  boot path refuses a hand-edited one: no leading slash, whitespace,
+  a control character, a query, or a fragment.
 
 ### Changed
 

@@ -70,4 +70,10 @@ func TestHealthPathLoadAndRefusals(t *testing.T) {
 		!strings.Contains(err.Error(), "bare path") {
 		t.Fatalf("err = %v, want the bare-path refusal", err)
 	}
+	if _, err := loadEngineConfig(
+		write("control.json", `"/health\u0001"`),
+	); err == nil ||
+		!strings.Contains(err.Error(), "bare path") {
+		t.Fatalf("err = %v, want the bare-path refusal", err)
+	}
 }

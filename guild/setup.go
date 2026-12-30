@@ -121,7 +121,8 @@ func newSetupWriteCmd() *cobra.Command {
 			"(#153); stored as $VAR so the secret stays out of the config")
 	cmd.Flags().String("health-path", "",
 		"the path the engine answers health on (default /health; "+
-			"K8s-shaped engines answer /healthz) (#505)")
+			"K8s-shaped engines answer /healthz); one path for every "+
+			"endpoint the config probes (#505)")
 	cmd.Flags().String("state", defaultStateDir(), "the state directory")
 	cmd.Flags().String("engine", "",
 		"the engine config path (default <state>/engine.json)")

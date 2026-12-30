@@ -196,9 +196,11 @@ guild attach \
 
 The daemon records the path as `health_path` in the engine config
 and probes it instead of `/health`. The path joins the engine's URL.
-It must start with `/` and carry no whitespace, query, or fragment.
-`setup write` carries the same flag. A re-attach run that names a
-different path replaces the recorded one and notes the change.
+It must start with `/` and carry no whitespace, control character,
+query, or fragment. One path covers every endpoint the config probes,
+including a model's own URL. `setup write` carries the same flag. A
+re-attach run that states a different path replaces the recorded one
+and notes the change.
 
 ## Start the daemon
 

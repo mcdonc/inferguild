@@ -162,7 +162,7 @@ func CheckHealthPathValue(hp string) error {
 			hp,
 		)
 	}
-	if strings.ContainsAny(hp, " \t\r\n\v\f\x00\x7f?#") {
+	if hasBadHealthPathByte(hp) {
 		return fmt.Errorf(
 			"health_path %q carries whitespace, a control character, "+
 				"a query, or a fragment — the probe sends a bare path",
@@ -170,6 +170,19 @@ func CheckHealthPathValue(hp string) error {
 		)
 	}
 	return nil
+}
+
+// hasBadHealthPathByte scans one health path for the shapes the
+// probe cannot send: every C0 control and space, DEL, and the query
+// and fragment delimiters.
+func hasBadHealthPathByte(hp string) bool {
+	for i := 0; i < len(hp); i++ {
+		b := hp[i]
+		if b <= 0x20 || b == 0x7f || b == '?' || b == '#' {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Config) validateModels() error {
