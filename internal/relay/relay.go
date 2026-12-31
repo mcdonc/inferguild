@@ -45,6 +45,12 @@ import (
 // raw JSON), so 512 KiB bounds the frame with room for the envelope.
 const maxRequestBody = 512 << 10
 
+// sendTimeout bounds one relay write to a node: job.start before
+// the stream, and job.cancel on the way out. A node that accepts
+// the connection and stops reading cannot hold the relay past
+// this bound (#508).
+const sendTimeout = 10 * time.Second
+
 // defaultMaxAttempts is the dispatch budget: the first node, plus
 // one reroute after a job.reject (§5) or a stale pick.
 const defaultMaxAttempts = 2
@@ -487,7 +493,8 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 			"assurance",
 			rung,
 		)
-		err := r.hub.Send(nodeID, &protocol.JobStart{
+		sendCtx, sendCancel := context.WithTimeout(req.Context(), sendTimeout)
+		err := r.hub.Send(sendCtx, nodeID, &protocol.JobStart{
 			Envelope: protocol.Envelope{
 				V: protocol.Version, Type: protocol.TypeJobStart,
 				MID: r.nextID("rl_"), TS: r.cfg.Now().UTC(),
@@ -496,6 +503,7 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 			Model:   model,
 			Request: creq,
 		})
+		sendCancel()
 		if err != nil {
 			// The pick was stale — the node died or reconnected
 			// between snapshot and send. Same remedy as a reject.
@@ -635,7 +643,11 @@ func (r *Relay) clientGone(j *job, rep *protocol.UsageReport) outcome {
 }
 
 func (r *Relay) cancelAtNode(j *job) {
-	_ = r.hub.Send(j.nodeID, &protocol.JobCancel{
+	// Fire-and-forget, but bounded: the client is gone, so the
+	// request context is useless — a fresh one carries the bound.
+	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+	defer cancel()
+	_ = r.hub.Send(ctx, j.nodeID, &protocol.JobCancel{
 		Envelope: protocol.Envelope{
 			V: protocol.Version, Type: protocol.TypeJobCancel,
 			MID: r.nextID("rl_"), TS: r.cfg.Now().UTC(),

@@ -187,11 +187,11 @@ type heldCatalog struct {
 	relOnce sync.Once
 }
 
-func newHeldCatalog(v int) *heldCatalog {
+func newHeldCatalog() *heldCatalog {
 	return &heldCatalog{
-		version: v,
+		version: 1,
 		sig:     "ed25519:held-sig",
-		cat:     newFakeCatalog(v).cat,
+		cat:     newFakeCatalog(1).cat,
 		parked:  make(chan struct{}),
 		release: make(chan struct{}),
 	}
@@ -251,7 +251,7 @@ func (h *heldCatalog) waitParked(t *testing.T) {
 // The handshake re-reads the catalog once it is publishable and
 // sends the newer version itself.
 func TestHandshakeCatchesUpConcurrentPublish(t *testing.T) {
-	held := newHeldCatalog(1)
+	held := newHeldCatalog()
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.Catalog = held
 	})

@@ -27,7 +27,9 @@ func newFakeHub(nodes ...hub.Node) *fakeHub {
 	}
 }
 
-func (f *fakeHub) Send(nodeID string, msg protocol.Message) error {
+func (f *fakeHub) Send(
+	_ context.Context, nodeID string, msg protocol.Message,
+) error {
 	d, ok := msg.(*protocol.ChallengeDispatch)
 	if !ok {
 		panic("fakeHub asked to send a non-dispatch frame")
@@ -547,7 +549,7 @@ func TestTickSkipsEmptyAndDuplicateSlots(t *testing.T) {
 // failingHub refuses every send.
 type failingHub struct{ nodes []hub.Node }
 
-func (failingHub) Send(string, protocol.Message) error {
+func (failingHub) Send(context.Context, string, protocol.Message) error {
 	return errors.New("dispatch refused")
 }
 func (f failingHub) Nodes() []hub.Node { return f.nodes }

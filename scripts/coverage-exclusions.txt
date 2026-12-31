@@ -123,7 +123,7 @@ internal/mail/mail.go:/return "0"/
 # messages carry no floats for the marshal to refuse. The race
 # windows between the buffered writes cannot be landed
 # deterministically.
-internal/hub/session.go:/s\.send\(welcome\)/
+internal/hub/session.go:/s\.send\(s\.ctx, welcome\)/
 internal/hub/session.go:/Catalog:        body/
 internal/hub/session.go:/b, err := protocol\.Marshal\(msg\)/
 # hub: the identity mint's rand never fails.

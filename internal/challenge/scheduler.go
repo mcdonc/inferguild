@@ -20,13 +20,17 @@ import (
 const (
 	DefaultInterval    = time.Hour
 	DefaultRotateEvery = 24 * time.Hour
+	// sendTimeout bounds one dispatch write: a node that accepts
+	// the connection and stops reading cannot hold the tick past
+	// this bound (#508).
+	sendTimeout = 10 * time.Second
 )
 
 // Hub is the scheduler's view of the node registry (§1): dispatch a
 // frame to one node's live session, read every node's snapshot.
 // *hub.Hub satisfies it.
 type Hub interface {
-	Send(nodeID string, msg protocol.Message) error
+	Send(ctx context.Context, nodeID string, msg protocol.Message) error
 	Nodes() []hub.Node
 }
 
@@ -249,7 +253,9 @@ func (s *Scheduler) dispatchIfDue(
 		V: protocol.Version, Type: protocol.TypeChallengeDispatch,
 		MID: s.nextMID(), TS: now.UTC(),
 	}
-	if err := s.hub.Send(nodeID, &d); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+	defer cancel()
+	if err := s.hub.Send(ctx, nodeID, &d); err != nil {
 		s.log.Debug(
 			"challenge dispatch failed",
 			"node_id",
