@@ -70,6 +70,7 @@ func TestBootBlock(t *testing.T) {
 	t.Run("every mounted surface gets its own line", func(t *testing.T) {
 		cfg := serverCfg{
 			ledgerPath:     "/var/lib/guildhall/ledger.db",
+			catalogPath:    "/var/lib/guildhall/catalog.json",
 			nodeTokensPath: "/var/lib/guildhall/tokens.json",
 			inv: inviteCfg{sponsorPct: 10, cosignerPct: 50,
 				sponsorWait:  90 * 24 * time.Hour,

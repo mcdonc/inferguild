@@ -233,9 +233,23 @@ func blessingMail(
 func warnDoorbellWithoutQueue(
 	fm *founderMail,
 	pq *proposalQueue,
+	cosignLive bool,
 	log *slog.Logger,
 ) {
 	if fm == nil || pq != nil {
+		return
+	}
+	// The cosign doorbell (#517) rides the invitation surface,
+	// not the proposal queue: a hall with the surface mounted
+	// still mails its drafts, and the warning must not claim
+	// otherwise.
+	if cosignLive {
+		log.Warn(
+			"founder mail is on but no proposal queue is mounted — " +
+				"blessing notices and verdict mail need --ledger and " +
+				"--catalog; the cosign mail still sends over the " +
+				"invitation surface",
+		)
 		return
 	}
 	log.Warn(
