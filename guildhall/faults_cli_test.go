@@ -171,9 +171,13 @@ func TestMemberListSurvivesAFaultedFacts(t *testing.T) {
 		"UPDATE members SET created = 'never' WHERE name = 'ada'"); err != nil {
 		t.Fatal(err)
 	}
-	if code, _, _ := execGuildhall(t, "member", "list",
-		"--ledger", path); code != 1 {
+	code, _, errOut := execGuildhall(t, "member", "list",
+		"--ledger", path)
+	if code != 1 {
 		t.Fatalf("facts fault: code %d, want 1", code)
+	}
+	if !strings.Contains(errOut, "reading member facts") {
+		t.Errorf("facts fault: stderr lacks the facts-read refusal: %s", errOut)
 	}
 }
 

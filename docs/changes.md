@@ -78,8 +78,8 @@ tagged `vX.Y.Z`.
 
 - `guildhall member list` shows the founding cohort (#516). A member
   whose elevation mark is set carries a trailing `founding cohort`
-  tag. The rest of the line is unchanged. The founder reads the
-  cohort from the CLI instead of querying the ledger.
+  tag. The rest of the line is unchanged. The cohort was visible
+  only in the ledger before this.
 
 ### Removed
 
