@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -27,6 +28,37 @@ import (
 	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
+
+// TestMain holds the binary's SIGTERM drain (#535). The shutdown
+// tests below signal this process's own PID through stopServe, and
+// a signal that lands when no other handler is registered would
+// take the default disposition and kill the whole test binary —
+// the CI signature is a bare "signal: terminated" with no FAIL
+// line. The drain is registered before any test runs and never
+// stopped, so a handler is present for the binary's whole life:
+// the worst a mistimed signal can do is fail the test that sent
+// it. SIGINT is deliberately left undrained, so Ctrl-C still
+// stops a hung run.
+func TestMain(m *testing.M) {
+	drain := make(chan os.Signal, 1)
+	signal.Notify(drain, syscall.SIGTERM)
+	os.Exit(m.Run())
+}
+
+// TestStraySIGTERMIsAbsorbed pins the drain's contract: a
+// SIGTERM delivered while no daemon is running must land on
+// TestMain's channel, not on the default disposition. Without
+// the drain this test kills the whole binary, so its passing is
+// the proof the class is gone.
+func TestStraySIGTERMIsAbsorbed(t *testing.T) {
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	// Surviving past the send is the assertion: without a drain
+	// the default disposition kills the process outright, well
+	// inside this window.
+	time.Sleep(200 * time.Millisecond)
+}
 
 // serveStack is a full daemon boot: a mock engine, a hub hall, and
 // a state dir wired for one `guild serve` run.
