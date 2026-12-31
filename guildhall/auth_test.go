@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -233,6 +234,21 @@ func TestAuthedBootWithoutSeedsBoots(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("unkeyed /v1/models = %d, want 401", resp.StatusCode)
+	}
+	// Stop the daemon like the shutdown tests do (#529): a
+	// runServer left serving holds the process's signal handler,
+	// and every later self-signal would start a second, concurrent
+	// shutdown instead of reaching only its own daemon.
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit %d, want 0", code)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the daemon never exited on SIGTERM")
 	}
 }
 
