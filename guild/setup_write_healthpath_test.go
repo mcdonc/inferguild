@@ -101,7 +101,7 @@ func TestRepointHealthPath(t *testing.T) {
 	}))
 
 	note, err := repointEngineURL(
-		cfgPath, "http://127.0.0.1:8000", "", "/health",
+		cfgPath, "http://127.0.0.1:8000", "", "/health", 0,
 	)
 	if err != nil {
 		t.Fatalf("repoint: %v", err)
@@ -114,7 +114,7 @@ func TestRepointHealthPath(t *testing.T) {
 		t.Fatalf("health_path = %q, want /health", cfg.HealthPath)
 	}
 
-	note, err = repointEngineURL(cfgPath, "http://127.0.0.1:8000", "", "")
+	note, err = repointEngineURL(cfgPath, "http://127.0.0.1:8000", "", "", 0)
 	if err != nil {
 		t.Fatalf("repoint: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestRepointHealthPath(t *testing.T) {
 	// A re-point stating a bad path refuses the same way the
 	// write does, at intake.
 	if _, err := repointEngineURL(
-		cfgPath, "http://127.0.0.1:8000", "", "healthz",
+		cfgPath, "http://127.0.0.1:8000", "", "healthz", 0,
 	); err == nil || !strings.Contains(err.Error(), "no leading slash") {
 		t.Fatalf("err = %v, want the no-leading-slash refusal", err)
 	}

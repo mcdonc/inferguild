@@ -147,6 +147,15 @@ The installer flags:
   existing config's identity, else `attached`. The label's first
   word is the family the advertisement carries (#83). Name the
   engine when you know it.
+- `--parallel N` states the engine's concurrency: the slots it
+  truly runs at once. Radiance and vLLM call the number
+  `max-num-seqs`; llama-server calls it `--parallel`. Never state
+  the request count the engine accepts before refusing (#382).
+  The daemon gates jobs on the number (#381). `guild attach` and
+  `setup write` both record it, and an unset flag keeps the
+  standing value. A no-model attach run changes it on a standing
+  config and names the restart that applies it. The daemon reads
+  engine.json at boot.
 
 Each distinct URL is probed on its own. Ids sharing a URL share its
 slot counts. The first URL whose health answer carries a device

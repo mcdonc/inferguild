@@ -88,8 +88,18 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 	enginePath, _ := cmd.Flags().GetString("engine")
 	healthPath, _ := cmd.Flags().GetString("health-path")
 	apiKeyEnv, _ := cmd.Flags().GetString("engine-api-key-env")
+	parallel, _ := cmd.Flags().GetInt("parallel")
 	if id == "" {
 		setupNote("write needs --id")
+		return 2
+	}
+	// A stated zero is the member's typo, not an absent flag: the
+	// concurrency is a slot count, and a gate of none turns away
+	// every job. The refusal lands here, at intake, where the run's
+	// own flag is named (#531).
+	if cmd.Flags().Changed("parallel") && parallel < 1 {
+		setupNote("--parallel %d is less than one — the engine's "+
+			"running concurrency is at least one slot (#382)", parallel)
 		return 2
 	}
 	if enginePath == "" {
@@ -113,6 +123,7 @@ func runSetupWrite(cmd *cobra.Command, args []string) int {
 		enginePath:     enginePath,
 		healthPath:     healthPath,
 		apiKeyEnv:      apiKeyEnv,
+		parallel:       parallel,
 	})
 	if err != nil {
 		setupPrint(struct {
@@ -146,6 +157,12 @@ type writeInput struct {
 	// /healthz on the K8s-shaped engines. Empty states nothing, so a
 	// standing value in the config is kept.
 	healthPath string
+	// parallel is the --parallel flag (#531): the engine's claimed
+	// concurrency when it speaks no /slots (#82), the number the
+	// daemon gates jobs on (#381). Zero states nothing, so a standing
+	// value in the config is kept; a negative is the caller's typo
+	// and refuses at intake.
+	parallel int
 	// apiKeyEnv names the environment variable holding the engine's
 	// API key (#153). writeConfig records it as the config's
 	// $-form api_key, so the secret stays out of the file. Empty
@@ -298,11 +315,14 @@ func recordAPIKeyEnv(
 // read, the change note, the boot-path validation, and the atomic
 // write are write's own — one pipeline, so a re-point cannot
 // drift from a write. An --engine-api-key-env flag on the run
-// replaces the recorded credential the same way write's does, and an
+// replaces the recorded credential the same way write's does, an
 // --health-path flag replaces the recorded health path the same way
-// (#505).
+// (#505), and a --parallel flag replaces the recorded concurrency
+// the same way (#531) — its change note names the restart that
+// applies it, for the daemon reads the config at boot and no
+// control verb reloads it.
 func repointEngineURL(
-	enginePath, url, apiKeyEnv, healthPath string,
+	enginePath, url, apiKeyEnv, healthPath string, parallel int,
 ) (string, error) {
 	cfg, err := readOrEmptyConfig(enginePath)
 	if err != nil {
@@ -310,7 +330,10 @@ func repointEngineURL(
 	}
 	res := &setupWriteResult{}
 	old := cfg.URL
-	if old != "" && old != url {
+	// The drop is the url re-point's own move: a run that states
+	// no URL (a credential, a health path, or a parallel alone)
+	// re-points nothing, so every model keeps its lane.
+	if url != "" && old != "" && old != url {
 		dropped := dropResolvedTo(cfg, old)
 		if len(cfg.Models) == 0 {
 			return "", fmt.Errorf(
@@ -330,6 +353,18 @@ func repointEngineURL(
 	recordAPIKeyEnv(cfg, apiKeyEnv, res)
 	if err := applyHealthPathValue(cfg, healthPath, res); err != nil {
 		return "", err
+	}
+	before := cfg.Parallel
+	if err := applyParallelValue(cfg, parallel, res); err != nil {
+		return "", err
+	}
+	// The restart note rides only a parallel that moved: the gate
+	// is the daemon's own state, and no control verb reloads the
+	// config, so the member's restart is the change's second half.
+	if cfg.Parallel != before {
+		res.Warnings = append(res.Warnings,
+			"the daemon reads engine.json at boot — restart it to "+
+				"gate on the new parallel")
 	}
 	note := strings.Join(res.Warnings, "; ")
 	if err := validateBootPath(cfg, enginePath); err != nil {
@@ -464,11 +499,12 @@ func applyHealthPathValue(
 }
 
 // applyIntakeOverrides applies this run's override intake to the
-// config: the appliance lane's gpu (#481) and the health path
-// (#505). Each empty input keeps the standing value; each stated
-// one replaces its own. A stated value the probe cannot send
-// refuses here, at intake, where the member's own typo is named —
-// not later at the boot path's validation, where it would read as a
+// config: the appliance lane's gpu (#481), the health path
+// (#505), and the parallel (#531). Each empty input keeps the
+// standing value; each stated one replaces its own. A stated
+// value the probe cannot send, or a negative slot count, refuses
+// here, at intake, where the member's own typo is named — not
+// later at the boot path's validation, where it would read as a
 // hand-edited file's.
 func applyIntakeOverrides(
 	in writeInput, cfg *engineFile, res *setupWriteResult,
@@ -476,7 +512,41 @@ func applyIntakeOverrides(
 	if err := applyGPUOverride(in, cfg); err != nil {
 		return err
 	}
-	return applyHealthPathValue(cfg, in.healthPath, res)
+	if err := applyHealthPathValue(cfg, in.healthPath, res); err != nil {
+		return err
+	}
+	return applyParallelValue(cfg, in.parallel, res)
+}
+
+// applyParallelValue is the write half and the re-point's half of
+// #531: record the stated concurrency, note a set and a change.
+// The number is the member's claim, never a probe's (#382), so
+// intake judges only its shape: a negative refuses here, where
+// the run's own flag is named — not at the boot path's
+// validation, where it would read as a hand-edited file's.
+func applyParallelValue(
+	cfg *engineFile, parallel int, res *setupWriteResult,
+) error {
+	if parallel == 0 {
+		return nil
+	}
+	if parallel < 0 {
+		return fmt.Errorf(
+			"--parallel %d is negative — the engine's running "+
+				"concurrency is a positive slot count (#382)",
+			parallel)
+	}
+	switch {
+	case cfg.Parallel == 0:
+		res.Warnings = append(res.Warnings,
+			fmt.Sprintf("parallel set: %d", parallel))
+	case cfg.Parallel != parallel:
+		res.Warnings = append(res.Warnings,
+			fmt.Sprintf("parallel changed: %d -> %d",
+				cfg.Parallel, parallel))
+	}
+	cfg.Parallel = parallel
+	return nil
 }
 
 // applyGPUOverride writes this run's gpu override flags into the

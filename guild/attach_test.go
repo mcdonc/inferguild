@@ -210,6 +210,75 @@ func TestAttachRefusesBadHealthPath(t *testing.T) {
 	}
 }
 
+// TestAttachParallelFlagLands pins #531's attach intake: a
+// --parallel flag lands on the written engine.json, stating the
+// concurrency an engine that speaks no /slots never reports
+// itself.
+func TestAttachParallelFlagLands(t *testing.T) {
+	e := newAttachEnv(t)
+	if code, errOut := e.run(t, "--parallel", "4"); code != 0 {
+		t.Fatalf("attach: exit %d: %s", code, errOut)
+	}
+	cfg, err := loadEngineConfig(filepath.Join(e.state, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Parallel != 4 {
+		t.Errorf("parallel = %d, want 4", cfg.Parallel)
+	}
+}
+
+// TestAttachNoModelParallelChangesStandingConfig pins #531's
+// re-point half through the CLI: a no-model run stating only
+// --parallel changes the standing config's value, notes the
+// change, and names the restart that applies it. No --engine-url
+// is stated, so the URL and the models keep their lanes.
+func TestAttachNoModelParallelChangesStandingConfig(t *testing.T) {
+	e := newAttachEnv(t)
+	if code, errOut := e.run(t, "--parallel", "2"); code != 0 {
+		t.Fatalf("attach: exit %d: %s", code, errOut)
+	}
+	code, _, errOut := execGuild(t, "attach",
+		"--hall", e.hall.srv.URL,
+		"--parallel", "5",
+		"--state", e.state,
+		"--engine", filepath.Join(e.state, "engine.json"))
+	if code != 0 {
+		t.Fatalf("the parallel re-run: exit %d, stderr %s", code, errOut)
+	}
+	if !strings.Contains(errOut, "parallel changed: 2 -> 5") {
+		t.Errorf("the re-run did not note the change: %s", errOut)
+	}
+	if !strings.Contains(errOut, "restart") {
+		t.Errorf("the re-run did not name the restart: %s", errOut)
+	}
+	cfg := readEngineFile(t, e)
+	if cfg.Parallel != 5 {
+		t.Fatalf("parallel = %d, want 5", cfg.Parallel)
+	}
+	if cfg.URL == "" || len(cfg.Models) != 1 {
+		t.Fatalf("the parallel-only run moved the config: %+v", cfg)
+	}
+}
+
+// TestAttachRefusesParallelLessThanOne pins #531's intake
+// refusal: --parallel 0 is a stated nothing, not an absent flag,
+// and it refuses at intake with the member's typo named — before
+// any config is written.
+func TestAttachRefusesParallelLessThanOne(t *testing.T) {
+	e := newAttachEnv(t)
+	code, errOut := e.run(t, "--parallel", "0")
+	if code != 2 {
+		t.Fatalf("attach --parallel 0: exit %d, stderr %s", code, errOut)
+	}
+	if !strings.Contains(errOut, "less than one") {
+		t.Errorf("stderr = %q, want the less-than-one refusal", errOut)
+	}
+	if _, err := os.Stat(filepath.Join(e.state, "engine.json")); err == nil {
+		t.Errorf("the refused run wrote a config")
+	}
+}
+
 func TestAttachFileFlagLands(t *testing.T) {
 	e := newAttachEnv(t)
 	code, errOut := e.run(t, "--file", "new-model.gguf")
