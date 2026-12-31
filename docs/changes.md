@@ -92,6 +92,18 @@ tagged `vX.Y.Z`.
   tag. The rest of the line is unchanged. The cohort was visible
   only in the ledger before this.
 
+- The `--parallel` flag on `guild attach` and `setup write`
+  (#531): a member states the engine's concurrency at intake,
+  the number the daemon gates jobs on when the engine speaks no
+  `/slots` (#82, #381), instead of hand-editing engine.json. A
+  stated value replaces the standing one and notes the change.
+  An absent flag keeps it. A replaced value also names the
+  restart that applies it: the daemon reads engine.json at boot.
+  A value below one refuses at intake. A no-model attach run now
+  reaches the re-point pipeline when it states any engine-level
+  fact, not only a URL. A health path or a credential alone
+  lands on the config too.
+
 - An attach-mode engine config that omits `parallel` advertises two
   slots instead of one (#526). The fallback reads the absent field
   as 2, the number #382 settled on for engines that speak no

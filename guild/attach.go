@@ -77,6 +77,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	gpuVRAM, _ := cmd.Flags().GetInt("gpu-vram")
 	apiKeyEnv, _ := cmd.Flags().GetString("engine-api-key-env")
 	healthPath, _ := cmd.Flags().GetString("health-path")
+	parallel, _ := cmd.Flags().GetInt("parallel")
 	hall, _ := cmd.Flags().GetString("hall")
 	if enginePath == "" {
 		enginePath = filepath.Join(state, "engine.json")
@@ -93,7 +94,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 
 	if code := attachConfig(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, state, enginePath, apiKeyEnv,
+		path, file, quant, context, parallel, state, enginePath, apiKeyEnv,
 		healthPath, gpuIntake{
 			name:        gpuName,
 			backend:     gpuBackend,
@@ -126,7 +127,7 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 func attachConfig(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, file, quant string,
-	context int, state, enginePath, apiKeyEnv, healthPath string,
+	context, parallel int, state, enginePath, apiKeyEnv, healthPath string,
 	gpu gpuIntake,
 ) int {
 	// The trim happens once, here: both intake halves write the
@@ -145,6 +146,18 @@ func attachConfig(
 		_ = cmd.Usage()
 		return 2
 	}
+	// A stated zero is the member's typo, not an absent flag: the
+	// concurrency is a slot count, and a gate of none turns away
+	// every job (#531). The refusal lands here, at intake, where
+	// the run's own flag is named.
+	if cmd.Flags().Changed("parallel") && parallel < 1 {
+		log.Error(fmt.Sprintf(
+			"guild: attach: --parallel %d is less than one — the "+
+				"engine's running concurrency is at least one slot (#382)",
+			parallel))
+		_ = cmd.Usage()
+		return 2
+	}
 	if model != "" && identity == "" {
 		if _, err := os.Stat(enginePath); err != nil {
 			identity = "attached"
@@ -157,31 +170,44 @@ func attachConfig(
 			_ = cmd.Usage()
 			return 2
 		}
-		// The re-point: a new --engine-url over a kept config
-		// (the club follows your engine — the one intake a no-model
-		// run carries). The same validators a full write applies.
-		if engineURL != "" {
-			note, err := repointEngineURL(enginePath, engineURL, apiKeyEnv,
-				healthPath)
-			if err != nil {
-				log.Error("guild: attach", "err", err)
-				return 1
-			}
-			if note != "" {
-				setupNote("%s", note)
-			}
-		}
-		return 0
+		return attachRepoint(log, enginePath, engineURL, apiKeyEnv,
+			healthPath, parallel)
 	}
 	return attachNewModel(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, state, enginePath, apiKeyEnv,
+		path, file, quant, context, parallel, state, enginePath, apiKeyEnv,
 		healthPath, gpu)
+}
+
+// attachRepoint runs the no-model half of the config intake: the
+// engine-level edit over a kept config. A new --engine-url is the
+// club-follows-your-engine move, the one that drops the old URL's
+// models (#394). A credential, a health path (#505), and a
+// parallel (#531) ride the same pipeline, each unstated fact
+// keeping its standing value. The same validators a full write
+// applies.
+func attachRepoint(
+	log *slog.Logger, enginePath, engineURL, apiKeyEnv, healthPath string,
+	parallel int,
+) int {
+	if engineURL != "" || apiKeyEnv != "" ||
+		healthPath != "" || parallel > 0 {
+		note, err := repointEngineURL(enginePath, engineURL, apiKeyEnv,
+			healthPath, parallel)
+		if err != nil {
+			log.Error("guild: attach", "err", err)
+			return 1
+		}
+		if note != "" {
+			setupNote("%s", note)
+		}
+	}
+	return 0
 }
 
 func attachNewModel(
 	cmd *cobra.Command, log *slog.Logger,
 	model, engineURL, identity, container, path, file, quant string,
-	context int, state, enginePath, apiKeyEnv, healthPath string,
+	context, parallel int, state, enginePath, apiKeyEnv, healthPath string,
 	gpu gpuIntake,
 ) int {
 	if engineURL == "" {
@@ -217,6 +243,7 @@ func attachNewModel(
 		enginePath:     enginePath,
 		healthPath:     healthPath,
 		apiKeyEnv:      apiKeyEnv,
+		parallel:       parallel,
 	})
 	if err != nil {
 		log.Error("guild: attach", "err", err)

@@ -235,6 +235,12 @@ fresh identity even when one stands.`,
 		"the path the engine answers health on (default /health; "+
 			"K8s-shaped engines answer /healthz); one path for every "+
 			"endpoint the config probes (#505)")
+	cmd.Flags().Int("parallel", 0,
+		"the engine's concurrency when it speaks no /slots (#82) — the "+
+			"running number: max-num-seqs on vLLM and Radiance, "+
+			"llama-server's --parallel, never the request-queue "+
+			"acceptance (#382); the daemon gates jobs on it (#381); "+
+			"unset keeps the standing value (the default is two, #526)")
 	cmd.Flags().String("model", "",
 		"the model this engine serves (one per run; the config keeps "+
 			"prior models)")

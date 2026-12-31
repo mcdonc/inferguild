@@ -111,7 +111,7 @@ func TestRepointRecordsAPIKeyEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := repointEngineURL(
-		cfgPath, "http://new:9000", "GUILD_TEST_REPOINT_KEY", "",
+		cfgPath, "http://new:9000", "GUILD_TEST_REPOINT_KEY", "", 0,
 	); err != nil {
 		t.Fatalf("repoint: %v", err)
 	}
