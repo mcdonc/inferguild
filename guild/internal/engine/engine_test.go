@@ -435,8 +435,33 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 			)
 		}
 	})
-	t.Run("default is one slot", func(t *testing.T) {
+	t.Run("default is two slots", func(t *testing.T) {
 		s := engine.New(urlConfig(noSlots.URL))
+		stop, _ := runSupervisor(t, s)
+		defer stop()
+		testutil.Poll(t, "active without /slots", 2*time.Second, func() bool {
+			return stateIs(s, protocol.NodeStateActive)
+		})
+		c := s.Capacity()
+		if len(c.Models) != 1 || c.Models[0].SlotsFree != 2 {
+			t.Errorf(
+				"models = %+v, want %s with 2 slots (no concurrency configured; #526)",
+				c.Models,
+				testModel,
+			)
+		}
+		if pools, _ := s.Slots(); pools[noSlots.URL] != 2 {
+			t.Errorf(
+				"pools[%s] = %d, want 2 — the same default sizes the gate",
+				noSlots.URL,
+				pools[noSlots.URL],
+			)
+		}
+	})
+	t.Run("explicit one slot stays one", func(t *testing.T) {
+		cfg := urlConfig(noSlots.URL)
+		cfg.Parallel = 1
+		s := engine.New(cfg)
 		stop, _ := runSupervisor(t, s)
 		defer stop()
 		testutil.Poll(t, "active without /slots", 2*time.Second, func() bool {
@@ -445,7 +470,7 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 		c := s.Capacity()
 		if len(c.Models) != 1 || c.Models[0].SlotsFree != 1 {
 			t.Errorf(
-				"models = %+v, want %s with 1 slot (no concurrency configured)",
+				"models = %+v, want %s with 1 slot (the explicit pin)",
 				c.Models,
 				testModel,
 			)

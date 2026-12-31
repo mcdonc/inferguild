@@ -257,13 +257,16 @@ in
       default = 1;
       description = ''
         The engine-level concurrency (#82): the slots_free every
-        model advertises when the engine speaks no /slots. One, the
-        honest default, never zero. Size it to the engine's running
-        concurrency, not its request-queue acceptance (#382):
-        Radiance and vLLM call the running number max-num-seqs,
-        llama-server --parallel. The daemon gates jobs on the same
-        number (#381): work beyond it is turned away, and the hall
-        routes it elsewhere when it can.
+        model advertises when the engine speaks no /slots. The
+        module writes the field into the engine config. The daemon
+        reads zero as its own default of two (#526) and refuses a
+        negative. One, never zero: the cautious floor when the
+        engine's concurrency is unknown. Size it to the engine's
+        running concurrency, not its request-queue acceptance
+        (#382): Radiance and vLLM call the running number
+        max-num-seqs, llama-server --parallel. The daemon gates
+        jobs on the same number (#381): work beyond it is turned
+        away, and the hall routes it elsewhere when it can.
       '';
     };
 

@@ -61,8 +61,9 @@ type engineFile struct {
 	// Parallel is attach mode's engine-level concurrency (#82): the
 	// slots_free the advertisement carries when the engine speaks no
 	// /slots (vLLM has no such endpoint). Optional; the default is
-	// one slot. A command-mode config must not set it — there each
-	// child sizes itself with its model's parallel.
+	// two slots (#526, matching #382's resolution). A command-mode
+	// config must not set it — there each child sizes itself with
+	// its model's parallel.
 	Parallel int `json:"parallel"`
 
 	// PauseDrainS is the pause effects' in-flight grace period;

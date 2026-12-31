@@ -224,19 +224,21 @@ pinned key. Run the daemon under systemd so it starts at boot.
 
 ## How much the daemon takes
 
-The daemon takes at most as many jobs at once as your engine can
-truly run. The rest are turned away. The hall routes them to
-another machine when one serves the same model, and otherwise the
-client is told to retry later.
+The daemon takes at most as many jobs at once as your engine
+reports it can run. The rest are turned away. The hall routes
+them to another machine when one serves the same model, and
+otherwise the client is told to retry later.
 
 Your engine's running concurrency is the number. Radiance and
 vLLM call it `max-num-seqs`. llama-server calls it `--parallel`.
 The setup verbs write it into the engine config as `parallel`.
 When your engine reports its own slots, the daemon reads that
-instead. One engine process is the common shape. There the daemon
-never over-sends it. With several processes, each process gets
-its own limit. A burst on one model can spend only that
-process's count.
+instead. When the engine reports none and the config sets no
+`parallel`, the daemon advertises two slots. An engine that runs
+one sequence can pin `parallel: 1`. One engine process is the
+common shape. There the daemon never over-sends it. With several
+processes, each process gets its own limit. A burst on one model
+can spend only that process's count.
 
 ## Pause and resume
 
