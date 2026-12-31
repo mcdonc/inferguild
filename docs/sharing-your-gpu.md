@@ -231,12 +231,11 @@ otherwise the client is told to retry later.
 
 Your engine's running concurrency is the number. Radiance and
 vLLM call it `max-num-seqs`. llama-server calls it `--parallel`.
-State it at attach with `guild attach --parallel N`. The write
-path records it in the engine config as `parallel`. To change it
-later, run attach again with no `--model`: `guild attach
---parallel N` over a standing config. The run notes the change.
-The daemon reads the config at boot. Restart it for the new
-number to gate. When your engine reports its own slots, the
+State it at attach with `guild attach --parallel N`. The command
+records it in the engine config as `parallel`. To change it
+later, run attach again with no `--model`. The run notes the
+change. The daemon reads the config at boot. Restart it for the
+new number to gate. When your engine reports its own slots, the
 daemon reads that instead. When the engine reports none and the
 config sets no `parallel`, the daemon advertises two slots. An
 engine that runs one sequence can pin `parallel: 1`. One engine

@@ -261,6 +261,86 @@ func TestAttachNoModelParallelChangesStandingConfig(t *testing.T) {
 	}
 }
 
+// TestAttachNoModelHealthPathAlone pins the re-point trigger's
+// widened facts: a no-model run stating only --health-path reaches
+// the re-point pipeline and lands the path on the standing
+// config. Before #531 the pipeline ran only when --engine-url was
+// stated, so a health path alone touched nothing.
+func TestAttachNoModelHealthPathAlone(t *testing.T) {
+	e := newAttachEnv(t)
+	if code, errOut := e.run(t); code != 0 {
+		t.Fatalf("attach: exit %d: %s", code, errOut)
+	}
+	code, _, errOut := execGuild(t, "attach",
+		"--hall", e.hall.srv.URL,
+		"--health-path", "/healthz",
+		"--state", e.state,
+		"--engine", filepath.Join(e.state, "engine.json"))
+	if code != 0 {
+		t.Fatalf("the health-path re-run: exit %d, stderr %s", code, errOut)
+	}
+	cfg := readEngineFile(t, e)
+	if cfg.HealthPath != "/healthz" {
+		t.Fatalf("health_path = %q, want /healthz", cfg.HealthPath)
+	}
+	if cfg.URL == "" || len(cfg.Models) != 1 {
+		t.Fatalf("the health-path-only run moved the config: %+v", cfg)
+	}
+}
+
+// TestAttachNoModelAPIKeyEnvAlone pins the same widening for the
+// credential: a no-model run stating only --engine-api-key-env
+// records the $VAR form on the standing config, the secret
+// staying out of the file.
+func TestAttachNoModelAPIKeyEnvAlone(t *testing.T) {
+	e := newAttachEnv(t)
+	if code, errOut := e.run(t); code != 0 {
+		t.Fatalf("attach: exit %d: %s", code, errOut)
+	}
+	t.Setenv("GUILD_TEST_REPOINT_KEY", "k")
+	code, _, errOut := execGuild(t, "attach",
+		"--hall", e.hall.srv.URL,
+		"--engine-api-key-env", "GUILD_TEST_REPOINT_KEY",
+		"--state", e.state,
+		"--engine", filepath.Join(e.state, "engine.json"))
+	if code != 0 {
+		t.Fatalf("the credential re-run: exit %d, stderr %s", code, errOut)
+	}
+	cfg := readEngineFile(t, e)
+	if cfg.APIKey != "$GUILD_TEST_REPOINT_KEY" {
+		t.Fatalf("api_key = %q, want $GUILD_TEST_REPOINT_KEY", cfg.APIKey)
+	}
+}
+
+// TestAttachNoModelNoFactsTouchesNothing pins the no-op branch: a
+// no-model run that states none of the re-point's facts leaves
+// the config byte-for-byte alone — the run re-pins the trust root
+// and re-adopts the identity, nothing more.
+func TestAttachNoModelNoFactsTouchesNothing(t *testing.T) {
+	e := newAttachEnv(t)
+	if code, errOut := e.run(t); code != 0 {
+		t.Fatalf("attach: exit %d: %s", code, errOut)
+	}
+	before, err := os.ReadFile(filepath.Join(e.state, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := execGuild(t, "attach",
+		"--hall", e.hall.srv.URL,
+		"--state", e.state,
+		"--engine", filepath.Join(e.state, "engine.json"))
+	if code != 0 {
+		t.Fatalf("the no-op re-run: exit %d, stderr %s", code, errOut)
+	}
+	after, err := os.ReadFile(filepath.Join(e.state, "engine.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatalf("the no-op re-run rewrote the config:\n%s", after)
+	}
+}
+
 // TestAttachRefusesParallelLessThanOne pins #531's intake
 // refusal: --parallel 0 is a stated nothing, not an absent flag,
 // and it refuses at intake with the member's typo named — before

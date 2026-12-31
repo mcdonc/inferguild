@@ -316,11 +316,9 @@ func recordAPIKeyEnv(
 // write are write's own — one pipeline, so a re-point cannot
 // drift from a write. An --engine-api-key-env flag on the run
 // replaces the recorded credential the same way write's does, an
-// --health-path flag replaces the recorded health path the same way
-// (#505), and a --parallel flag replaces the recorded concurrency
-// the same way (#531) — its change note names the restart that
-// applies it, for the daemon reads the config at boot and no
-// control verb reloads it.
+// --health-path flag replaces the recorded health path the same
+// way (#505), and a --parallel flag replaces the recorded
+// concurrency the same way (#531), change note and all.
 func repointEngineURL(
 	enginePath, url, apiKeyEnv, healthPath string, parallel int,
 ) (string, error) {
@@ -354,17 +352,8 @@ func repointEngineURL(
 	if err := applyHealthPathValue(cfg, healthPath, res); err != nil {
 		return "", err
 	}
-	before := cfg.Parallel
 	if err := applyParallelValue(cfg, parallel, res); err != nil {
 		return "", err
-	}
-	// The restart note rides only a parallel that moved: the gate
-	// is the daemon's own state, and no control verb reloads the
-	// config, so the member's restart is the change's second half.
-	if cfg.Parallel != before {
-		res.Warnings = append(res.Warnings,
-			"the daemon reads engine.json at boot — restart it to "+
-				"gate on the new parallel")
 	}
 	note := strings.Join(res.Warnings, "; ")
 	if err := validateBootPath(cfg, enginePath); err != nil {
@@ -520,10 +509,15 @@ func applyIntakeOverrides(
 
 // applyParallelValue is the write half and the re-point's half of
 // #531: record the stated concurrency, note a set and a change.
-// The number is the member's claim, never a probe's (#382), so
-// intake judges only its shape: a negative refuses here, where
-// the run's own flag is named — not at the boot path's
-// validation, where it would read as a hand-edited file's.
+// A replaced value also names the restart that applies it — the
+// daemon reads engine.json at boot and no control verb reloads
+// the config, so the member's restart is the change's second
+// half — whichever verb wrote the number. A fresh set stays
+// quiet: a fresh attach has no daemon to restart. The number is
+// the member's claim, never a probe's (#382), so intake judges
+// only its shape: a negative refuses here, where the run's own
+// flag is named — not at the boot path's validation, where it
+// would read as a hand-edited file's.
 func applyParallelValue(
 	cfg *engineFile, parallel int, res *setupWriteResult,
 ) error {
@@ -543,7 +537,9 @@ func applyParallelValue(
 	case cfg.Parallel != parallel:
 		res.Warnings = append(res.Warnings,
 			fmt.Sprintf("parallel changed: %d -> %d",
-				cfg.Parallel, parallel))
+				cfg.Parallel, parallel),
+			"the daemon reads engine.json at boot — restart it to "+
+				"gate on the new parallel")
 	}
 	cfg.Parallel = parallel
 	return nil

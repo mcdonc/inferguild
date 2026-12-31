@@ -36,14 +36,23 @@ func TestSetupWriteParallel(t *testing.T) {
 		in.path = dir
 		in.parallel = 2
 	}))
-	var changed bool
+	var changed, restarts bool
 	for _, w := range res.Warnings {
 		if strings.Contains(w, "parallel changed: 4 -> 2") {
 			changed = true
 		}
+		if strings.Contains(w, "restart") {
+			restarts = true
+		}
 	}
 	if !changed {
 		t.Fatalf("a changed parallel did not note: %+v", res.Warnings)
+	}
+	// The restart note rides the write path too — whichever verb
+	// wrote the number, the gate follows at the next boot.
+	if !restarts {
+		t.Fatalf("a replaced parallel did not name the restart: %+v",
+			res.Warnings)
 	}
 
 	// A re-run stating the standing number notes nothing.

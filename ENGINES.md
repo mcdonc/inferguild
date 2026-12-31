@@ -152,10 +152,10 @@ The installer flags:
   `max-num-seqs`; llama-server calls it `--parallel`. Never state
   the request count the engine accepts before refusing (#382).
   The daemon gates jobs on the number (#381). `guild attach` and
-  `setup write` both record it, and an unset flag keeps the
-  standing value. A no-model attach run changes it on a standing
-  config and names the restart that applies it. The daemon reads
-  engine.json at boot.
+  `setup write` both record it. An unset flag keeps the standing
+  value; a fresh attach with no number states two (#526). To
+  change it later, run attach with no `--model`. The daemon reads
+  engine.json at boot, so the new number gates after a restart.
 
 Each distinct URL is probed on its own. Ids sharing a URL share its
 slot counts. The first URL whose health answer carries a device
