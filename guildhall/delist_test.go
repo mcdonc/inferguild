@@ -139,7 +139,7 @@ func (h *delistHall) bless(as string) {
 			Name: model + ".gguf", SHA256: hexOf('c'), Bytes: 1000,
 		}},
 	}
-	if _, err := h.led.ProposeModel(
+	if _, _, err := h.led.ProposeModel(
 		ctx, member, "n_"+member, p, time.Now(),
 	); err != nil {
 		t.Fatalf("propose %s: %v", model, err)
@@ -327,7 +327,7 @@ func TestDelistPreProvenanceRefused(t *testing.T) {
 			Name: "qwen3-14b-q4.gguf", SHA256: hexOf('c'), Bytes: 1000,
 		}},
 	}
-	if _, err := h.led.ProposeModel(
+	if _, _, err := h.led.ProposeModel(
 		ctx, "daemon", "n_daemon", p, time.Now(),
 	); err != nil {
 		h.t.Fatalf("propose: %v", err)

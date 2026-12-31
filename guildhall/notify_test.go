@@ -231,6 +231,62 @@ func TestFounderMailLane(t *testing.T) {
 	}
 }
 
+// TestFounderMailResend pins #523: the doorbell rings once per
+// draft, not once per arrival. An identical re-send — the node
+// daemon restarting and re-sending the same bytes — refreshes the
+// pending row and stays silent. A re-send whose bytes changed
+// carries new information, so it rings again with the new set.
+func TestFounderMailResend(t *testing.T) {
+	s := serveScratch(t)
+	nodes, led := laneFixtures(t)
+	var sink lockedBuffer
+	log := bufferLogger(&sink)
+	fm := &founderMail{
+		sender:  &mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"},
+		to:      "founder@g.example",
+		guild:   "testguild",
+		log:     log,
+		senders: newMailSenders(discardLogger()),
+	}
+	intake := proposalIntakeOf(nodes, led, log, fm)
+
+	// The fresh draft rings once.
+	intake("n_daemon", laneFrame())
+	msg := s.wait(t)
+	if !strings.Contains(msg.data, "qwen3-14b-q4") {
+		t.Fatalf("the first notice lacks the model:\n%s", msg.data)
+	}
+
+	// The identical re-send refreshes the row and says nothing.
+	intake("n_daemon", laneFrame())
+	if !testutil.WaitUntil(5*time.Second, func() bool {
+		return strings.Count(sink.String(), "model proposal queued") == 2
+	}) {
+		t.Fatalf("the re-send never queued:\n%s", sink.String())
+	}
+	// The same bounded listen window TestFounderMailLane's
+	// duplicate check uses: a notice this re-send would fire is in
+	// flight well inside it.
+	time.Sleep(250 * time.Millisecond)
+	select {
+	case extra := <-s.mails:
+		t.Errorf("an identical re-send mailed again:\n%s", extra.data)
+	default:
+	}
+
+	// The re-measured set rings again, with the new bytes.
+	changed := laneFrame()
+	changed.Files[0].SHA256 = hexOf('d')
+	changed.Files[0].Bytes = 2000
+	intake("n_daemon", changed)
+	msg = s.wait(t)
+	for _, want := range []string{hexOf('d'), "2000"} {
+		if !strings.Contains(msg.data, want) {
+			t.Errorf("the changed re-send's notice lacks %q:\n%s", want, msg.data)
+		}
+	}
+}
+
 func TestFounderMailDeadRelay(t *testing.T) {
 	ctx := context.Background()
 	nodes, led := laneFixtures(t)

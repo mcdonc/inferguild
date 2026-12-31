@@ -296,7 +296,7 @@ func TestMemberTabCarriesAFloorAndProposals(t *testing.T) {
 			Bytes: 200,
 		}},
 	}
-	if _, err := led.ProposeModel(ctx, "ada", "n_ada",
+	if _, _, err := led.ProposeModel(ctx, "ada", "n_ada",
 		prop, time.Now()); err != nil {
 		t.Fatal(err)
 	}

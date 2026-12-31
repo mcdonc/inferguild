@@ -3,6 +3,7 @@ package ledger_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,7 +33,7 @@ func proposeInto(
 			{Name: model + ".gguf", SHA256: sha, Bytes: 1000},
 		},
 	}
-	row, err := s.ProposeModel(ctx, member, "n_"+member, p, time.Now())
+	row, _, err := s.ProposeModel(ctx, member, "n_"+member, p, time.Now())
 	if err != nil {
 		t.Fatalf("propose %s/%s: %v", member, model, err)
 	}
@@ -130,6 +131,136 @@ func TestProposalReplacePinsNewestWord(t *testing.T) {
 	}
 	if pending[0].Files[0].SHA256 != shaOf('c') {
 		t.Fatalf("the fresh draft is wrong: %+v", pending[0])
+	}
+}
+
+// TestProposalReplacedRow pins the replaced-row answer #523's
+// doorbell gate runs on: a fresh draft replaces nothing, a re-send
+// answers the standing row it overwrote, and a re-proposal after a
+// decision opens fresh again — the decided row is a record, not a
+// standing draft.
+func TestProposalReplacedRow(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	if err := s.EnsureMember(ctx, "daemon"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	frame := func(sha string, size int64) *protocol.ModelPropose {
+		return &protocol.ModelPropose{
+			Model: "qwen3-14b-q4", Container: "gguf", Quant: "q4_k_m",
+			Context: 32768, Engine: "llama.cpp",
+			Files: []protocol.ModelFile{
+				{Name: "qwen3-14b-q4.gguf", SHA256: sha, Bytes: size},
+			},
+		}
+	}
+
+	written, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
+		frame(shaOf('a'), 1000), time.Now())
+	if err != nil {
+		t.Fatalf("propose: %v", err)
+	}
+	if replaced != nil {
+		t.Fatalf("a fresh draft replaced %v, want nil", replaced)
+	}
+	if written.Status != ledger.ProposalPending {
+		t.Fatalf("the written draft is %q, want pending", written.Status)
+	}
+
+	// The identical re-send replaces the standing row with the
+	// same content — the same word arriving again.
+	again, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
+		frame(shaOf('a'), 1000), time.Now().Add(time.Second))
+	if err != nil {
+		t.Fatalf("re-propose: %v", err)
+	}
+	if replaced == nil {
+		t.Fatal("the re-send replaced nothing — the standing draft is gone")
+	}
+	if replaced.ID != written.ID || again.ID != written.ID {
+		t.Fatalf("the replace moved the row: standing %d, written %d, want %d",
+			replaced.ID, again.ID, written.ID)
+	}
+	if !slices.Equal(replaced.Files, again.Files) ||
+		replaced.Node != again.Node || replaced.Quant != again.Quant {
+		t.Fatalf("the identical re-send changed content:\nstanding %+v\nwritten  %+v",
+			replaced, again)
+	}
+
+	// The re-measured set replaces the standing row and answers the
+	// old content beside the new.
+	changed, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
+		frame(shaOf('b'), 2000), time.Now().Add(2*time.Second))
+	if err != nil {
+		t.Fatalf("re-measure: %v", err)
+	}
+	if replaced == nil || replaced.Files[0].SHA256 != shaOf('a') {
+		t.Fatalf("the changed re-send's replaced row lost the old set: %v", replaced)
+	}
+	if changed.Files[0].SHA256 != shaOf('b') || changed.Files[0].Bytes != 2000 {
+		t.Fatalf("the written row kept the old set: %+v", changed)
+	}
+
+	// A decision closes the draft; a re-proposal after it opens
+	// fresh, and the decided row is not the replaced row.
+	if _, err := s.DecideProposal(ctx, "daemon", "qwen3-14b-q4",
+		ledger.ProposalApproved, "", "", time.Now(),
+	); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if _, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
+		frame(shaOf('c'), 3000), time.Now().Add(3*time.Second)); err != nil {
+		t.Fatalf("re-propose after decision: %v", err)
+	} else if replaced != nil {
+		t.Fatalf("the re-proposal after a decision replaced %v, want nil", replaced)
+	}
+}
+
+// TestProposalHealsAnUndecodableStandingRow pins the recovery path
+// #524's review asked for: a pending row whose files JSON cannot be
+// decoded is unknowable content — it answers as no standing draft,
+// and the member's next re-send heals it with the newest word. The
+// write must not abort on the standing read, or neither of the
+// daemon's two re-send paths (PROTOCOL §11) could ever recover the
+// row.
+func TestProposalHealsAnUndecodableStandingRow(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	if err := s.EnsureMember(ctx, "daemon"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	p := &protocol.ModelPropose{
+		Model: "qwen3-14b-q4", Container: "gguf", Quant: "q4_k_m",
+		Context: 32768, Engine: "llama.cpp",
+		Files: []protocol.ModelFile{
+			{Name: "qwen3-14b-q4.gguf", SHA256: shaOf('a'), Bytes: 1000},
+		},
+	}
+	if _, _, err := s.ProposeModel(ctx, "daemon", "n_daemon", p,
+		time.Now()); err != nil {
+		t.Fatalf("propose: %v", err)
+	}
+	if _, err := s.DB().ExecContext(ctx,
+		"UPDATE model_proposals SET files = 'not json'"); err != nil {
+		t.Fatalf("corrupt: %v", err)
+	}
+
+	written, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon", p,
+		time.Now().Add(time.Second))
+	if err != nil {
+		t.Fatalf("the re-send did not heal the standing row: %v", err)
+	}
+	if replaced != nil {
+		t.Fatalf("the undecodable row answered as standing: %v", replaced)
+	}
+	if written.Files[0].SHA256 != shaOf('a') {
+		t.Fatalf("the healed row is wrong: %+v", written)
+	}
+	standing, err := s.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
+	if err != nil || standing == nil ||
+		standing.Files[0].SHA256 != shaOf('a') {
+		t.Fatalf("the queue did not converge on the healed row: %v, %v",
+			standing, err)
 	}
 }
 

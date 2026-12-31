@@ -32,6 +32,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -180,7 +181,8 @@ func intakeOne(
 		log.Error("model proposal refused", "member", member, "err", err)
 		return
 	}
-	if _, err := led.ProposeModel(ctx, member, nodeID, p, time.Now()); err != nil {
+	written, replaced, err := led.ProposeModel(ctx, member, nodeID, p, time.Now())
+	if err != nil {
 		log.Error(
 			"model proposal queue failed",
 			"member", member, "node", nodeID, "model", p.Model, "err", err,
@@ -195,8 +197,29 @@ func intakeOne(
 	)
 	// The doorbell (#121): the draft is durable, so the mail is
 	// advisory — a failed or absent notice costs a delayed
-	// blessing, never a lost draft.
-	fm.proposed(member, nodeID, p)
+	// blessing, never a lost draft. It rings once per draft, not
+	// once per arrival (#523): a re-send that replaced an identical
+	// standing draft is the member's same word arriving again, and
+	// the founder hears it once. A fresh draft, or a re-send whose
+	// bytes changed, rings it.
+	if replaced == nil || draftChanged(replaced, &written) {
+		fm.proposed(member, nodeID, p)
+	}
+}
+
+// draftChanged reports whether the written draft differs from the
+// standing one it replaced in any content field: the node that sent
+// it, the container, the quant, the context window, the engine, or
+// the measured file set. proposed_at is the arrival stamp, not
+// content — a re-send that changes nothing else is the member's
+// same word, and the notice for it has already rung.
+func draftChanged(standing, written *ledger.ModelProposal) bool {
+	return standing.Node != written.Node ||
+		standing.Container != written.Container ||
+		standing.Quant != written.Quant ||
+		standing.Context != written.Context ||
+		standing.Engine != written.Engine ||
+		!slices.Equal(standing.Files, written.Files)
 }
 
 func mountProposalRoutes(

@@ -146,7 +146,7 @@ func (s *surface) propose(
 			Name: model + ".gguf", SHA256: hexOf(c), Bytes: int64(size),
 		}},
 	}
-	if _, err := s.led.ProposeModel(ctx,
+	if _, _, err := s.led.ProposeModel(ctx,
 		member, "n_"+member, p, time.Now(),
 	); err != nil {
 		s.t.Fatalf("propose %s: %v", model, err)
@@ -625,7 +625,7 @@ func (s *surface) proposeDeclared(
 		Context: contextWindow,
 		Engine:  "olares-router",
 	}
-	if _, err := s.led.ProposeModel(ctx,
+	if _, _, err := s.led.ProposeModel(ctx,
 		member, "n_"+member, p, time.Now(),
 	); err != nil {
 		s.t.Fatalf("propose %s: %v", model, err)
