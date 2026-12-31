@@ -1220,8 +1220,8 @@ for the member who has a computer with a graphics card.</p>
 <ul>
 <li>A Linux machine, an Apple Silicon Mac, or a Windows machine. An
   Intel Mac cannot serve.</li>
-<li>An AI server you already run. vLLM, Radiance, and llama-server
-  work. Ollama cannot attach today.</li>
+<li>An AI server you already run. vLLM, Radiance, llama-server, and
+  Ollama work.</li>
 <li>The <code>guild</code> binary. <a href="../getting-an-invite/">Getting an invite</a>
   shows the download.</li>
 <li>Your member token, in the config file or <code>$GUILD_TOKEN</code>.</li>
@@ -1333,8 +1333,9 @@ proposal, and no guildhall store.</p>
 <h2 id="an-engine-that-answers-health-somewhere-else">An engine that answers health somewhere else<a class="headerlink" href="#an-engine-that-answers-health-somewhere-else" title="Permanent link">&para;</a></h2>
 <p>The daemon probes <code>GET /health</code> by default. Some engines answer
 health at a different path. Olares One apps are based on K8s, and
-they answer <code>/healthz</code> while <code>/health</code> is a 404. A node whose engine
-answers only <code>/healthz</code> never goes active.</p>
+they answer <code>/healthz</code> while <code>/health</code> is a 404. Ollama serves no
+<code>/health</code> either. Its <code>/api/version</code> answers. A node whose engine
+answers health only at another path never goes active.</p>
 <p>Name the path with <code>--health-path</code>:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>guild<span class="w"> </span>attach<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span>--engine-url<span class="w"> </span>http://olares-box.local<span class="w"> </span><span class="se">\</span>

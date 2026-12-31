@@ -1145,12 +1145,12 @@ engine needs nothing.</p>
 <p><strong>The model is missing its facts.</strong> A <code>--model</code> needs <code>--quant</code>
 and <code>--context</code>. The context is read from your engine when it
 states one. <a href="../sharing-your-gpu/">Sharing your GPU</a> explains.</p>
-<p><strong>Ollama.</strong> Ollama cannot attach today.</p>
 <h2 id="your-node-never-becomes-active">Your node never becomes active<a class="headerlink" href="#your-node-never-becomes-active" title="Permanent link">&para;</a></h2>
 <p><strong>The health probe gets a 404.</strong> The daemon probes <code>/health</code> by
 default. Some engines answer health at another path: K8s-based
-engines answer <code>/healthz</code>. Attach with <code>--health-path /healthz</code>.
-<a href="../sharing-your-gpu/">Sharing your GPU</a> has the details.</p>
+engines answer <code>/healthz</code>, and Ollama answers at <code>/api/version</code>.
+Attach with <code>--health-path</code> pointing at the path your engine
+serves. <a href="../sharing-your-gpu/">Sharing your GPU</a> has the details.</p>
 <h2 id="your-model-is-not-in-the-offer">Your model is not in the offer<a class="headerlink" href="#your-model-is-not-in-the-offer" title="Permanent link">&para;</a></h2>
 <p>The founder has not blessed it yet. <code>guild status</code> shows the
 state. <a href="../model-proposals/">Model proposals</a> explains.</p>
