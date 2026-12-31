@@ -1,11 +1,13 @@
 package catalog_test
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +21,8 @@ func fixtureDoc(version int) catalog.Document {
 	// The entry carries no bytes (#536): the declared facts are the
 	// whole manifest. Files and Artifacts stay nil — the fields
 	// remain on the wire struct so the canonical domain does not
-	// move, and a catalog that populates them is refused.
+	// move, and a file that populates them is stripped at load with
+	// a warning (#563).
 	return catalog.Document{
 		Version: version,
 		Models: []protocol.ModelEntry{{
@@ -584,7 +587,7 @@ func TestLoad(t *testing.T) {
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatalf("write catalog: %v", err)
 	}
-	d, err := catalog.Load(path)
+	d, err := catalog.Load(path, nil)
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -595,13 +598,71 @@ func TestLoad(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
 		t.Fatalf("write broken catalog: %v", err)
 	}
-	if _, err := catalog.Load(path); err == nil ||
+	if _, err := catalog.Load(path, nil); err == nil ||
 		!strings.Contains(err.Error(), path) {
 		t.Fatalf("broken file: err = %v, want one naming %s", err, path)
 	}
 
-	if _, err := catalog.Load(filepath.Join(dir, "missing.json")); err == nil {
+	missing := filepath.Join(dir, "missing.json")
+	if _, err := catalog.Load(missing, nil); err == nil {
 		t.Fatal("a missing file loaded")
+	}
+}
+
+// TestLoadStripsRetiredBlocks pins the load-time migration (#563):
+// a state file that still carries the retired blocks loads, the
+// blocks are stripped, and one warning per block names the strip.
+// The strict half is untouched — Validate and Verify still refuse a
+// populated block whole (TestValidateRefusesBytes in the catalog
+// package, TestVerifyRefusesOldShapeCatalog here).
+func TestLoadStripsRetiredBlocks(t *testing.T) {
+	d := fixtureDoc(1)
+	d.Models[0].Files = legacyFiles()
+	d.Models[0].Artifacts = []protocol.ArtifactSet{{
+		Format: "gguf", Files: legacyFiles(),
+	}}
+	b, err := json.Marshal(d)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	path := writeTemp(t, b)
+
+	var logBuf bytes.Buffer
+	loaded, err := catalog.Load(
+		path, slog.New(slog.NewTextHandler(&logBuf, nil)),
+	)
+	if err != nil {
+		t.Fatalf("load refused the old-shape file: %v", err)
+	}
+	if len(loaded.Models[0].Files) != 0 ||
+		len(loaded.Models[0].Artifacts) != 0 {
+		t.Fatalf(
+			"the retired blocks survived the load: %+v", loaded.Models[0],
+		)
+	}
+	line := logBuf.String()
+	for _, want := range []string{
+		"mock-8b-q4", "strip the files block", "strip the artifacts block",
+	} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("the warning log lacks %q:\n%s", want, line)
+		}
+	}
+
+	// A clean file warns nothing: the warning names the affected
+	// entry, and a byte-free entry is not affected.
+	clean, err := json.Marshal(fixtureDoc(1))
+	if err != nil {
+		t.Fatalf("marshal clean: %v", err)
+	}
+	var quiet bytes.Buffer
+	if _, err := catalog.Load(
+		writeTemp(t, clean), slog.New(slog.NewTextHandler(&quiet, nil)),
+	); err != nil {
+		t.Fatalf("load clean: %v", err)
+	}
+	if quiet.Len() != 0 {
+		t.Fatalf("a clean file warned:\n%s", quiet.String())
 	}
 }
 

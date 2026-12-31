@@ -188,7 +188,7 @@ func (h *delistHall) delistAs(member, model string) (int, string) {
 func (h *delistHall) catalogDoc() catalog.Document {
 	t := h.t
 	t.Helper()
-	doc, err := catalog.Load(h.catPath)
+	doc, err := catalog.Load(h.catPath, nil)
 	if err != nil {
 		t.Fatalf("reload catalog: %v", err)
 	}

@@ -1,17 +1,21 @@
 package catalog_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/protocol"
 )
 
 func openFixture(t *testing.T, v int) (*catalog.Service, string, []byte) {
@@ -63,6 +67,61 @@ func TestOpenSignsTheDocument(t *testing.T) {
 		pub,
 	); err != nil {
 		t.Fatalf("the snapshot does not verify: %v", err)
+	}
+}
+
+// TestOpenStripsRetiredBlocks pins the hall's boot on an old-shape
+// state file (#563): Open serves, the published body carries no
+// manifest and still verifies, and the warning names the strip.
+// The file on disk keeps its dead bytes until the next write —
+// the bless merge re-marshals the stripped view, and the file
+// heals itself.
+func TestOpenStripsRetiredBlocks(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "catalog.json")
+	keyPath := filepath.Join(dir, "key.pem")
+	d := fixtureDoc(5)
+	d.Models[0].Files = legacyFiles()
+	d.Models[0].Artifacts = []protocol.ArtifactSet{{
+		Format: "gguf", Files: legacyFiles(),
+	}}
+	writeDoc(t, path, d)
+	pubPEM, err := catalog.GenerateKey(keyPath)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	var logBuf bytes.Buffer
+	s, err := catalog.Open(catalog.Config{
+		Path:          path,
+		KeyPath:       keyPath,
+		WatchInterval: 5 * time.Millisecond,
+		Log:           slog.New(slog.NewTextHandler(&logBuf, nil)),
+	})
+	if err != nil {
+		t.Fatalf("open refused the old-shape file: %v", err)
+	}
+	v, cat, sig := s.Snapshot()
+	if v != 5 || len(cat.Models) != 1 {
+		t.Fatalf("snapshot = %d %+v", v, cat.Models)
+	}
+	if len(cat.Models[0].Files) != 0 || len(cat.Models[0].Artifacts) != 0 {
+		t.Fatalf(
+			"the published body carries a manifest: %+v", cat.Models[0],
+		)
+	}
+	pub := parsePub(t, pubPEM)
+	if err := catalog.Verify(
+		catalog.Signed{Version: v, Catalog: cat, Signature: sig}, pub,
+	); err != nil {
+		t.Fatalf("the stripped snapshot does not verify: %v", err)
+	}
+	line := logBuf.String()
+	for _, want := range []string{
+		"strip the files block", "strip the artifacts block",
+	} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("the strip was not logged (%q):\n%s", want, line)
+		}
 	}
 }
 

@@ -7,10 +7,11 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// TestValidateRefusesBytes pins the migration line (#536): the
-// wire fields stay on the struct so the signed body's canonical
-// domain does not move, but an entry that still populates them is
-// refused at load — the founder's file is the migration's hand.
+// TestValidateRefusesBytes pins the strict half of the migration
+// (#536): the wire fields stay on the struct so the signed body's
+// canonical domain does not move, and Validate refuses an entry
+// that still populates them. The load path strips with a warning
+// instead (#563), and the founder's file heals on the next write.
 func TestValidateRefusesBytes(t *testing.T) {
 	files := []protocol.ModelFile{
 		{

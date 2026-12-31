@@ -324,7 +324,7 @@ func TestProposalApproveConflictNamesTheFacts(t *testing.T) {
 		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 		TierMin: "t1",
 	}
-	doc, err := catalog.Load(s.catPath)
+	doc, err := catalog.Load(s.catPath, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

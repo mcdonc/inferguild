@@ -198,7 +198,7 @@ func (q *proposalQueue) delistFromCatalog(
 	q.decideMu.Lock()
 	defer q.decideMu.Unlock()
 
-	doc, err := catalog.Load(q.path)
+	doc, err := catalog.Load(q.path, q.log)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return delistOutcome{answered: true}
