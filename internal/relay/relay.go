@@ -270,8 +270,8 @@ type Relay struct {
 	// measured decode rates per node+model — the admission gate's feed (#62)
 	adm *admission
 
-	// the rolling reject record the fresh-pick scan's ordering
-	// reads (#276): per node, the recent concluded-job verdicts
+	// the rolling reject record the log line prints (#276):
+	// per node, the recent concluded-job verdicts
 	rej *rejects
 }
 

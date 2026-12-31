@@ -25,8 +25,7 @@
 //
 // Ad churn rides along: every state flip and every session end
 // counts a transition, so a node that flaps its advertisement reads
-// high without ever being unreachable for long. #269 weighs these
-// numbers for placement; this package produces them.
+// high without ever being unreachable for long.
 //
 // The window is thirty days and the buckets are hours: a busy month
 // fades with the window and no mark is permanent. The tracker is fed
@@ -45,7 +44,6 @@ import (
 	"context"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/mcdonc/inferguild/protocol"
@@ -104,10 +102,10 @@ type Store interface {
 	ReliabilityPruneBefore(ctx context.Context, t time.Time) (int64, error)
 }
 
-// Totals is one node's window sums (#270): the Snapshot's unit, and
-// the shape #269's placement weighs. Uptime while advertised is
-// OfferedMs over AdvertisedMs; the interruption rate is Interrupted
-// over the sum of Completed and Interrupted.
+// Totals is one node's window sums (#270): the Snapshot's unit.
+// Uptime while advertised is OfferedMs over AdvertisedMs; the
+// interruption rate is Interrupted over the sum of Completed and
+// Interrupted.
 type Totals struct {
 	Node         string
 	AdvertisedMs int64
@@ -211,12 +209,6 @@ type Tracker struct {
 	// cannot land after a newer one.
 	saveMu sync.Mutex
 
-	// weights is the published placement read (#269, placement.go):
-	// the window's per-node weights, recomputed by Flush and published
-	// atomically so the dispatch path reads them lock-free instead of
-	// scanning the window under mu. nil until the first publication.
-	weights atomic.Pointer[map[string]float64]
-
 	stopCh chan struct{}
 	doneCh chan struct{} // closed when the flush loop exits
 
@@ -278,9 +270,6 @@ func (t *Tracker) Start() {
 	t.started = true
 	t.mu.Unlock()
 	t.load()
-	// Publish the placement weights (#269) once after the load, so
-	// the dispatch path has a map to read before the first flush.
-	t.publishWeights()
 	if t.cfg.FlushEvery <= 0 {
 		return
 	}
@@ -344,15 +333,7 @@ func (t *Tracker) Flush() {
 		}
 	}
 	t.dirty = make(map[bucketKey]bool)
-	// Publish the placement weights (#269) from the window as it now
-	// stands: the dispatch path reads the published map, not this
-	// scan, so the cadence of the publish is the cadence of the
-	// refresh.
-	totals := t.totalsLocked()
 	t.mu.Unlock()
-
-	weights := weightsFrom(totals)
-	t.weights.Store(&weights)
 
 	if t.store == nil {
 		return
@@ -493,8 +474,8 @@ func (t *Tracker) StopCountingInterruptions() {
 }
 
 // Snapshot returns the window's per-node totals, one entry per node
-// with a bucket inside the window. It is the read surface for the
-// board's side column and for #269's placement.
+// with a bucket inside the window. It reads the tracker's in-memory
+// window; the board's side column reads the ledger's copy.
 func (t *Tracker) Snapshot() map[string]Totals {
 	t.mu.Lock()
 	defer t.mu.Unlock()
