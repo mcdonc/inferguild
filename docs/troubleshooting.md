@@ -47,14 +47,13 @@ engine needs nothing.
 and `--context`. The context is read from your engine when it
 states one. [Sharing your GPU](sharing-your-gpu.md) explains.
 
-**Ollama.** Ollama cannot attach today.
-
 ## Your node never becomes active
 
 **The health probe gets a 404.** The daemon probes `/health` by
 default. Some engines answer health at another path: K8s-based
-engines answer `/healthz`. Attach with `--health-path /healthz`.
-[Sharing your GPU](sharing-your-gpu.md) has the details.
+engines answer `/healthz`, and Ollama answers at `/api/version`.
+Attach with `--health-path` pointing at the path your engine
+serves. [Sharing your GPU](sharing-your-gpu.md) has the details.
 
 ## Your model is not in the offer
 
