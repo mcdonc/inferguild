@@ -135,7 +135,11 @@ func New(cfg Config) (*Store, error) {
 // configured model's word check runs against the snapshot's
 // entries, and the verified set moves under the lock. The checks
 // are pure comparisons — nothing here can hold the session's read
-// loop, which is why no worker pass schedules them (#539).
+// loop, which is why no worker pass schedules them (#539). The
+// dial session's read loop serializes callers, so the gate above
+// and the apply below cannot interleave: an older accepted
+// snapshot can never land after a newer one and roll the verified
+// set back.
 func (s *Store) SetCatalog(
 	version int,
 	cat protocol.Catalog,

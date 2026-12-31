@@ -908,17 +908,15 @@ artifact: the member token. Model onboarding is in-band.
 
 The daemon sends model.propose when a configured model is absent
 from the accepted catalog: after every accepted hello, and again
-whenever a catalog.update lands. A model with local weights is
-hashed in place; a declared (appliance) model (#481) drafts from
-its stated quant and context and sends no files. The frame is
+whenever a catalog.update lands. The lane is one lane (#539): the
+draft is the declared facts, and nothing is measured. The frame is
 member-authenticated — the guildhall accepts it only on a session
 that hello'd (§1), because the queue attributes the draft to the
 member the node belongs to. A daemon whose draft is already sent
-does not re-send identical bytes: the guard is the daemon's own
+does not re-send identical facts: the guard is the daemon's own
 process lifetime, so a hall that loses its queue (a restored
 ledger backup) sees the draft again at the daemon's next restart,
-or when what it sent changes: bytes for a measured set, the
-stated quant and context for a declared one.
+or when a stated fact changes.
 
 ```json
 {"v": 1, "type": "model.propose", "mid": "m_30H...",
