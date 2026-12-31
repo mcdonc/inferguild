@@ -158,10 +158,14 @@ func (q *proposalQueue) delistHandler(
 
 // notifyDirective runs one scope of the directive fan-out (#473) and
 // folds its outcome into the reply. The context outlives the request,
-// so a caller who hangs up after the write still has the nodes told,
-// and it bounds both the store read and every directive write (#508).
-// A failed send never unmakes the delist: the note says so instead
-// of a count that was never enumerated.
+// so a caller who hangs up after the write still has the nodes told.
+// It bounds the store read and the whole directive fan-out (#508):
+// the hub sends the directives in parallel under this context, so one
+// stalled node cannot consume the budget or starve the others. A node
+// whose directive write is in flight when the bound expires has its
+// connection torn down; a node still waiting on its handshake is left
+// alone. A failed send never unmakes the delist: the note says so
+// instead of a count that was never enumerated.
 func (q *proposalQueue) notifyDirective(
 	req *http.Request, res *delistResult, member, model string,
 	send func(context.Context) (int, int, error),

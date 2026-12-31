@@ -45,11 +45,11 @@ import (
 // raw JSON), so 512 KiB bounds the frame with room for the envelope.
 const maxRequestBody = 512 << 10
 
-// sendTimeout bounds one relay write to a node: job.start before
-// the stream, and job.cancel on the way out. A node that accepts
-// the connection and stops reading cannot hold the relay past
-// this bound (#508).
-const sendTimeout = 10 * time.Second
+// defaultSendTimeout bounds one relay write to a node: job.start
+// before the stream, and job.cancel on the way out. A node that
+// accepts the connection and stops reading cannot hold the relay
+// past this bound (#508). Config.SendTimeout overrides it.
+const defaultSendTimeout = 10 * time.Second
 
 // defaultMaxAttempts is the dispatch budget: the first node, plus
 // one reroute after a job.reject (§5) or a stale pick.
@@ -237,6 +237,10 @@ type Config struct {
 	MaxAttempts int // dispatch attempts per request; default 2
 	// wall-clock bound per dispatched job; default DefaultJobTimeout
 	JobTimeout time.Duration
+	// SendTimeout bounds one write to a node — job.start, job.cancel
+	// (#508); default defaultSendTimeout. Injectable so tests run in
+	// milliseconds.
+	SendTimeout time.Duration
 	// RestartWindow bounds the restart window (#317): how long after
 	// a node in the request's universe last advertised a model the
 	// guild still answers "restarting, retry shortly" (503
@@ -308,6 +312,9 @@ func New(cfg Config) *Relay {
 	}
 	if cfg.JobTimeout <= 0 {
 		cfg.JobTimeout = DefaultJobTimeout
+	}
+	if cfg.SendTimeout <= 0 {
+		cfg.SendTimeout = defaultSendTimeout
 	}
 	if cfg.RestartWindow <= 0 {
 		cfg.RestartWindow = DefaultRestartWindow
@@ -493,7 +500,9 @@ func (r *Relay) serveChat(w http.ResponseWriter, req *http.Request) {
 			"assurance",
 			rung,
 		)
-		sendCtx, sendCancel := context.WithTimeout(req.Context(), sendTimeout)
+		sendCtx, sendCancel := context.WithTimeout(
+			req.Context(), r.cfg.SendTimeout,
+		)
 		err := r.hub.Send(sendCtx, nodeID, &protocol.JobStart{
 			Envelope: protocol.Envelope{
 				V: protocol.Version, Type: protocol.TypeJobStart,
@@ -645,15 +654,29 @@ func (r *Relay) clientGone(j *job, rep *protocol.UsageReport) outcome {
 func (r *Relay) cancelAtNode(j *job) {
 	// Fire-and-forget, but bounded: the client is gone, so the
 	// request context is useless — a fresh one carries the bound.
-	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
+	ctx, cancel := context.WithTimeout(
+		context.Background(), r.cfg.SendTimeout,
+	)
 	defer cancel()
-	_ = r.hub.Send(ctx, j.nodeID, &protocol.JobCancel{
+	if err := r.hub.Send(ctx, j.nodeID, &protocol.JobCancel{
 		Envelope: protocol.Envelope{
 			V: protocol.Version, Type: protocol.TypeJobCancel,
 			MID: r.nextID("rl_"), TS: r.cfg.Now().UTC(),
 		},
 		Job: j.id,
-	})
+	}); err != nil && !errors.Is(err, hub.ErrNodeOffline) {
+		// Offline is the node-down path's own expected answer —
+		// a node already gone cannot work a dead job. A write
+		// failure against a live session is the case worth
+		// seeing: the node may keep the job until it reports or
+		// liveness ends the session.
+		r.log.Debug(
+			"job.cancel failed to the node; it keeps working a "+
+				"dead job until it reports or its liveness ends "+
+				"the session",
+			"job", j.id, "node", j.nodeID, "err", err,
+		)
+	}
 }
 
 func (r *Relay) nextID(prefix string) string {

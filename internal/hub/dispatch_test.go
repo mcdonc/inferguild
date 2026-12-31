@@ -3,12 +3,15 @@ package hub_test
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
@@ -374,34 +377,127 @@ func TestOnFrameNilIsPlainIgnore(t *testing.T) {
 	_ = h
 }
 
+// pinnedBufListener pins the socket buffers of every accepted
+// connection to a few KB. TestSendBoundedByContext needs the hub's
+// write to block in flight, and the kernel's default buffers absorb
+// frames up to a few MB; pinning them down makes a modest frame
+// block deterministically on any machine.
+type pinnedBufListener struct{ net.Listener }
+
+// Accept pins the buffers on each accepted connection. The errors
+// are ignored: a failure leaves the buffers at their defaults, which
+// only widens the frame needed to block the write, and the test's
+// assertions fail loudly if that happens.
+func (l pinnedBufListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	if tcp, ok := c.(*net.TCPConn); ok {
+		_ = tcp.SetReadBuffer(4096)
+		_ = tcp.SetWriteBuffer(4096)
+	}
+	return c, nil
+}
+
 // TestSendBoundedByContext pins #508: a node that accepts the
 // connection and stops reading cannot hold Send past the caller's
-// bound. The client never reads, so the hub's write of a frame
-// far over the socket buffer cannot complete — the cancelled
-// context must answer the caller instead of hanging.
+// bound. Both ends pin their socket buffers to a few KB, so the
+// hub's write of a 256 KB frame blocks in flight — the frame is far
+// over the buffers and the client never reads — while marshaling the
+// frame stays fast (tens of ms even under -race). The bound expires
+// while the write is in flight, the one expiry path that tears the
+// connection down, so Send must answer the caller at the bound and
+// the registry must drop the node.
 func TestSendBoundedByContext(t *testing.T) {
-	h, srv := startTestHub(t, nil)
-	c := dialNode(t, srv, false) // no reader: the node stops reading
-	c.send(t, testHello(testNodeID, testToken))
+	h := hub.New(hub.Config{
+		Tokens: map[string]string{testNodeID: testToken},
+	})
+	raw, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(h.Handler())
+	srv.Listener = pinnedBufListener{raw}
+	srv.Start()
+	t.Cleanup(func() {
+		srv.Close()
+		h.Close()
+	})
+
+	// The client pins its receive buffer too, so the window the hub
+	// writes into stays a few KB as well.
+	transport := &http.Transport{
+		DialContext: func(
+			ctx context.Context, network, addr string,
+		) (net.Conn, error) {
+			c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			if tcp, ok := c.(*net.TCPConn); ok {
+				_ = tcp.SetReadBuffer(4096)
+			}
+			return c, nil
+		},
+	}
+	dctx, dcancel := context.WithTimeout(
+		context.Background(), 5*time.Second,
+	)
+	dopts := &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: transport},
+	}
+	conn, _, err := websocket.Dial(dctx, srv.URL+"/node", dopts)
+	dcancel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.CloseNow() })
+
+	b, err := protocol.Marshal(testHello(testNodeID, testToken))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = conn.Write(context.Background(), websocket.MessageText, b)
+	if err != nil {
+		t.Fatal(err)
+	}
 	testutil.WaitFor(t, func() bool {
 		n, ok := nodeState(t, h, testNodeID)
 		return ok && n.Connected
 	})
+
+	// 256 KB marshals in tens of ms even under -race, far inside the
+	// bound, and far over the pinned buffers, so the write blocks.
 	msg := testJobStart()
 	msg.Request.Messages[0].Content =
-		[]byte(`"` + strings.Repeat("n", 4<<20) + `"`)
+		[]byte(`"` + strings.Repeat("n", 256<<10) + `"`)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-	defer cancel()
 	start := time.Now()
-	err := h.Send(ctx, testNodeID, msg)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	err = h.Send(ctx, testNodeID, msg)
 	elapsed := time.Since(start)
 	if err == nil {
 		t.Fatal("Send to a node that stopped reading succeeded")
 	}
-	if elapsed > 5*time.Second {
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Send to a stalled node: want DeadlineExceeded, got %v", err)
+	}
+	// The write blocked for the full bound: Send answered at the
+	// bound, not before it and not at some later liveness kill.
+	if elapsed < time.Second {
+		t.Fatalf("Send answered after %v, before the 1s bound", elapsed)
+	}
+	if elapsed > 2*time.Second {
 		t.Fatalf("Send held for %v past the context bound", elapsed)
 	}
+	// The bound expired while the frame was in flight: the write's
+	// teardown closed the connection and the registry drops the node.
+	testutil.WaitFor(t, func() bool {
+		n, ok := nodeState(t, h, testNodeID)
+		return !ok || !n.Connected
+	})
 }
 
 // TestSendWaitsForHandshakeHonorsContext pins the other half of
@@ -430,4 +526,12 @@ func TestSendWaitsForHandshakeHonorsContext(t *testing.T) {
 	if time.Since(start) < 100*time.Millisecond {
 		t.Fatal("Send answered before the context bound ran out")
 	}
+	// The bound expired while the frame waited on the handshake: no
+	// write was attempted, so the session is untouched and the node
+	// stays connected. The teardown happens only when a write is in
+	// flight.
+	testutil.WaitFor(t, func() bool {
+		n, ok := nodeState(t, h, testNodeID)
+		return ok && n.Connected
+	})
 }
