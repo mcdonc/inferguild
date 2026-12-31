@@ -342,8 +342,8 @@ func (f engineFile) checkModes(path string) error {
 	case !printableASCII(f.Identity):
 		return fmt.Errorf(
 			"engine config %s: identity is not printable ASCII — "+
-				"fix the label or remove the file and re-attach "+
-				"(hello.daemon.engine must be honest)",
+				"edit the label in the file, or remove the file "+
+				"and re-attach (hello.daemon.engine must be honest)",
 			path,
 		)
 	case len(f.Command) > 0:
