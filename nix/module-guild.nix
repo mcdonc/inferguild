@@ -245,10 +245,11 @@ in
       description = ''
         The engine identity string hello.daemon.engine carries —
         family plus optional version ("llama.cpp b4321", "vllm
-        0.8.5"). The family is the label's first field; the version
-        is only a fallback, the advertisement prefers the engine's
-        own answer to /version. A one-word label keeps the wire's
-        version empty.
+        0.8.5"). The label is printable ASCII. The daemon refuses
+        a config whose identity is not. The family is the label's
+        first field; the version is only a fallback, the
+        advertisement prefers the engine's own answer to
+        /version. A one-word label keeps the wire's version empty.
       '';
     };
 

@@ -96,8 +96,10 @@ func TestAttachRepointFaults(t *testing.T) {
 }
 
 // Attach with --model over a corrupt engine config: the read that
-// resolves the identity default refuses before the write, and the
-// error names attach (#562).
+// resolves the identity default refuses the parse before the
+// intake-completeness check and before the write (#562). The
+// pre-#562 code reached the intake check first: with no --context
+// it exited 2 on the missing fact, never naming the corrupt file.
 func TestAttachCorruptConfigRefusesBeforeWrite(t *testing.T) {
 	e := newAttachEnv(t)
 	if err := os.WriteFile(
@@ -105,12 +107,18 @@ func TestAttachCorruptConfigRefusesBeforeWrite(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	code, errOut := e.run(t)
+	code, _, errOut := execGuild(t, "attach",
+		"--hall", e.hall.srv.URL,
+		"--engine-url", e.engineStub(t),
+		"--model", "mock-8b-q4",
+		"--quant", "q4_0",
+		"--state", e.state,
+		"--engine", filepath.Join(e.state, "engine.json"))
 	if code != 1 {
 		t.Fatalf("corrupt config: exit %d, want 1 (%s)", code, errOut)
 	}
-	if !strings.Contains(errOut, "guild: attach") {
-		t.Errorf("errOut = %q, want the attach error line", errOut)
+	if !strings.Contains(errOut, "cannot read") {
+		t.Errorf("errOut = %q, want the parse refusal", errOut)
 	}
 }
 
