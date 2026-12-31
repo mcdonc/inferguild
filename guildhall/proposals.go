@@ -147,8 +147,8 @@ func proposalIntakeOf(
 		default:
 			log.Error(
 				"model proposal dropped; the intake is backed up — the hall "+
-					"never queued it, and the daemon re-sends identical bytes "+
-					"only at its next restart or byte change (PROTOCOL §11)",
+					"never queued it, and the daemon re-sends identical facts "+
+					"only at its next restart or fact change (PROTOCOL §11)",
 				"node_id", nodeID, "model", p.Model,
 			)
 		}

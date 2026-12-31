@@ -140,6 +140,11 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 
 	for _, gone := range []string{
 		"guild.sh", "awaiting_member", "guild link", "claim id",
+		// The hash lane's vocabulary is gone (#539): the merged
+		// lane drafts from declared facts, and neither text may
+		// teach the deleted verbs or flags again.
+		"setup locate", "setup check", "--container", "--path",
+		"four facts", "hash lane",
 	} {
 		if strings.Contains(doc, gone) {
 			t.Errorf("JOINING.md still carries %q (retired, #242)",

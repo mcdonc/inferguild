@@ -993,7 +993,8 @@ size, the context window adds a cache allowance on top, and a
 high-precision quant family climbs one class. The tier is the
 smallest class whose VRAM band holds the total. A declared draft
 totals no bytes; its suggestion reads the allowance and the quant
-family alone. The price is that
+family alone. A legacy pre-#539 frame's measured
+set sizes the weights the same way. The price is that
 class's column in the tier table, with the out half at twice the
 in half and a doubling for the high-precision families. No
 technical field is founder-typed. The `--tier` and `--price`

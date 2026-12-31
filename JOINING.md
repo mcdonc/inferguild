@@ -181,7 +181,6 @@ at it:
 ```
 /tmp/inferguild-setup/guild attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
-  --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768 --hall https://guildhall.example
 ```
 
@@ -234,7 +233,6 @@ if grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS | $sum; then
   tar -xzf guild-$goos-$goarch.tar.gz
   ./guild attach \
     --engine-url http://127.0.0.1:8000 --model qwen3-32b \
-    --container gguf --path /srv/models/qwen3-32b \
     --quant q4_k_m --context 32768 --hall https://guildhall.example
 else
   echo "checksum failed: the download is tampered — nothing was extracted"
@@ -262,7 +260,6 @@ if ($sum -eq $want) {
   tar -xzf guild-windows-amd64.tar.gz
   .\guild.exe attach `
     --engine-url http://127.0.0.1:8000 --model qwen3-32b `
-    --container gguf --path C:\models\qwen3-32b `
     --quant q4_k_m --context 32768 --hall https://guildhall.example
 } else {
   Write-Output "checksum failed: the download is tampered — nothing was extracted"
@@ -272,8 +269,8 @@ if ($sum -eq $want) {
 Windows 10 from the April 2018 update on ships `curl.exe` and
 `tar.exe`, and the block uses them. PowerShell's `Get-FileHash`
 stands in for `sha256sum`.
-The attach is the same four facts; only the path separators
-change.
+The attach is the same declared facts on every OS; only the
+continuation characters change.
 
 One requirement sits here. The daemon speaks plain HTTP to your engine.
 An engine that demands an API key can join. Name the key with
@@ -296,9 +293,8 @@ builds.)
 - Your engine keeps its own formats. A vLLM server keeps serving
   safetensors, AWQ, and GPTQ. Nothing is converted to the club's GGUF.
 - Repeat `--model` once per model your server should offer the club,
-  each followed by its `--container`, `--path`, `--quant`, and
-  `--context` (#147): the club routes on proven bytes and on the
-  serving facts you claim, so a model with no container is a config
+  each with its `--quant` and `--context`: the proposal drafts from
+  the serving facts you claim, so a model without them is a config
   the daemon refuses, at install and at boot. The models sit
   behind the `--engine-url` their run named. A server that keeps
   a separate process per model (vLLM) needs its own port per model:
@@ -313,21 +309,18 @@ builds.)
   `--engine-identity "vllm 0.8"`. The name's first word is what the
   club records as the engine family.
 - An id offered by `--model` alone serves only a model the club's
-  catalog already carries. A new model needs four facts one way or
-  another: the container your engine loads, the folder that holds
-  it, the quant you are serving, and the context window. A locked
-  appliance box has no folder to read, so its model states the
-  quant, the context, and the box's gpu instead (the appliance
-  lane below). The
-  daemon's setup verbs collect them — see the agent recipe at
+  catalog already carries. A new model needs the declared facts:
+  the quant you are serving and the context window, plus — where
+  you know them — the parameter count and the serving box's gpu. A
+  locked appliance box states the box's gpu in the same attach.
+  The daemon's setup verbs collect them — see the agent recipe at
   `https://<your guildhall>/guild-recipe`.
-  The daemon measures the weights where they lie, drafts the catalog
-  entry itself, and sends it to the club. Nobody asks you for a
-  file hash in chat; nobody types your model's numbers by hand.
+  The daemon drafts the catalog entry from the facts and sends it
+  to the club. Nobody asks you for a file hash in chat; nobody
+  types your model's numbers by hand.
 - Your model goes live when the founder blesses it. The draft sits
-  in the founder's queue with every technical field pre-filled.
-  The tier and the price are derived too, from the weights your
-  daemon measured and the window it will serve. The founder
+  in the founder's queue with the declared facts you sent. The
+  tier and the price are derived from them too. The founder
   approves, and your model arrives with the next catalog update.
   No restart, no round trip. If the founder declines, the reason
   is recorded and you see it: until a model is blessed, it is not
@@ -335,19 +328,14 @@ builds.)
   verdict arrives by mail as well. Blessed means your node starts
   serving on its own. A denial carries the founder's reason and
   the doors that follow from it.
-- Your weights never leave your hands. Nothing is uploaded — the
-  daemon checks the files in place, byte by byte, against the
-  entry the founder signed. The same pass compares your claimed
-  serving facts against the entry's (#147): a config whose quant
-  or context window contradicts the signed entry refuses the
-  model, and the journal names both words. Only the names in the
-  club's catalog are offered at all, and the bless is the only
-  step between your draft and your model serving. Two ways a
-  blessed model's standing rises further:
-    - The blessing itself carries the byte guarantee. The entry is
-      signed against the exact hashes the daemon measured on your
-      disk, and the same check runs again before your model
-      serves. A file that does not match refuses the model.
+- Your weights never leave your hands. Nothing is uploaded, and
+  nothing is hashed. The daemon compares your claimed serving
+  facts against the entry the founder signed (#147): a config
+  whose quant or context window contradicts the signed entry
+  refuses the model, and the journal names both words. Only the
+  names in the club's catalog are offered at all, and the bless is
+  the only step between your draft and your model serving. One way
+  a blessed model's standing rises further:
     - Keep answering the club's test questions. From time to time
       the club sends your engine a signed question and compares the
       answer against the real model's reference answers. A model
@@ -372,8 +360,8 @@ software. Accept the invitation, then point your coding agent at
 the recipe and follow it end to end.
 
 The recipe in short: fetch the binary, probe the engine, attach
-with the declared facts — id, quant, context, and where known the
-parameter count and the serving box's gpu. A remote engine box
+with the declared facts (id, quant, context, and where known the
+parameter count and the serving box's gpu). A remote engine box
 declares the gpu in the same attach. Each verb prints JSON and
 exits nonzero on failure. A wrong fact fails at intake, not days
 later. The verbs run as the user who will run the daemon. That
@@ -405,7 +393,8 @@ user owns the state dir, and nothing needs sudo.
    `max_model_len` from the engine's model list where the engine
    states one.
    Add `--params <millions>` when you know the model's parameter
-   count. The member token is read from `$GUILD_TOKEN`, the
+   count.
+   The member token is read from `$GUILD_TOKEN`, the
    config's token or tokenfile, or a pipe; the machine's identity
    is minted and the config written through the same validators
    the daemon boots with. Idempotent; a re-run is safe, and an
@@ -417,9 +406,9 @@ user owns the state dir, and nothing needs sudo.
    serve models from several engine processes this way. The node
    carries one engine label in its advertisement, so the processes
    should run the same engine software. A model the catalog does
-   not carry yet is drafted and sent to the founder automatically
-   — quant and context are what the draft carries, so name both;
-`--params` and the gpu declaration join them when known.
+   not carry yet is drafted and sent to the founder automatically.
+   Name quant and context; `--params` and the gpu declaration join
+   them when known.
 
 When the engine runs on another machine — a locked box (an
 Olares One) serving an OpenAI-compatible endpoint — run the

@@ -11,12 +11,12 @@ package release
 // the joiner's coding agent. It is a validate loop — fetch the
 // binary, probe the engine, attach with the declared facts — with
 // the one human step marked (the member token, prompted once by
-// attach itself), the escape hatch named (the engine's launcher
-// says what it serves), and the remote-box branch carried (a
+// attach itself), the discovery step named (probe asks the engine
+// what it serves), and the remote-box branch carried (a
 // locked box declares the serving box's gpu, #481). A human runs
 // the same steps typed by hand. The declared facts are the draft
 // the proposal lane sends (#539): quant and context are the
-// floor, and what the arguments cannot state rides as zero.
+// floor, and an unstated fact defaults to zero.
 
 import (
 	"fmt"
