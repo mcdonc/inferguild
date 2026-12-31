@@ -1008,7 +1008,8 @@ tagged <code>vX.Y.Z</code>.</p>
   under their labels. The three tables' header rows take a rule in
   the text colour. The layout carries <code>lang="en"</code> and a viewport
   meta. No page adds inline styles or per-page CSS.</li>
-<li>The founder may delist any catalog entry (#504). <code>guild catalog delist</code> used to refuse an entry no proposal of the caller's stood
+<li>
+<p>The founder may delist any catalog entry (#504). <code>guild catalog delist</code> used to refuse an entry no proposal of the caller's stood
   behind, and told the caller to ask the founder. An entry the hall
   booted with from the seed has no owner, so the founder could not
   remove it through the CLI. The founder (the <code>--founder</code> name or
@@ -1018,7 +1019,14 @@ tagged <code>vX.Y.Z</code>.</p>
   <code>founder: true</code>. The founder's pull of a member's entry leaves an
   event on the member's history. A member who does not own the
   entry still gets the refusal, which now says the command the
-  founder runs.</li>
+  founder runs.</p>
+</li>
+<li>
+<p><code>guildhall member list</code> shows the founding cohort (#516). A member
+  whose elevation mark is set carries a trailing <code>founding cohort</code>
+  tag. The rest of the line is unchanged. The cohort was visible
+  only in the ledger before this.</p>
+</li>
 </ul>
 <h3 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h3>
 <ul>
