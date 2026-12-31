@@ -1026,7 +1026,10 @@ tagged <code>vX.Y.Z</code>.</p>
   measured or hashed; the <code>hash-verified</code> rung's daemon machinery
   is gone and every model answers the declared rung with an empty
   digest (#536's collapse, wire half in #541). An engine config
-  naming <code>container</code>, <code>path</code>, or <code>file</code> refuses at load.</li>
+  naming <code>container</code>, <code>path</code>, or <code>file</code> refuses at load. The
+  guildhall module's <code>assuranceFloor</code> option drops the retired
+  <code>hash-verified</code> word from its enum (#543): the hall refuses it
+  at boot, and the module now refuses it at the eval.</li>
 <li><code>guild attach</code> and <code>setup write</code> take the merged intake — id,
   quant, context, params, the gpu declaration, the url, the
   identity — and <code>setup locate</code> and <code>setup check</code> are gone; their

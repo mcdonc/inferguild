@@ -1030,22 +1030,18 @@ real problem is reversed by hand. The conversation closes the flag.</p>
 <h2 id="how-to-stay-clear">How to stay clear<a class="headerlink" href="#how-to-stay-clear" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Serve the model your config declares.</li>
-<li>Declare the container your engine loads.</li>
-<li>Keep the weights whole. The daemon checks every file against the
-  signed entry before the model serves.</li>
+<li>State the quant and the context your engine truly serves.</li>
 </ul>
 <h2 id="the-assurance-ladder">The assurance ladder<a class="headerlink" href="#the-assurance-ladder" title="Permanent link">&para;</a></h2>
 <p>A model's <strong>rung</strong> is what the club stands behind when it routes to
 it.</p>
 <ul>
 <li><strong>declared</strong>: the catalog lists the model and the member stands
-  behind what their engine loaded, with nothing hashed. No attach
-  config produces this rung today.</li>
+  behind what their engine serves. Every cataloged model starts
+  here.</li>
 <li><strong>challenge-verified</strong>: the engine passes the challenge right
   now. The hall mints this rung and takes it back when the set
   rotates.</li>
-<li><strong>hash-verified</strong>: the daemon checked the weights byte by byte.
-  Every attach config produces this rung.</li>
 </ul>
 <p>The rungs climb in that order. The hall routes a model only when
 its rung meets the hall's floor. The hall's default floor is

@@ -1087,6 +1087,11 @@ operator who wants to see what the CLI sends.</p>
 </table>
 <p>The two OpenAI routes need an API key, not a member token. The
 invite routes need the code itself.</p>
+<p>A chat request may carry <code>X-Guild-Assurance-Min</code>. The value is
+<code>declared</code> or <code>challenge-verified</code>, and any other value is a 400.
+The header tightens the dispatch floor for that one request. The
+hall's own floor applies when the header is absent, and the
+header can never loosen it.</p>
 <h2 id="member-routes">Member routes<a class="headerlink" href="#member-routes" title="Permanent link">&para;</a></h2>
 <p>The member token authorizes every route here.</p>
 <table>

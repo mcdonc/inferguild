@@ -985,14 +985,14 @@
 A proposal is how you ask.</p>
 <h2 id="how-a-proposal-is-made">How a proposal is made<a class="headerlink" href="#how-a-proposal-is-made" title="Permanent link">&para;</a></h2>
 <p>You do not write a proposal. The daemon does.</p>
-<p>Attach a model the catalog does not have yet. The daemon measures
-the weights where they lie. It drafts the entry with every
-technical fact filled in: the files, the quant, the context window,
-the tier, and the price.</p>
-<p>An appliance box has no weights to measure. Its model attaches
-through the declared lane (see sharing-your-gpu.md). The draft
-carries the stated quant and the context. It carries no files.
-The box's gpu goes out in the node's advertisement, not the draft.</p>
+<p>Attach a model the catalog does not have yet. The daemon drafts
+the entry from the facts you stated at attach: the id, the quant,
+the context window, and the parameter count. Nothing is measured
+and nothing is hashed. The serving box's VRAM completes the draft.
+A local box's VRAM comes from the OS probe, and a remote box's
+comes from the declared gpu. The hall reads
+the tier and the price from those facts, and the founder blesses
+or overrides them.</p>
 <p>The draft goes to the founder's queue. You do nothing more.</p>
 <h2 id="the-founder-decides">The founder decides<a class="headerlink" href="#the-founder-decides" title="Permanent link">&para;</a></h2>
 <ul>
@@ -1008,10 +1008,10 @@ The box's gpu goes out in the node's advertisement, not the draft.</p>
 <p>It shows each of your models and whether the founder has blessed
 it. A model not yet blessed is not in the offer.</p>
 <h2 id="what-the-approval-is-not">What the approval is not<a class="headerlink" href="#what-the-approval-is-not" title="Permanent link">&para;</a></h2>
-<p>The approval is not a check of your machine. The daemon already
-checked the bytes in place. On the declared lane there are no
-bytes, and the approval blesses the stated facts. Either way it
-is the founder's word that the entry is right.</p>
+<p>The approval is not a check of your machine. Nothing checks your
+machine. The facts are yours to state, and the runtime gates
+police them. The approval is the founder's word that the entry
+is right.</p>
 <h2 id="pull-your-model-back-out">Pull your model back out<a class="headerlink" href="#pull-your-model-back-out" title="Permanent link">&para;</a></h2>
 <p>You can take your own model out of the catalog.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>guild<span class="w"> </span>catalog<span class="w"> </span>delist<span class="w"> </span>qwen3-14b-q4

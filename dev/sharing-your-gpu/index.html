@@ -399,17 +399,6 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#which-container-is-mine" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Which container is mine
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#let-the-daemon-find-the-facts" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1056,17 +1045,6 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#which-container-is-mine" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Which container is mine
-      </span>
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#let-the-daemon-find-the-facts" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1260,19 +1238,19 @@ work and honors <code>guild pause</code>.</p>
 <p>One command takes a bare machine to a serving node:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>guild<span class="w"> </span>attach<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span>--engine-url<span class="w"> </span>http://127.0.0.1:8000<span class="w"> </span>--model<span class="w"> </span>qwen3-32b<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span>--container<span class="w"> </span>gguf<span class="w"> </span>--path<span class="w"> </span>/srv/models/qwen3-32b<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span>--quant<span class="w"> </span>q4_k_m<span class="w"> </span>--context<span class="w"> </span><span class="m">32768</span><span class="w"> </span>--hall<span class="w"> </span>https://guildhall.example
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span>--quant<span class="w"> </span>q4_k_m<span class="w"> </span>--context<span class="w"> </span><span class="m">32768</span><span class="w"> </span>--hall<span class="w"> </span>https://guildhall.example
 </span></code></pre></div>
 <p>Each flag is a fact about your model:</p>
 <ul>
 <li><code>--engine-url</code> is where your AI server listens.</li>
 <li><code>--model</code> is the model id.</li>
-<li><code>--container</code> is the format your engine loads. The table below
-  helps.</li>
-<li><code>--path</code> is the folder that holds the weights.</li>
 <li><code>--quant</code> is the quantization.</li>
 <li><code>--context</code> is the context window. Omit it and the daemon reads
   it from your engine when the engine states one.</li>
+<li><code>--params</code> is the model's parameter count, in millions. It is
+  optional, and zero is the honest unstated value. A proposal's
+  tier suggestion reads it, falling back to the serving box's
+  VRAM when it is unstated.</li>
 </ul>
 <p>The command mints this machine's identity. It writes the engine
 config. It pins the club's catalog key. Nothing here needs root.
@@ -1284,62 +1262,10 @@ writes that model's own URL. One machine can serve models from
 several engine processes this way. The node carries one engine
 label in its advertisement, so the processes should run the same
 engine software.</p>
-<h3 id="which-container-is-mine">Which container is mine<a class="headerlink" href="#which-container-is-mine" title="Permanent link">&para;</a></h3>
-<p>Declare what your engine loads.</p>
-<table>
-<thead>
-<tr>
-<th>Engine</th>
-<th>Container</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>llama-server, llama-swap</td>
-<td><code>gguf</code></td>
-</tr>
-<tr>
-<td>vLLM, oMLX</td>
-<td><code>safetensors</code></td>
-</tr>
-<tr>
-<td>ExLlamaV2</td>
-<td><code>exl2</code></td>
-</tr>
-<tr>
-<td>ExLlamaV3</td>
-<td><code>exl3</code></td>
-</tr>
-<tr>
-<td>vLLM, TensorFold (NVFP4)</td>
-<td><code>nvfp4</code></td>
-</tr>
-<tr>
-<td>Radiance</td>
-<td><code>rad</code></td>
-</tr>
-</tbody>
-</table>
-<p>Ollama cannot attach today.</p>
-<p>A single-file format (gguf, rad, a bare safetensors file) in a
-weights directory that holds two of them (an old model's weights
-left beside the new one) needs the <code>file</code> fact: the bare name of
-the container the engine loads, inside the path. Without it the
-lane refuses, since which one the engine loads is not guessable.
-Index-based sets already name their shards, so <code>file</code> does not
-apply to them. <code>setup write</code> and <code>setup check</code> take the same
-<code>--file</code> flag.</p>
 <h3 id="let-the-daemon-find-the-facts">Let the daemon find the facts<a class="headerlink" href="#let-the-daemon-find-the-facts" title="Permanent link">&para;</a></h3>
-<p>The <code>guild setup</code> verbs find the facts for you:</p>
-<ol>
-<li><code>guild setup probe --engine-url &lt;url&gt;</code> asks the engine what it
-   serves.</li>
-<li><code>guild setup locate --id &lt;id&gt;</code> finds the weights on this
-   machine.</li>
-<li><code>guild setup check --container &lt;c&gt; --path &lt;dir&gt;</code> reads the
-   folder and counts the bytes.</li>
-</ol>
-<p>Then attach with the four facts.</p>
+<p><code>guild setup probe --engine-url &lt;url&gt;</code> asks the engine what it
+serves. It lists the model ids and a context hint where the
+engine states one. Then attach with what it found.</p>
 <h2 id="appliance-boxes">Appliance boxes<a class="headerlink" href="#appliance-boxes" title="Permanent link">&para;</a></h2>
 <p>Not every box can run the <code>guild</code> software. For instance, an Olares One
 serves models through an OpenAI-compatible endpoint. It is managed only
@@ -1352,9 +1278,8 @@ untouched.</p>
 on your network. Plain DNS cannot resolve such names. The
 daemon asks the mDNS group for it (#522) before the name server, and
 connects to the address the box answers from.</p>
-<p>Attach the box's models without <code>--path</code> and <code>--container</code>. There
-are no local weights to hash. The club takes the box's word that it
-serves the model.</p>
+<p>Attach the box's models with the same command every model takes.
+The club takes the box's word that it serves the model.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>guild<span class="w"> </span>attach<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span>--engine-url<span class="w"> </span>http://toaster.local:8080<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>--model<span class="w"> </span>qwen3-32b<span class="w"> </span><span class="se">\</span>
@@ -1367,7 +1292,7 @@ serves the model.</p>
 </span></code></pre></div>
 <p>The daemon cannot see the box's hardware. Left alone, it would
 label your node with the machine it runs on: the laptop's GPU, not
-the box's. So this lane makes you declare the box's GPU. The name,
+the box's. So you declare the box's GPU. The name,
 backend, and memory model always go out. Add <code>--gpu-vram</code> when you
 know the box's VRAM. Without it the VRAM fields stay zero.</p>
 <p>The memory model is <code>discrete</code> or <code>unified</code>. A box that shares one
@@ -1375,21 +1300,19 @@ pool of memory between CPU and GPU is <code>unified</code>.</p>
 <p>Give the guild the box's address without <code>/v1</code>. The daemon appends
 the rest of the path itself.</p>
 <p>The model still needs the founder's blessing. The founder's queue
-shows the proposal, and it carries no files: just the declared
-facts. The box's gpu goes out in the node's advertisement, not the
-proposal.</p>
-<p><code>guild status</code> shows the model with its rung. A box's model says
-<code>declared</code> there.</p>
+shows the proposal: the declared facts alone. The box's gpu goes
+out in the node's advertisement, not the proposal.</p>
+<p><code>guild status</code> shows the model with its rung. Every attached model
+says <code>declared</code> there, and the challenge lifts it.</p>
 <h2 id="an-engine-that-asks-for-a-key">An engine that asks for a key<a class="headerlink" href="#an-engine-that-asks-for-a-key" title="Permanent link">&para;</a></h2>
 <p>Some engines demand a credential. A key-protected engine answers
 401 without one, and the node never advertises. Tell the daemon
 where the key lives with <code>--engine-api-key-env &lt;VAR&gt;</code>:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>guild<span class="w"> </span>attach<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span>--engine-url<span class="w"> </span>http://127.0.0.1:8000<span class="w"> </span>--model<span class="w"> </span>qwen3-32b<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>--container<span class="w"> </span>gguf<span class="w"> </span>--path<span class="w"> </span>/srv/models/qwen3-32b<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span>--quant<span class="w"> </span>q4_k_m<span class="w"> </span>--context<span class="w"> </span><span class="m">32768</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span>--engine-api-key-env<span class="w"> </span>LLAMA_KEY<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">  </span>--hall<span class="w"> </span>https://guildhall.example
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>--quant<span class="w"> </span>q4_k_m<span class="w"> </span>--context<span class="w"> </span><span class="m">32768</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span>--engine-api-key-env<span class="w"> </span>LLAMA_KEY<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span>--hall<span class="w"> </span>https://guildhall.example
 </span></code></pre></div>
 <p>The daemon records <code>$LLAMA_KEY</code> in the engine config, never the
 secret itself. It resolves the variable when it loads the config.
@@ -1472,17 +1395,16 @@ own. You tell it.</p>
 into one tab. <a href="../credit-rules/">Credit rules</a> explains.</p>
 <h2 id="your-model-must-be-blessed">Your model must be blessed<a class="headerlink" href="#your-model-must-be-blessed" title="Permanent link">&para;</a></h2>
 <p>A model the catalog already carries serves right away. A new model
-needs the founder's approval. The daemon measures your weights and
-drafts the entry itself. The founder approves, and your model
+needs the founder's approval. The daemon drafts the entry from the
+facts you stated at attach, and the founder approves. Your model
 arrives with the next catalog update. No restart.</p>
 <p>If the founder declines, the mail says why. <code>guild status</code> shows
 the state of each of your models. <a href="../model-proposals/">Model proposals</a>
 explains.</p>
 <h2 id="the-club-checks-your-engine">The club checks your engine<a class="headerlink" href="#the-club-checks-your-engine" title="Permanent link">&para;</a></h2>
-<p>The daemon checks your weights in place, byte by byte, against the
-signed entry. Your weights never leave your machine.</p>
 <p>From time to time the club sends your engine a test question. It
-compares the answer against the real model. <a href="../challenges/">Challenges</a>
+compares the answer against the real model. A passing engine's
+model climbs to the challenge-verified rung. <a href="../challenges/">Challenges</a>
 explains.</p>
 <h2 id="more-than-one-machine">More than one machine<a class="headerlink" href="#more-than-one-machine" title="Permanent link">&para;</a></h2>
 <p>Run <code>guild attach</code> on each one. Every machine mints its own

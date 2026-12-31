@@ -1142,13 +1142,9 @@ explains.</p>
 it with <code>--engine-api-key-env &lt;VAR&gt;</code>. The daemon records <code>$VAR</code> in
 the attach config and stamps it on every engine call. An open
 engine needs nothing.</p>
-<p><strong>The model has no container.</strong> Every model needs <code>--container</code>,
-<code>--path</code>, and <code>--quant</code>. <code>--context</code> is read from your engine when
-it states one. <a href="../sharing-your-gpu/">Sharing your GPU</a> has the
-table.</p>
-<p><strong>The weights fail the check.</strong> The daemon checks every file
-against the signed entry. A mismatched folder means the model never
-serves. The journal says which file.</p>
+<p><strong>The model is missing its facts.</strong> A <code>--model</code> needs <code>--quant</code>
+and <code>--context</code>. The context is read from your engine when it
+states one. <a href="../sharing-your-gpu/">Sharing your GPU</a> explains.</p>
 <p><strong>Ollama.</strong> Ollama cannot attach today.</p>
 <h2 id="your-node-never-becomes-active">Your node never becomes active<a class="headerlink" href="#your-node-never-becomes-active" title="Permanent link">&para;</a></h2>
 <p><strong>The health probe gets a 404.</strong> The daemon probes <code>/health</code> by
