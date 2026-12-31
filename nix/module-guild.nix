@@ -258,9 +258,9 @@ in
       description = ''
         The engine-level concurrency (#82): the slots_free every
         model advertises when the engine speaks no /slots. The
-        module writes the field into the engine config, so the
-        daemon's own default (#526) never reaches a generated
-        config. One, never zero: the cautious floor when the
+        module writes the field into the engine config. The daemon
+        reads zero as its own default of two (#526) and refuses a
+        negative. One, never zero: the cautious floor when the
         engine's concurrency is unknown. Size it to the engine's
         running concurrency, not its request-queue acceptance
         (#382): Radiance and vLLM call the running number
