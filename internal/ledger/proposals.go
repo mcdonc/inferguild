@@ -105,10 +105,12 @@ func proposalOf(r queries.ModelProposal) (ModelProposal, error) {
 // draft fresh. The read of the standing row happens under the same
 // write lock as the upsert, so the replaced row is exactly the row
 // the upsert overwrites — no decision or rival re-send lands
-// between the two. The intake gates the founder's notice on the
-// pair (#523): a re-send that replaced an identical standing draft
-// is the member's same word arriving again, not a new draft to
-// hear about.
+// between the two. An undecodable standing row is unknowable
+// content: it answers as no standing draft, and the write below
+// heals it with the member's newest word. The intake gates the
+// founder's notice on the pair (#523): a re-send that replaced an
+// identical standing draft is the member's same word arriving
+// again, not a new draft to hear about.
 func (s *Store) ProposeModel(
 	ctx context.Context,
 	member, node string,
@@ -121,9 +123,23 @@ func (s *Store) ProposeModel(
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	standing, err := s.PendingProposal(ctx, member, p.Model)
-	if err != nil {
-		return ModelProposal{}, nil, err
+	var standing *ModelProposal
+	open, err := s.q.GetPendingModelProposal(ctx,
+		queries.GetPendingModelProposalParams{
+			Member: member, Model: p.Model,
+		},
+	)
+	if err == nil {
+		if old, oerr := proposalOf(open); oerr == nil {
+			standing = &old
+		}
+		// An undecodable standing row is unknowable content: it
+		// answers as no standing draft, and the write below heals
+		// it — the doorbell rings as fresh, which is honest, and
+		// the queue converges on the word that can be read.
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return ModelProposal{}, nil, fmt.Errorf(
+			"ledger: read standing draft: %w", err)
 	}
 	row, err := s.q.ProposeModel(ctx,
 		queries.ProposeModelParams{

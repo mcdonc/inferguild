@@ -216,6 +216,54 @@ func TestProposalReplacedRow(t *testing.T) {
 	}
 }
 
+// TestProposalHealsAnUndecodableStandingRow pins the recovery path
+// #524's review asked for: a pending row whose files JSON cannot be
+// decoded is unknowable content — it answers as no standing draft,
+// and the member's next re-send heals it with the newest word. The
+// write must not abort on the standing read, or neither of the
+// daemon's two re-send paths (PROTOCOL §11) could ever recover the
+// row.
+func TestProposalHealsAnUndecodableStandingRow(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	if err := s.EnsureMember(ctx, "daemon"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	p := &protocol.ModelPropose{
+		Model: "qwen3-14b-q4", Container: "gguf", Quant: "q4_k_m",
+		Context: 32768, Engine: "llama.cpp",
+		Files: []protocol.ModelFile{
+			{Name: "qwen3-14b-q4.gguf", SHA256: shaOf('a'), Bytes: 1000},
+		},
+	}
+	if _, _, err := s.ProposeModel(ctx, "daemon", "n_daemon", p,
+		time.Now()); err != nil {
+		t.Fatalf("propose: %v", err)
+	}
+	if _, err := s.DB().ExecContext(ctx,
+		"UPDATE model_proposals SET files = 'not json'"); err != nil {
+		t.Fatalf("corrupt: %v", err)
+	}
+
+	written, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon", p,
+		time.Now().Add(time.Second))
+	if err != nil {
+		t.Fatalf("the re-send did not heal the standing row: %v", err)
+	}
+	if replaced != nil {
+		t.Fatalf("the undecodable row answered as standing: %v", replaced)
+	}
+	if written.Files[0].SHA256 != shaOf('a') {
+		t.Fatalf("the healed row is wrong: %+v", written)
+	}
+	standing, err := s.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
+	if err != nil || standing == nil ||
+		standing.Files[0].SHA256 != shaOf('a') {
+		t.Fatalf("the queue did not converge on the healed row: %v, %v",
+			standing, err)
+	}
+}
+
 // TestProposalDenyCarriesReason pins the honest no: the reason is
 // required at the store, the row carries it, and the member's
 // visible events carry it too. A fresh draft after a deny opens
