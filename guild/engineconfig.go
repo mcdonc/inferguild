@@ -681,7 +681,9 @@ func proposalEngineFamily(identity string) string {
 // the write (#566): a delist is the hub's directive, and a dead field
 // on a surviving model must not fail it — the failure loop would
 // re-propose the model on the next restart. The file heals on this
-// write. A nil logger discards.
+// write; a no-op delist (an absent model, or the config's last) warns
+// about the dead fields but writes nothing, since there is nothing to
+// drop. A nil logger discards.
 //
 // The config is never emptied: a zero-model config is a boot refusal
 // (the daemon's own validation), so a config whose last model is the
