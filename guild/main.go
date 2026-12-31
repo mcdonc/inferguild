@@ -231,6 +231,19 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		fmt.Println("guild", version)
 		return 0
 	}
+	// The shutdown signal is armed before the serve path opens
+	// anything and stopped when the daemon returns (#535, the
+	// guildhall #529 shape). A SIGTERM that lands mid-boot is
+	// held for waitShutdown's select: the boot finishes and the
+	// shutdown runs cleanly, instead of the default disposition
+	// killing the process mid-boot (a boot that fails on its own
+	// returns with the signal unanswered). The arm also precedes
+	// the control socket's bind, so serving implies the handler
+	// is in place, and the return-time stop keeps a refused boot
+	// from leaving a handler registered in the test binary.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sig)
 	opts, code := resolveServeOpts(cmd, log)
 	if code != 0 {
 		return code
@@ -389,8 +402,6 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 			}
 		}
 	}()
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	dialDone := make(chan error, 1)
 	engDone := make(chan error, 1)
 	go func() { dialDone <- d.Run(ctx) }()
