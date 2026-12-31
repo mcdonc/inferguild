@@ -895,14 +895,14 @@ the route.
 
 ## 11. Model proposals — daemon → guildhall
 
-A new member rarely runs a model the Book of Rates already carries,
-and the guild cannot (and should not) force them onto the cataloged
-artifacts. The facts an entry needs — container, weights path,
-bytes, digest — live on the member's machine. This section carries
-them over the protocol instead of through a conversation: the node
-proposes its entry, the founder blesses it, the catalog flows back.
-After the invite, the member and the founder exchange exactly one
-artifact: the member token. Model onboarding is in-band.
+A new member rarely runs a model the Book of Rates already
+carries. The facts an entry needs are the member's declared
+serving facts (#539): id, quant, context, parameter count, and the
+serving box's VRAM. This section carries them over the protocol
+instead of through a conversation: the node proposes its entry,
+the founder blesses it, the catalog flows back. After the invite,
+the member and the founder exchange exactly one artifact: the
+member token. Model onboarding is in-band.
 
 ### model.propose — daemon → guildhall
 
@@ -998,7 +998,9 @@ class's column in the tier table, with the out half at twice the
 in half and a doubling for the high-precision families. No
 technical field is founder-typed. The `--tier` and `--price`
 flags stay as the override, and the founder reaches for them only
-when a suggestion looks wrong. The surface is
+when a suggestion looks wrong. (A legacy pre-#539 frame's measured
+set sizes the weights the same way; the declared facts are the
+draft's input now.) The surface is
 the founder's CLI over HTTP: `guild catalog proposals`, `guild
 catalog approve <member> <model>`, `guild catalog deny <member>
 <model> --reason "..."` — the founder's member token on every call
@@ -1076,7 +1078,7 @@ production surprise: a draft for an id the catalog already carries
 is the collapse guard's business on the node (the lane skips it
 and says why in the journal), and the founder resolves the rest by
 deny or by blessing under a
-fresh namespaced id. The same id with the same bytes needs no
+fresh namespaced id. The same id with the same declared shape needs no
 second blessing: the queue row resolves, the catalog stands.
 
 The serving facts are the variant's identity. When a lane's id is

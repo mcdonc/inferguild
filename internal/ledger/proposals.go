@@ -230,7 +230,7 @@ func (s *Store) PendingProposals(
 
 // PendingProposalsForModel lists every open draft for one model id
 // — the collision read (§11): two proposals for one id with
-// divergent digests is a founder-visible conflict, and this is how
+// divergent declared facts is a founder-visible conflict, and this is how
 // the queue shows its halves.
 func (s *Store) PendingProposalsForModel(
 	ctx context.Context,

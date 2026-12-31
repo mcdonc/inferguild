@@ -598,7 +598,8 @@ func prefillFromEntry(
 // engine this machine does not reach over the loopback is a
 // serving box the OS probe cannot see, and an undeclared one
 // advertises the machine the daemon runs on. The warning names the
-// flags; it refuses nothing — a local member's probe is honest.
+// config's fields; it refuses nothing — a local member's probe is
+// honest.
 func warnUndeclaredGPU(
 	cfg *engineFile, spec engine.ModelSpec, res *setupWriteResult,
 ) {

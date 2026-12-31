@@ -140,7 +140,9 @@ func New(cfg Config) (*Store, error) {
 // store state — so a second SetCatalog blocks until the first
 // finished: an older accepted snapshot can never land after a
 // newer one and roll the verified set back, whatever the callers'
-// discipline.
+// discipline. The per-model refusal lines log inside the hold:
+// bounded, one per configured model, and the sink never re-enters
+// the store.
 func (s *Store) SetCatalog(
 	version int,
 	cat protocol.Catalog,

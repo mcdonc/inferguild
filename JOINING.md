@@ -371,12 +371,13 @@ that URL, never the recipe itself, so the steps age with the
 software. Accept the invitation, then point your coding agent at
 the recipe and follow it end to end.
 
-The recipe in short: fetch the binary, probe, locate, check,
-attach with the four facts. An appliance box skips locate and
-check and attaches with no path. Each verb prints JSON and exits
-nonzero on failure. A wrong path fails at intake, not days later.
-The verbs run as the user who will run the daemon. That user owns
-the state dir, and nothing needs sudo.
+The recipe in short: fetch the binary, probe the engine, attach
+with the declared facts — id, quant, context, and where known the
+parameter count and the serving box's gpu. A remote engine box
+declares the gpu in the same attach. Each verb prints JSON and
+exits nonzero on failure. A wrong fact fails at intake, not days
+later. The verbs run as the user who will run the daemon. That
+user owns the state dir, and nothing needs sudo.
 
 1. **Fetch the binary** — no install yet. The setup verbs live in
    the guild binary, and `guild attach` demands the facts they
@@ -417,7 +418,8 @@ the state dir, and nothing needs sudo.
    carries one engine label in its advertisement, so the processes
    should run the same engine software. A model the catalog does
    not carry yet is drafted and sent to the founder automatically
-   — quant and context are what the draft carries, so name both.
+   — quant and context are what the draft carries, so name both;
+`--params` and the gpu declaration join them when known.
 
 When the engine runs on another machine — a locked box (an
 Olares One) serving an OpenAI-compatible endpoint — run the
