@@ -315,10 +315,9 @@ catalog whose entries still populate either field is stripped at
 load with a warning that names the strip (#563): the hall serves
 declared facts, and the file heals on the next write. Validate,
 Sign, and Verify still refuse a populated block whole. A daemon
-that receives a
-manifest-carrying body (an old hall's catalog) refuses it whole
-and delists — the window closes when the hall upgrades and
-re-signs. Documented, not prevented.
+that receives a manifest-carrying body (an old hall's catalog)
+refuses it whole and delists — the window closes when the hall
+upgrades and re-signs. Documented, not prevented.
 
 `rates` carries the entry's per-rung pricing (#92): an override for
 the `challenge-verified` rung, a price like `price`. A slot bills

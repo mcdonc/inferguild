@@ -126,10 +126,11 @@ func TestOpenStripsRetiredBlocks(t *testing.T) {
 }
 
 // TestReloadStripsAtSameVersion pins the founder's hand-strip at
-// the same version (#563): the file loses its blocks, the
-// published bytes do not move, and Reload reports no publish. The
-// watch path stays quiet for an edit that changes no published
-// byte — the strip was never part of the signed body.
+// the same version (#563): the file gains a dead block at the
+// published version, Load strips it, the published bytes do not
+// move, and Reload reports no publish. The watch path stays
+// quiet for an edit that changes no published byte — the strip
+// was never part of the signed body.
 func TestReloadStripsAtSameVersion(t *testing.T) {
 	s, path, _ := openFixture(t, 3)
 	d := fixtureDoc(3)

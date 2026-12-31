@@ -285,11 +285,13 @@ func TestDelistHealsOldShapeFile(t *testing.T) {
 	h := newDelistHall(t)
 	h.bless("")
 
-	// Corrupt the blessed file back to the old shape: the daemon's
-	// entry carries a retired files block.
+	// Corrupt the blessed file back to the old shape: the surviving
+	// entry carries a retired files block, so the write's heal is
+	// what the assertions below pin — not the removal of the
+	// delisted entry.
 	doc := h.catalogDoc()
-	doc.Models[1].Files = []protocol.ModelFile{{
-		Name:   "qwen3-14b-q4.gguf",
+	doc.Models[0].Files = []protocol.ModelFile{{
+		Name:   "glm-4.7-flash.gguf",
 		SHA256: strings.Repeat("9f2c", 16),
 		Bytes:  1048576,
 	}}

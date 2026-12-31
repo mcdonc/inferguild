@@ -247,14 +247,13 @@ func retiredArtifactsMsg(m *protocol.ModelEntry) string {
 // every entry, warning once per stripped block per load. The
 // proposal handlers load per request, so an unhealed old-shape
 // file warns on every request until the next write heals it. This
-// is the state
-// file's migration hand (#563): the fields are dead, nothing reads
-// them, and a dead field does not take the hall down. The strict
-// half of the migration stays — Validate, Sign, and Verify still
-// refuse a populated block whole — so nothing publishes a manifest
-// and the daemon's refusal (#542) is untouched. The file heals on
-// the next write: the bless merge and the delist both re-marshal
-// the stripped view.
+// is the state file's migration hand (#563): the fields are dead,
+// nothing reads them, and a dead field does not take the hall
+// down. The strict half of the migration stays — Validate, Sign,
+// and Verify still refuse a populated block whole — so nothing
+// publishes a manifest and the daemon's refusal (#542) is
+// untouched. The file heals on the next write: the bless merge
+// and the delist both re-marshal the stripped view.
 func stripRetiredBlocks(d *Document, log *slog.Logger) {
 	for i := range d.Models {
 		m := &d.Models[i]
