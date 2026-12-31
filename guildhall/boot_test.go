@@ -97,7 +97,7 @@ func TestBootBlock(t *testing.T) {
 			"guildhall: model proposals at GET /catalog/proposals (queue), " +
 				"POST /catalog/proposals/approve and /deny (guild catalog ...)",
 			"guildhall: founder mail: blessing notices to founder@g.example, " +
-				"verdict mail to members via 127.0.0.1:25",
+				"verdict and cosign mail to members via 127.0.0.1:25",
 			"guildhall: absence doorbell: owner mail after 168h0m0s, " +
 				"founder model mail after 72h0m0s",
 			"guildhall: sweep every 24h0m0s: 100bp of the surplus above 0 kept back",

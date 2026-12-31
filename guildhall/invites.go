@@ -194,6 +194,9 @@ func inviteWiringOf(
 		limits: cfg.inv.limits(), founder: cfg.inv.founder,
 		sender: senderOf(&cfg.inv), mailOff: mailOff, log: log,
 		floorDefault: cfg.floor, senders: senders, releases: rel != nil,
+		cosign: cosignMailOf(
+			cfg.notify, cfg.inv.smtpAddr, cfg.guildName, log, senders,
+		),
 	}
 }
 
@@ -303,6 +306,11 @@ type inviteSurface struct {
 	// shutdown cancels and joins them instead of abandoning them
 	// mid-retry (#453).
 	senders *mailSenders
+	// cosign is the pending-cosign doorbell (#517): the mail a
+	// fresh draft sends its eligible cosigners. nil (no inbox
+	// configured) mails nothing — the draft stands either way,
+	// and guild invite pending stays the fallback.
+	cosign *cosignMail
 }
 
 func (s *inviteSurface) frame(ctx context.Context) (invite.Guild, error) {
@@ -464,6 +472,9 @@ func (s *inviteSurface) draftHandler(
 		serveDraftError(w, err)
 		return
 	}
+	// The cosign doorbell (#517): the reply does not wait on the
+	// mail, and the mail never fails the draft.
+	s.notifyCosigners(inv, frame)
 	s.serveAttestation(w, http.StatusCreated, inv)
 }
 

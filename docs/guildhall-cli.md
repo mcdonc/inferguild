@@ -66,6 +66,10 @@ The assembly sets these numbers. The hall executes.
 
 Without SMTP, invite codes fall back to hand delivery.
 
+The verdict mail and the cosign notices go over the notify
+transport. A hall with `--notify-email` unset mails neither, and
+the queues stay the record.
+
 ### Absences
 
 | Flag                     | Default | What it is                           |

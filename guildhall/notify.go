@@ -5,8 +5,9 @@
 // doorbell costs a delayed blessing, not a lost one. The transport
 // is the hall's mail (internal/mail, #117's invites ride it too);
 // the three flags below are shared hall config, not this feature's
-// alone (#122's absence doorbell and #126's verdict mail ride it;
-// #127's invite delivery is live).
+// alone (#122's absence doorbell, #126's verdict mail, and
+// #517's cosign doorbell ride it; #127's invite delivery is
+// live).
 package main
 
 import (
@@ -249,5 +250,5 @@ func notifyNote(c notifyCfg, smtpAddr string, mounted bool) string {
 		return ""
 	}
 	return "founder mail: blessing notices to " + c.email +
-		", verdict mail to members via " + relayOf(smtpAddr)
+		", verdict and cosign mail to members via " + relayOf(smtpAddr)
 }

@@ -84,6 +84,11 @@ A member must have been in the guild for a share of its lifetime
 to draft or to sign. The hall's `--invite-since` and
 `--cosign-since` flags set the shares.
 
+A draft mails every member eligible to cosign. The mail carries
+the invitation's id, sponsor, invitee, mailbox, and reason, and
+the two commands that read and sign it. A hall with mail off
+sends nothing, and `pending` stays the way to hear of drafts.
+
 ## Founder verbs
 
 The founder uses the same binary. The founder's token from
