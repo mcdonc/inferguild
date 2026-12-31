@@ -8,6 +8,11 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- The docs link in the invite mail and the foyer (#513): the mail
+  points invitees at the published docs, and the foyer front page
+  links them too. The URL is one fixed address for every hall, not
+  per-hall config. A test pins the copies of the URL to one
+  another.
 - The member roster (#509): `guild members` lists the guild's current
   members — the name and who vouched for each. The hall answers
   `GET /members` to any valid member token: visibility is not

@@ -1,7 +1,7 @@
 // The invite mail: the envelope the mint sends (#117, #127). The
 // hall emails the invite to the sponsor-named address — the signup
-// URL, the recipe pointer (#482), the sponsor and cosigner names
-// with the reason, the expiry.
+// URL, the docs pointer, the recipe pointer (#482), the sponsor and
+// cosigner names with the reason, the expiry.
 // The code stays retrievable from the CLI, so a dead relay or a
 // typo'd address degrades to a hand-off: the sponsor reads the code
 // to the invitee, and nothing is lost.
@@ -13,6 +13,11 @@ import (
 	"strings"
 	"time"
 )
+
+// DocsURL is the published guild docs. One fixed URL for every
+// hall — the docs site is one site, not per-hall config the way
+// the signup URL and the recipe pointer are.
+const DocsURL = "https://mcdonc.github.io/inferguild/"
 
 // Mail renders the invite mail: subject and plain-text body. The
 // sponsor and cosigner names are the attestation's own — the
@@ -52,6 +57,7 @@ func Mail(
 			"accept.\n\n",
 	)
 	fmt.Fprintf(&b, "Open this link to sign up:\n\n  %s\n\n", signupURL)
+	fmt.Fprintf(&b, "The guild's docs live at:\n\n  %s\n\n", DocsURL)
 	if recipeURL != "" {
 		fmt.Fprintf(
 			&b,

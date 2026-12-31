@@ -59,6 +59,9 @@ the hall's URL. It also points at the agent recipe — the
 `/guild-recipe` page on the hall's URL — which a coding agent
 follows to set up the machine after you sign up. Halls with no
 release set serve no recipe, and their mail omits the pointer.
+The mail carries the docs link too: [the docs
+site](https://mcdonc.github.io/inferguild/). It is the same link
+in every hall.
 The page after you join shows a one-liner for
 the fetch. Swap the hall's URL in:
 

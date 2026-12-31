@@ -65,6 +65,8 @@ func TestInviteMailLane(t *testing.T) {
 		"my brother",
 		"Open this link to sign up:",
 		att.SignupURL,
+		"The guild's docs live at:",
+		"https://mcdonc.github.io/inferguild/",
 		"agent recipe",
 		"http://hall.example/guild-recipe",
 		"The invitation expires " + expiry,
