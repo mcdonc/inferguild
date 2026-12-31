@@ -129,7 +129,7 @@ story it pins:
 - `attach-lane`: `guild attach` mints the node identity and writes
   the engine config. The daemon serves on its first hello.
 - `catalog-lane`: keygen, boot, catalog.update, verify-before-load,
-  a chat request billed at the manifest price, and a catalog edit
+  a chat request billed at the entry's price, and a catalog edit
   republished without a restart.
 - `guild-lane`: the consumer journey. Invite, join, member token, API
   key, and a revoked token that stops answering.

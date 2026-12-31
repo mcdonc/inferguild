@@ -35,6 +35,12 @@ operator who wants to see what the CLI sends.
 The two OpenAI routes need an API key, not a member token. The
 invite routes need the code itself.
 
+A chat request may carry `X-Guild-Assurance-Min`. The value is
+`declared` or `challenge-verified`, and any other value is a 400.
+The header tightens the dispatch floor for that one request. The
+hall's own floor applies when the header is absent, and the
+header can never loosen it.
+
 ## Member routes
 
 The member token authorizes every route here.

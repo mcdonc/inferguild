@@ -249,16 +249,17 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   member's own engine — attach-only (#110): it never ships or spawns
   one (see [Node anatomy](#node-anatomy)) — advertises capacity (GPU,
   backend, measured throughput, served model ids, queue depth), runs
-  only catalog models at an assurance rung the member earned
-  (declared, or hash-verified over a declared container, #89), and
-  is local-first.
+  only catalog models (#79), each at its rung on the two-rung ladder
+  (#536: declared, or challenge-verified by the guildhall's
+  verdict), and is local-first.
 - **Router:** model → node matching with locality (hot models stay
   loaded, sessions pin to the node holding the KV cache),
   credit-weighted queueing — see [Routing](#routing).
 - **Model catalog** (the "Book of Rates"): guild-approved models with
   performance-class quantization profiles (e.g. qwen3-14b-q4 for any
-  16–24GB card), published as signed container manifests (#89) — see
-  [The catalog is content-addressed](#the-catalog-is-content-addressed)
+  16–24GB card), published as a signed document of words (#536: the
+  entry carries no file hashes and no artifacts) — see
+  [The catalog is the founder's signed word](#the-catalog-is-the-founders-signed-word)
   and [Client integration](#client-integration--a-guild-is-a-provider).
 - **Credits** ("groats"): the mutual-credit ledger described above —
   append-only, double-entry **SQLite** (`modernc.org/sqlite`, pure Go,
@@ -277,59 +278,57 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   stretch goal, not the core. The catalog defines what fits on one
   member box.
 
-### The catalog is content-addressed
+### The catalog is the founder's signed word
 
 "Approved by the guild" is not a vibe — it is a **signature over
-bytes**. A Book of Rates entry is a set of manifests: exact file
-hashes of every container the guild stands behind for the model
-(gguf, rad, safetensors — #89), the quant profile, performance
-tier, context limit, and price, signed by the guild. Catalog
-changes are assembly actions (phase 0: the founder curates, the
-guildhall holds the key); nodes auto-update to the signed,
-versioned catalog.
+the entry's words**. A Book of Rates entry is the model id, the
+quant, the context limit, the tier, the price, and the challenge
+facts, signed by the guild. Catalog changes are assembly actions
+(phase 0: the founder curates, the guildhall holds the key); nodes
+auto-update to the signed, versioned catalog. The entry carries
+no bytes (#536): no file list, no manifest, no digest. The
+signature vouches for the words, and the words are the product.
 
-Attach-only (#110) reshaped what the bytes are for. The guild does
+Attach-only (#110) reshaped what the words are for. The guild does
 not fetch, move, or store weights — the member's engine already
-holds them. What the signature buys is verification **in place**:
+holds them, and the guild never sees the bytes. What it stands
+behind is the two-rung ladder (#536):
 
-- **The container lane (#89) is the byte guarantee.** A member
-  declares which signed container their engine loads and the
-  directory it lies in; the daemon hashes every file the set names
-  where it lies — never fetched, because fetched bytes would vouch
-  for weights the engine never loaded. The ad then claims
-  hash-verified with the set's manifest digest. Cost is trivial:
-  hashing tens of GB takes a minute, once per container, cached —
-  never per request. The cache persists in the state dir, so a
-  restart re-hashes only files that changed.
-- **The word check polices what the bytes cannot (#147).** The
-  founder blesses an entry with serving facts, and the daemon
-  holds the signed entry: a config whose quant or context
-  contradicts the entry refuses the model, the journal naming both
-  words. Context is exact match at every rung — the bytes pin the
-  weights, not the window the engine serves them through, and the
-  entry's number is the routing contract the relay's token bands
-  derive from. Quant is checked only where bytes cannot arbitrate
-  (the declared rung, kept in the protocol for future shapes):
-  verified weights serve against a stale entry quant word, and the
-  entry is the founder's to correct. An id attached by name alone
-  is refused at config load — the declared rung is not produced at
-  launch.
-- **Attestation before routing (#44):** capacity ads carry the
-  digest of the exact hashed set; the guildhall recomputes the
-  digest from the signed entry and routes only when they match —
-  and only to models the catalog lists at all (#79's intersection
-  rule, now enforced at pickNode). Unverifiable claim → no routing,
-  no credit.
-- **The entry's own floor (#118):** a catalog entry can carry an
-  `assurance_min` rung, and a slot routes only when its minted rung
-  reaches it. A founder who sets every entry to `hash-verified`
-  keeps a weights-less engine out of the surface, whatever it
-  advertises. A proxy fronting a commercial subscription holds no
-  cataloged artifact. No daemon can hash one in place. The
-  refusal is structural, not personal: it does not depend on the
-  founder's vigilance. Weakening an entry's requirement is a new
-  signature and a version bump, a loud visible edit.
-- **Against a modified daemon** (signatures stop bad weights, not
+- **Declared is the catalog's word and the member's.** The catalog
+  lists the id, and the member stands behind what their engine
+  serves. Every cataloged model starts here, and the member's word
+  is load-bearing: a member who mislabels a model cannot re-brand,
+  because the mutual-credit identity persists and the community
+  sees it. The first design staked a byte guarantee here (#89: hash
+  the weights in place, refuse a mismatch). #536 retired it: a
+  determined adversary could hash the real weights and serve
+  something else. The guarantee bought cost, not honesty, and the
+  ladder keeps the honest word instead.
+- **The word check polices the claim (#147).** The founder blesses
+  an entry with serving facts, and the daemon holds the signed
+  entry: a config whose quant or context contradicts the entry
+  refuses the model, the journal naming both words. Context is
+  exact match. The entry's number is the routing contract the
+  relay's token bands derive from. A node serving a smaller
+  window breaks the requests that number routes. A larger one
+  contradicts the signed contract the same way. The honest paths
+  are the entry's number in the config, or a corrected entry —
+  the founder's hand edit of the catalog stays open as the
+  deliberate exception.
+- **Catalog before routing (#79):** the guildhall routes only to
+  models the catalog lists at all (the intersection rule, now
+  enforced at pickNode). An id the catalog does not carry drafts a
+  proposal (the protocol's §11) instead of routing. No catalog
+  word, no routing, no credit.
+- **The challenge lifts the rung (#9):** a node whose engine passes
+  the guild's signed behavioral challenge serves that model at
+  challenge-verified, and the verdict rotates with the set. The
+  capture claims nothing — the rung's word is the guildhall's
+  alone. A proxy forwards the probes, so a pass proves the answers
+  came from somewhere, never that the box holds the weights; the
+  declared word is what a proxy holds too, and the ladder is
+  honest about that.
+- **Against a modified daemon** (signatures police words, not
   lying code): per-tier throughput plausibility (an 8B impersonating a
   32B is ~3× too fast — a detectable anomaly, not a physics
   violation), VRAM arithmetic cross-checks (claiming a 32B Q4 loaded
@@ -357,17 +356,19 @@ holds them. What the signature buys is verification **in place**:
   self-sorts by measured groats-per-token, exactly as a slow 4090
   does. Capacity ads carry `gpu.backend` and a self-benchmarked rate,
   not nameplate assumptions.
-- **The bless derives the band from the bytes (#150).** The founder's
-  recurring act is the bless, not a hand edit of the Book of Rates,
-  so the suggestion does the thinking. It sums the draft's measured
-  file sizes, adds a cache allowance for the context window, and
-  takes the smallest tier class whose VRAM band holds the total. A
-  high-precision quant family climbs one class. The tier table
-  carries each class's price column, so the suggestion reads the
-  same table the plausibility check does. The founder keeps the
-  override. The tier and price flags correct a suggestion that
-  looks wrong, and that is the only time the founder thinks about
-  tiers at all.
+- **The bless derives the class from the declared facts (#150,
+  reshaped by #540).** The founder's recurring act is the bless, not
+  a hand edit of the Book of Rates, so the suggestion does the
+  thinking. It reads the draft's declared parameter count times the
+  quant family's bits per parameter, or the stated serving-box VRAM
+  when the count is unstated. It adds a cache allowance for the
+  context window, and takes the smallest tier class whose VRAM band
+  holds the total. A high-precision quant family climbs one class.
+  The tier table carries each class's price column, so the
+  suggestion reads the same table the plausibility check does. The
+  founder keeps the override. The tier and price flags correct a
+  suggestion that looks wrong, and that is the only time the founder
+  thinks about tiers at all.
 
 ### Guild distribution
 
@@ -407,9 +408,9 @@ replaced served the same binary again. It:
   OpenAI-compatible server the member runs (llama-server, vLLM,
   Radiance, Ollama, oMLX, llama-swap). Attach-only (#110): there is
   nothing to attach without it, by design — the engine is the
-  member's. Each `--model` carries its full intake (#147): the
-  container and its directory, plus the quant and context the
-  member claims. A model with no container is refused at attach,
+  member's. Each `--model` carries its declared facts (#147): the
+  quant and context the member claims, plus the parameter count
+  where they know it. A model with no quant is refused at attach,
   because the daemon refuses it at boot.
 - **Mints the identity, not a ceremony.** The member token
   authenticates one POST /nodes. The reply's node identity lands
@@ -436,7 +437,10 @@ replaced served the same binary again. It:
 
 The NixOS module (#76) writes the same shape declaratively: the
 dedicated user, the hardened unit, and the attach config rendered
-into the store — no engine derivation in the closure at all.
+into the store — no engine derivation in the closure at all. The
+module's model options still require the retired container and
+path fields, so its rendered config is one the daemon refuses at
+load. Fixing that is the module's own change, still open (#536).
 
 Local-first signals, for the member's take-back and beyond (phase 0
 ships `guild pause` + engine slot pressure, both portable;
@@ -460,9 +464,8 @@ runs the engine; the daemon attaches to it, probes it, benchmarks
 it, and meters the guild's work against it. The member reclaims the
 machine with `guild pause`. The guild's word is about models, prices, and
 assurance rungs — never about engine bytes. What the guild stands
-behind is the assurance ladder (#84): the container hash (#89)
-raises a member's own rung by hashing their declared weights in
-place, and the challenge (#9) tests whatever the engine actually
+behind is the two-rung ladder (#536): the member's declared word,
+and the challenge (#9) that tests whatever the engine actually
 does.
 
 ```
@@ -591,13 +594,14 @@ ids, not engines; the member declares which of their engine's ids
 the guild may route.
 
 One strictness rule survives, reshaped: **guild-routed serving runs
-at the rung the member honestly earned.** The assurance ladder
-(#84) is the trust model: declared is the catalog's word and the
-member's; hash-verified (#89) is the byte guarantee the daemon
-earns by hashing the member's declared container in place; and
+at the rung the member honestly earned.** The two-rung ladder
+(#536) is the trust model: declared is the catalog's word and the
+member's, the rung every cataloged model starts at; and
 challenge-verified (#9) is the guildhall's own behavioral verdict.
 The model-ID-is-a-guarantee rule outranks convenience — what
-changed is where the guarantee comes from.
+changed is where the guarantee comes from: the word the member
+signed and the answers their engine gives, never the bytes it
+loads.
 
 **Engine compatibility is the member's fact, not the guild's.** The
 guild pins no engine and floors no build (#110): what an engine
@@ -972,14 +976,14 @@ rules and in the router. Four seams break under it:
   proves nothing here.
 
 ToS exposure is the member's own contract, not the guild's
-enforcement problem. The structural backstop is the catalog entry's
-`assurance_min` (#118): an entry set to `hash-verified` routes only
-where the weights hashed in place on the serving node. A
-weights-less proxy can never reach that rung, and weakening an
-entry's requirement is a loud, visible catalog edit. The closing
-principle: **the guild only vouches for compute it can verify.** A
-contribution is the member's hardware and weights, both verifiable
-in place. A subscription is neither.
+enforcement problem. No structural backstop remains: the ladder's
+entry floor (#118) retired with the hash rung (#536), and a proxy
+holds the declared word like any member. What stands is the
+bless itself: the founder's word, recorded against a persistent
+identity. The assembly's AUP stands beside it. The closing principle
+holds its shape: **the guild only vouches for what it can judge.**
+A contribution is the member's hardware and answers, both judgeable
+in the open. A subscription hides both.
 
 **The categorical wall: CSAM.** One narrow class has no shades of gray
 — CSAM above all — where transient processing is criminally

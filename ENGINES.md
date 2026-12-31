@@ -76,8 +76,12 @@ patches, or updates the engine.
 
 ## Attach mode
 
-The installer and the NixOS module both write the same attach
-config. The engine is the map (#81): a shared top-level url that
+The installer writes the attach config this section describes.
+The NixOS module renders one too, with a gap: its model options
+still require the retired `container` and `path` fields, and the
+daemon refuses those fields at load. The installer is the working
+path until the module catches up (#536). The engine is the map
+(#81): a shared top-level url that
 models resolve to, or a per-model url for engines that serve one
 model per process — either or both.
 
@@ -98,29 +102,26 @@ unaffected.
   "url": "http://127.0.0.1:8000",
   "parallel": 4,
   "models": [
-    {"id": "qwen3-32b", "container": "safetensors",
-     "path": "/srv/models/qwen3-32b", "quant": "q4_k_m",
-     "context": 32768},
-    {"id": "gpt-oss-20b", "container": "safetensors",
-     "path": "/srv/models/gpt-oss-20b", "quant": "fp8",
-     "context": 16384}
+    {"id": "qwen3-32b", "quant": "q4_k_m",
+     "context": 32768, "params": 32},
+    {"id": "gpt-oss-20b", "quant": "fp8",
+     "context": 16384, "params": 20}
   ]
 }
 ```
 
-Every model carries its container, its directory, and the serving
-facts it claims (#147). An id-only entry is a config the daemon
-refuses at boot: byte validation is the trust floor.
+Every model carries the serving facts the member claims (#147):
+the quant and the context window, plus the parameter count where
+the member knows it (#539). The words are the whole claim: no
+file list, no directory, no digest.
 
 ```json
 {
   "identity": "llama.cpp b4321",
   "models": [
     {"id": "qwen3-32b", "url": "http://127.0.0.1:8000",
-     "container": "gguf", "path": "/srv/models/qwen3-32b",
      "quant": "q4_k_m", "context": 32768},
     {"id": "llama-3.3-70b", "url": "http://127.0.0.1:8001",
-     "container": "safetensors", "path": "/srv/models/llama-3.3-70b",
      "quant": "q4_k_m", "context": 131072}
   ]
 }
@@ -136,12 +137,13 @@ The installer flags:
   then stay distinct ids (PROTOCOL.md §11). Each entry resolves to
   `--engine-url`, or to the model's own `url` when its run named a
   different engine. A re-run keeps an existing config's models.
-- `--container FMT`, `--path DIR`, `--quant WORD`, `--context N`
-  are the model's intake (#147), each applied to the `--model`
-  before the next one: the format the engine loads, the directory
-  the container lies in, and the serving facts the member claims.
-  A model leaves the installer with all four, or the installer
-  refuses — an id alone is a config the daemon refuses at boot.
+- `--quant WORD`, `--context N` are the model's declared intake
+  (#147), each applied to the `--model` before the next one: the
+  serving facts the member claims. `--params N` adds the model's
+  parameter count, and the gpu flags declare the serving box
+  (#539). A model leaves the installer with the quant and the
+  context, or the installer refuses: those two words are the facts
+  a proposal needs.
 - `--engine-identity S` labels the engine, such as `vllm 0.8` or
   `llama.cpp b4321`. Labels are printable ASCII. The default is an
   existing config's identity, else `attached`. The label's first
@@ -163,9 +165,10 @@ labels the advertisement's gpu object, and the OS probe covers the
 nodes that report none. The OS probe measures the daemon's own
 machine. When a remote engine reports no device of its own, the
 advertisement's gpu object carries the daemon machine's hardware,
-not the engine's. The appliance lane replaces that fallback with
-a stated gpu (#481): a declared model must carry the serving box's
-gpu facts, and the OS probe never labels a node that states one.
+not the engine's. A stated gpu replaces that fallback (#481, and
+#539 made it optional for every config): a config whose gpu object
+states the serving box's facts labels the node with them, and the
+OS probe never labels a node that states one.
 A URL that stops answering drops its own ids
 from the advertisement, and the node goes unhealthy with it.
 
@@ -213,42 +216,31 @@ answer to `/version`, falling back to the label's version half when
 the engine offers none — `hello` keeps the config string, because
 hello is sent before the first probe.
 
-## Trust: the assurance ladder (#84)
+## Trust: the two-rung ladder (#536)
 
 A slot's assurance rung is what the guild stands behind when it
 routes to the model:
 
-- **hash-verified** — the only rung an attach config produces, and
-  the byte guarantee. The member declares which catalog container
-  their engine loads (gguf, rad, safetensors, exl2, exl3, or nvfp4)
-  and the directory it lies in; the daemon hashes every file the
-  signed set names in place — never fetched — and the ad claims the
-  byte guarantee with the set's manifest digest. The config carries
-  the pair, with the serving facts the member claims (#147):
+- **declared** — the catalog lists the id and the member stands
+  behind what their engine serves. Every cataloged model starts
+  here, whatever the engine loads and wherever the weights lie.
+  The config carries the serving facts the member claims (#147):
 
 ```json
 {
   "identity": "llama.cpp b4321",
   "url": "http://127.0.0.1:8000",
   "models": [
-    {"id": "qwen3-32b", "container": "gguf",
-     "path": "/srv/models/qwen3-32b",
-     "quant": "q4_k_m", "context": 32768}
+    {"id": "qwen3-32b",
+     "quant": "q4_k_m", "context": 32768, "params": 32}
   ]
 }
 ```
 
-  Keep the directory outside /home on the NixOS module (the unit
-  hides that tree) and outside nothing in particular for the
-  installer — readable is enough, nothing is ever written.
-- **declared** — the catalog lists the id and the member stands
-  behind what their engine loaded, with nothing hashed. The config
-  no longer produces this rung (#147): an id attached by name alone
-  is the trust hole the entry comparison exists for, so a model
-  without a declared container is refused at startup. The rung stays
-  in the protocol for future shapes (weights-less proxies), where an
-  entry floored at `hash-verified` (#118) keeps them out of the
-  routing surface.
+  A config that still carries the retired hash lane's fields
+  (`container`, `path`, or `file`) refuses at load. The refusal
+  message states the fix: delete them. The daemon never hashes
+  weights anymore (#539), so the fields claim nothing.
 - **challenge-verified** — the engine currently passes the guild's
   signed behavioral challenge (#9). The guildhall's verdict to
   mint; a node never sends it.
@@ -258,8 +250,9 @@ routes to the model:
 The founder blesses an entry with serving facts: a quant and a
 context window. The daemon holds the signed entry, and a config
 word that contradicts it refuses the model — the model does not
-load, does not advertise, and the journal names both words. The
-claim is policed where it is made, exactly as a hash mismatch is.
+load, does not advertise, and the journal names both words. There
+are no bytes to arbitrate (#539): the words are the whole
+contract, and the comparison is the trust floor.
 
 Only a word both sides state is compared. An absent quant or context
 claims nothing of its own, and the entry's word governs alone. A
@@ -269,71 +262,23 @@ the entry's window and serves less is caught by nothing here, and
 omission adds no new way to lie — the plausibility bands (#36)
 remain the forensic net.
 
-- **Context is exact match, at every rung.** The bytes pin the
-  weights, not the window the engine serves them through, so the
-  config's word is the only fact about it even on hash-verified
-  models. A smaller window is not the stricter fact: the relay's
-  token bands derive from the entry's number, and a node serving
-  less breaks the requests that number routes. A larger one
-  contradicts the signed contract the same way. The honest paths
-  are the entry's number in the config, or a corrected entry —
-  the founder's hand edit of the catalog stays open as the
-  deliberate exception.
-- **Quant is checked at the declared rung only.** At the hash rung
-  the bytes arbitrate: within one format, a different quant is a
-  different artifact whose hashes refuse. An entry may carry
-  several sets — a gguf and a safetensors for the same id — and its
-  single quant word cannot describe every one, so the word is not
-  what the byte rung rests on. Verified weights serve even against a
-  stale entry word — the entry is the founder's to correct, not
-  the member's to out-argue with a contradicting config. The
-  intake still records the word (the installer asks for it): the
-  draft carries it, and a future non-byte claim will be policed by
-  it.
+- **Context is exact match.** The relay's token bands derive from
+  the entry's number, and a node serving less breaks the requests
+  that number routes. A larger one contradicts the signed contract
+  the same way. The honest paths are the entry's number in the
+  config, or a corrected entry — the founder's hand edit of the
+  catalog stays open as the deliberate exception.
+- **Quant is a word match too.** No bytes arbitrate it (#539): the
+  entry's word governs, and a divergent config word refuses the
+  model at serve time with both words in the journal. The intake
+  records the word, and the draft a proposal carries holds it.
 
-An update re-run keeps an existing config's models — and refuses a
-kept block whose models name no container (#147). Add the container
-and the directory to every model first, then update.
+An update re-run keeps an existing config's models. A kept model
+whose fields still name the hash lane (`container`, `path`,
+`file`) refuses at load (#539): delete them, then update.
 
-### Which container is mine
-
-The one your engine's own launch line names — you downloaded the
-weights and pointed the engine at them:
-
-| Engine | What it loads | What you declare |
-| ------ | ------------- | ---------------- |
-| llama-server, llama-swap | the `.gguf` file you pass as `-m …` | `container: "gguf"`, path = the dir holding that file |
-| vLLM | an HF snapshot: `model.safetensors.index.json` + its shards | `container: "safetensors"`, path = the snapshot dir |
-| oMLX | an MLX snapshot — also safetensors files | `container: "safetensors"`, path = the snapshot dir |
-| ExLlamaV2 | an exl2 quant dir: `model.safetensors.index.json` + `output.safetensors` | `container: "exl2"`, path = the quant dir |
-| ExLlamaV3 | an exl3 quant dir: the index + its shards + `quantization_config.json` | `container: "exl3"`, path = the quant dir |
-| vLLM, TensorFold | an NVIDIA NVFP4 checkpoint: `hf_quant_config.json` + the index's shards | `container: "nvfp4"`, path = the snapshot dir |
-| Radiance | its `.rad` container | `container: "rad"`, path = the dir holding it |
-| Ollama | a content-addressed blob store, no manifest names | no attach today — the blobs cannot match a signed set; wait for the challenge rung |
-
-A single-file format (gguf, rad, a bare safetensors file) in a
-directory holding two of them (an old model's weights left beside
-the new one) needs `file` in the model entry: the bare name of the
-container the engine loads, inside `path`. Without it the lane
-refuses, since which one the engine loads is not guessable.
-Index-based sets already name their shards, so `file` does not
-apply to them. `setup write` and `setup check` take the same
-`--file` flag.
-
-The container word is the member's claim about the format the
-engine loads. The hash rung proves the named files' bytes, not the
-claim itself. An exl2 dir looks exactly like a safetensors set to
-every checker, so nothing can catch a safetensors directory
-declared as exl2. Declare what the engine loads — that is what the
-word is for.
-
-A wrong declaration fails safe: every file the signed set names
-must exist under the declared path and hash clean, so a mismatched
-directory means the model never advertises — and the journal names
-the file that was missing or mismatched. An Ollama member's blobs
-are content-addressed with no manifest names, so no directory can
-match a set; there is no attach for that shape today, and the
-challenge rung is the lane that may carry it later.
+Ollama cannot attach today. Every other engine in the matrix
+attaches the one way above.
 
 ## The behavior lane
 
@@ -398,8 +343,9 @@ now refuses any file it does not know.
   engine holds its own.
 - No engine is auto-started: if the member's engine is down, the
   node is unhealthy and says so.
-- The challenge rung has no mint yet (#9): a model can carry it on
-  the wire only after the guildhall's challenge runner says so.
-- Container hashing is read-only and in place; the guild never
-  fetches, moves, or stores member weights.
+- The challenge rung is the guildhall's to mint (#9): a model
+  carries it on the wire only after the guildhall's challenge
+  runner says so.
+- The guild never fetches, moves, or stores member weights, and
+  nothing hashes them anymore (#539).
 - Windows serving nodes are not packaged.

@@ -90,12 +90,13 @@ catalog edit, not a code change.
 
 ## Intake: entries arrive as proposals (#119)
 
-A new entry no longer starts with the founder's CLI and a hash
-pasted over chat. A member's daemon measures its own weights and
-sends `model.propose` (PROTOCOL §11); the draft lands in the hall's
-queue with every technical field pre-filled. The founder reads the
-queue, adds the two fields that are guild policy — tier and price,
-with defaults derived from the draft's claims — and blesses it:
+A new entry no longer starts with the founder's CLI and a number
+pasted over chat. A member's daemon sends `model.propose`
+(PROTOCOL §11) with the declared facts; the draft lands in the
+hall's queue with every technical field pre-filled. The founder
+reads the queue, adds the two fields that are guild policy (tier
+and price, with defaults derived from the declared facts), and
+blesses it:
 
 ```
 guild catalog list                                     # the current price list
@@ -113,51 +114,53 @@ copy. `--json` carries the whole signed shape.
 Approval merges the draft into the hall's catalog file — the
 state-dir copy on the module (#195) — as a new version, and the
 watch re-signs and republishes: the same file, the same key, no
-hand-written numbers, no rebuild. The proposing node re-hashes its weights
-against the now-signed entry and serves after the next
-`catalog.update`. A deny records the reason in the ledger and the
-member's model simply stays out of the offer.
+hand-written numbers, no rebuild. The proposing node checks its
+config's words against the now-signed entry and serves after the
+next `catalog.update`. A deny records the reason in the ledger and
+the member's model simply stays out of the offer.
 
-Two rules the founder keeps in mind. A proposal requires a
-container and a path, so every blessed entry is hash-rung eligible
-from birth. And a collision — a proposal whose bytes disagree with
-a cataloged id, or two members proposing one id differently —
-refuses the approval: resolve by deny, or bless under a namespaced
-id with `--as`. Nothing routes without the signature; the queue
-never blesses itself.
+Two rules the founder keeps in mind. A proposal's declared facts
+must agree with the cataloged id when one exists: the quant and
+the context are the facts a collision turns on. And a collision
+refuses the approval. A collision is a proposal whose declared
+facts disagree with a cataloged id, or two members proposing one
+id with different facts. Resolve it by deny, or bless under a
+namespaced id with `--as`. Nothing routes without the signature;
+the queue never blesses itself.
 
 The founder still writes entries by hand when a model should exist
-before any member serves it (a mirror URL, an answer key, per-rung
-rates): the file is the same file, and proposals never remove that
-path.
+before any member serves it (a mirror URL, an answer key, a
+challenge price override): the file is the same file, and
+proposals never remove that path.
 
 ## The doorbell: pending blessings email the founder (#121)
 
 The queue above is pull: the founder reads it when they think of
 it. A waiting draft deserves push. Start the hall with
 `--notify-email founder@your.domain` and every queued proposal
-emails the founder one notice: who proposed what, the claimed
-quant and context, the measured files with their digests, and the
-approve line.
+emails the founder one notice: who proposed what, the declared
+facts, and the approve line.
 
 ```
-Subject: inferguild: catalog blessing pending — daemon / qwen3-14b-q4
+Subject: inferguild: catalog blessing pending - daemon / qwen3-14b-q4
 
 A catalog proposal waits for your blessing.
 
   member     daemon
   node       n_daemon
   model      qwen3-14b-q4
-  container  gguf
   quant      q4_k_m
   context    32768
+  params     14
+  vram       24564 MiB
+  engine     llama.cpp
 
 Bless it:
   guild catalog approve daemon qwen3-14b-q4
 ```
 
-The real mail also carries the engine, the per-file digests with
-sizes, the whole set's digest, and the deny line.
+The real mail also carries the deny line, and it carries no more
+facts than these: the declared facts are the whole draft.
 
 Three flags govern the mail, all empty by default:
 
@@ -199,7 +202,7 @@ it; there is nothing to configure. When the founder approves, the
 hall emails the member at the address on file:
 
 ```
-Subject: inferguild: blessed — qwen3-14b-q4
+Subject: inferguild: blessed - qwen3-14b-q4
 
 Your catalog proposal is blessed.
 
@@ -209,8 +212,8 @@ Your catalog proposal is blessed.
   price      3 in / 6 out groats per K-token
 
 There is nothing for you to do. The approval signed the catalog;
-your node receives the update, re-hashes its weights against the
-signed entry, and starts serving on its own.
+your node receives the update, checks its config's declared
+facts against the signed entry, and starts serving on its own.
 
 Where to look: guild status shows the model arrive with the next
 catalog update, and the front door's Book of Rates carries the
@@ -220,7 +223,7 @@ entry.
 When the founder denies, the reason travels with the verdict:
 
 ```
-Subject: inferguild: not blessed — qwen3-14b-q4
+Subject: inferguild: not blessed - qwen3-14b-q4
 
 Your catalog proposal was denied.
 

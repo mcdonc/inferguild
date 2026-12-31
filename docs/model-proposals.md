@@ -7,15 +7,14 @@ A proposal is how you ask.
 
 You do not write a proposal. The daemon does.
 
-Attach a model the catalog does not have yet. The daemon measures
-the weights where they lie. It drafts the entry with every
-technical fact filled in: the files, the quant, the context window,
-the tier, and the price.
-
-An appliance box has no weights to measure. Its model attaches
-through the declared lane (see sharing-your-gpu.md). The draft
-carries the stated quant and the context. It carries no files.
-The box's gpu goes out in the node's advertisement, not the draft.
+Attach a model the catalog does not have yet. The daemon drafts
+the entry from the facts you stated at attach: the id, the quant,
+the context window, and the parameter count. Nothing is measured
+and nothing is hashed. The serving box's VRAM completes the draft.
+A local box's VRAM comes from the OS probe, and a remote box's
+comes from the declared gpu. The hall reads
+the tier and the price from those facts, and the founder blesses
+or overrides them.
 
 The draft goes to the founder's queue. You do nothing more.
 
@@ -39,10 +38,10 @@ it. A model not yet blessed is not in the offer.
 
 ## What the approval is not
 
-The approval is not a check of your machine. The daemon already
-checked the bytes in place. On the declared lane there are no
-bytes, and the approval blesses the stated facts. Either way it
-is the founder's word that the entry is right.
+The approval is not a check of your machine. Nothing checks your
+machine. The facts are yours to state, and the runtime gates
+police them. The approval is the founder's word that the entry
+is right.
 
 ## Pull your model back out
 

@@ -28,7 +28,7 @@ demo_mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/demo-mtok.out") \
   || fail "the member token mint printed no token"
 
 # The catalog the lane's node serves: the guildhall signs the
-# fixture manifest, the daemon pins the public half, and the model
+# fixture catalog, the daemon pins the public half, and the model
 # loads only after the signature and the entry's words pass.
 go run ./guildhall catalog keygen -o "$tmp/key.pem" > "$tmp/pub.pem" 2>/dev/null
 cp dev/catalog.json "$tmp/catalog.json"

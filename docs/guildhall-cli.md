@@ -87,7 +87,7 @@ Zero disables a mail.
 | `--challenges`         | none     | the probe file                                |
 | `--challenge-interval` | 1h       | how long one answer stays fresh               |
 | `--challenge-rotate`   | 24h      | how often the set id rotates                  |
-| `--assurance-floor`    | declared | the rung a node must meet before it routes    |
+| `--assurance-floor`    | declared | the dispatch floor, `declared` or `challenge-verified`, a node's model must meet to route |
 
 Challenges need `--catalog-key`.
 

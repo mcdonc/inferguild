@@ -486,22 +486,20 @@ in
     maxTokS = lib.mkOption {
       type = lib.types.float;
       default = 1.0e6;
-      description = "The throughput-plausibility ceiling for models without a catalog entry (#36); a model with a manifest entry is banded by its tier instead.";
+      description = "The throughput-plausibility ceiling for models without a catalog entry (#36). A model with a catalog entry is banded by its tier instead.";
     };
 
     assuranceFloor = lib.mkOption {
       type = lib.types.enum [
         "declared"
         "challenge-verified"
-        "hash-verified"
       ];
       default = "declared";
       description = ''
-        The moot's dispatch floor (#84): the assurance rung an
-        advertised model must meet before the relay sends it a job.
-        `declared` routes every rung the ads carry. Raise it to
-        `hash-verified` for the old verify-before-load posture. A
-        requester may tighten the floor per request
+        The moot's dispatch floor (#84): the assurance rung (declared
+        or challenge-verified) an advertised model must meet before
+        the relay sends it a job. `declared` routes every rung the ads
+        carry. A requester may tighten the floor per request
         (X-Guild-Assurance-Min), never loosen it.
       '';
     };

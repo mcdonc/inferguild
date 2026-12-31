@@ -138,8 +138,8 @@ func blessedMail(
 		price.InPer1k, price.OutPer1k)
 	b.WriteString(`
 There is nothing for you to do. The approval signed the catalog;
-your node receives the update, re-hashes its weights against the
-signed entry, and starts serving on its own.
+your node receives the update, checks its config's declared
+facts against the signed entry, and starts serving on its own.
 
 Where to look: guild status shows the model arrive with the next
 catalog update, and the front door's Book of Rates carries the

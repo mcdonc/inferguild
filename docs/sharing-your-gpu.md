@@ -34,7 +34,6 @@ One command takes a bare machine to a serving node:
 ```bash
 guild attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
-  --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768 --hall https://guildhall.example
 ```
 
@@ -42,12 +41,13 @@ Each flag is a fact about your model:
 
 - `--engine-url` is where your AI server listens.
 - `--model` is the model id.
-- `--container` is the format your engine loads. The table below
-  helps.
-- `--path` is the folder that holds the weights.
 - `--quant` is the quantization.
 - `--context` is the context window. Omit it and the daemon reads
   it from your engine when the engine states one.
+- `--params` is the model's parameter count, in millions. It is
+  optional, and zero is the honest unstated value. A proposal's
+  tier suggestion reads it, falling back to the serving box's
+  VRAM when it is unstated.
 
 The command mints this machine's identity. It writes the engine
 config. It pins the club's catalog key. Nothing here needs root.
@@ -61,42 +61,11 @@ several engine processes this way. The node carries one engine
 label in its advertisement, so the processes should run the same
 engine software.
 
-### Which container is mine
-
-Declare what your engine loads.
-
-| Engine                    | Container      |
-| ------------------------- | -------------- |
-| llama-server, llama-swap  | `gguf`         |
-| vLLM, oMLX                | `safetensors`  |
-| ExLlamaV2                 | `exl2`         |
-| ExLlamaV3                 | `exl3`         |
-| vLLM, TensorFold (NVFP4)  | `nvfp4`        |
-| Radiance                  | `rad`          |
-
-Ollama cannot attach today.
-
-A single-file format (gguf, rad, a bare safetensors file) in a
-weights directory that holds two of them (an old model's weights
-left beside the new one) needs the `file` fact: the bare name of
-the container the engine loads, inside the path. Without it the
-lane refuses, since which one the engine loads is not guessable.
-Index-based sets already name their shards, so `file` does not
-apply to them. `setup write` and `setup check` take the same
-`--file` flag.
-
 ### Let the daemon find the facts
 
-The `guild setup` verbs find the facts for you:
-
-1. `guild setup probe --engine-url <url>` asks the engine what it
-   serves.
-2. `guild setup locate --id <id>` finds the weights on this
-   machine.
-3. `guild setup check --container <c> --path <dir>` reads the
-   folder and counts the bytes.
-
-Then attach with the four facts.
+`guild setup probe --engine-url <url>` asks the engine what it
+serves. It lists the model ids and a context hint where the
+engine states one. Then attach with what it found.
 
 ## Appliance boxes
 
@@ -114,9 +83,8 @@ on your network. Plain DNS cannot resolve such names. The
 daemon asks the mDNS group for it (#522) before the name server, and
 connects to the address the box answers from.
 
-Attach the box's models without `--path` and `--container`. There
-are no local weights to hash. The club takes the box's word that it
-serves the model.
+Attach the box's models with the same command every model takes.
+The club takes the box's word that it serves the model.
 
 ```bash
 guild attach \
@@ -132,7 +100,7 @@ guild attach \
 
 The daemon cannot see the box's hardware. Left alone, it would
 label your node with the machine it runs on: the laptop's GPU, not
-the box's. So this lane makes you declare the box's GPU. The name,
+the box's. So you declare the box's GPU. The name,
 backend, and memory model always go out. Add `--gpu-vram` when you
 know the box's VRAM. Without it the VRAM fields stay zero.
 
@@ -143,12 +111,11 @@ Give the guild the box's address without `/v1`. The daemon appends
 the rest of the path itself.
 
 The model still needs the founder's blessing. The founder's queue
-shows the proposal, and it carries no files: just the declared
-facts. The box's gpu goes out in the node's advertisement, not the
-proposal.
+shows the proposal: the declared facts alone. The box's gpu goes
+out in the node's advertisement, not the proposal.
 
-`guild status` shows the model with its rung. A box's model says
-`declared` there.
+`guild status` shows the model with its rung. Every attached model
+says `declared` there, and the challenge lifts it.
 
 ## An engine that asks for a key
 
@@ -159,7 +126,6 @@ where the key lives with `--engine-api-key-env <VAR>`:
 ```bash
 guild attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
-  --container gguf --path /srv/models/qwen3-32b \
   --quant q4_k_m --context 32768 \
   --engine-api-key-env LLAMA_KEY \
   --hall https://guildhall.example
@@ -278,8 +244,8 @@ into one tab. [Credit rules](credit-rules.md) explains.
 ## Your model must be blessed
 
 A model the catalog already carries serves right away. A new model
-needs the founder's approval. The daemon measures your weights and
-drafts the entry itself. The founder approves, and your model
+needs the founder's approval. The daemon drafts the entry from the
+facts you stated at attach, and the founder approves. Your model
 arrives with the next catalog update. No restart.
 
 If the founder declines, the mail says why. `guild status` shows
@@ -288,11 +254,9 @@ explains.
 
 ## The club checks your engine
 
-The daemon checks your weights in place, byte by byte, against the
-signed entry. Your weights never leave your machine.
-
 From time to time the club sends your engine a test question. It
-compares the answer against the real model. [Challenges](challenges.md)
+compares the answer against the real model. A passing engine's
+model climbs to the challenge-verified rung. [Challenges](challenges.md)
 explains.
 
 ## More than one machine

@@ -63,7 +63,7 @@ when it is not.
 | `resume`  | start club work again.                                                      |
 | `status`  | the ledger numbers, the serving state, and each model's rung. `--hall <url>` for the hall. |
 | `catalog` | the Book of Rates as your daemon last accepted it.                          |
-| `setup`   | the guided intake: `probe`, `locate`, `check`, `write`, `schema`.           |
+| `setup`   | the guided intake: `probe`, `write`, `schema`.                      |
 
 The serving verbs read the state directory, `~/.local/state/guild`
 by default. `--state <dir>` selects another. Both also read the

@@ -75,11 +75,20 @@ func TestVerdictApprovedLane(t *testing.T) {
 		"tier       t2",
 		"price      2 in / 4 out groats per K-token",
 		"nothing for you to do",
+		"checks its config's declared",
+		"facts against the signed entry",
 		"starts serving on its own",
 		"Book of Rates",
 	} {
 		if !strings.Contains(msg.data, want) {
 			t.Errorf("mail lacks %q:\n%s", want, msg.data)
+		}
+	}
+	// The retired hash lane's vocabulary stays out of the mail: the
+	// node checks words, never bytes (#536).
+	for _, gone := range []string{"re-hash", "digest"} {
+		if strings.Contains(msg.data, gone) {
+			t.Errorf("mail still carries %q:\n%s", gone, msg.data)
 		}
 	}
 	assertOneMail(t, s)
