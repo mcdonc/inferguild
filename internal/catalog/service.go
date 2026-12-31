@@ -97,7 +97,10 @@ func Open(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("catalog: %s: %w", cfg.Path, err)
 	}
-	d, err := Load(cfg.Path)
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
+	d, err := Load(cfg.Path, cfg.Log)
 	if err != nil {
 		return nil, err
 	}
@@ -107,9 +110,6 @@ func Open(cfg Config) (*Service, error) {
 	}
 	if cfg.WatchInterval <= 0 {
 		cfg.WatchInterval = DefaultWatchInterval
-	}
-	if cfg.Log == nil {
-		cfg.Log = slog.New(slog.DiscardHandler)
 	}
 	return &Service{
 		path:     cfg.Path,
@@ -336,7 +336,7 @@ func (s *Service) Reload() (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("catalog: %s: %w", s.path, err)
 	}
-	d, err := Load(s.path)
+	d, err := Load(s.path, s.log)
 	if err != nil {
 		return false, err
 	}
@@ -365,7 +365,7 @@ func (s *Service) Reload() (bool, error) {
 			s.stamp = stamp{mtime: st.ModTime(), size: st.Size()}
 			s.mu.Unlock()
 			s.log.Info(
-				"catalog answer key refreshed; the published catalog is unchanged",
+				"catalog private view refreshed; the published catalog is unchanged",
 				"path",
 				s.path,
 			)

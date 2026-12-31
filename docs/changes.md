@@ -71,6 +71,14 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
+- The hall's catalog load strips the retired `files` and
+  `artifacts` blocks with a warning instead of refusing to start
+  (#563): a pre-collapse state file no longer crash-loops the
+  hall, and the file heals on the next write — the bless merge
+  and the delist both re-marshal the stripped view. The strict
+  half of #536 stays: Validate, Sign, and Verify still refuse a
+  populated block whole, and a daemon's refusal of a
+  manifest-carrying body (#542's window) is untouched.
 - The daemon's proposal lane is one lane of declared facts (#539):
   a proposal carries model id, quant, context, parameter count,
   and the serving box's VRAM — the declared gpu's value (#481),

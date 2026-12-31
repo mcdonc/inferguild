@@ -316,7 +316,7 @@ func (q *proposalQueue) listHandler() http.Handler {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		doc, derr := catalog.Load(q.path)
+		doc, derr := catalog.Load(q.path, q.log)
 		if derr != nil {
 			http.Error(w, derr.Error(), http.StatusInternalServerError)
 			return
@@ -547,7 +547,7 @@ func (q *proposalQueue) merge(
 	id, tier string,
 	price protocol.Price,
 ) (approveResult, bool) {
-	doc, err := catalog.Load(q.path)
+	doc, err := catalog.Load(q.path, q.log)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return approveResult{}, false

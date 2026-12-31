@@ -297,7 +297,7 @@ func TestVerdictDeadRelay(t *testing.T) {
 	}) {
 		t.Fatalf("no warning line for the dead relay:\n%s", sink.String())
 	}
-	doc, err := catalog.Load(surf.catPath)
+	doc, err := catalog.Load(surf.catPath, nil)
 	if err != nil || doc.Version != 2 || len(doc.Models) != 3 {
 		t.Fatalf("the blessing did not survive the dead relay: "+
 			"%v version %d models %d", err, doc.Version, len(doc.Models))

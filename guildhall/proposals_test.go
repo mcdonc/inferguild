@@ -258,6 +258,66 @@ func TestApproveLoop(t *testing.T) {
 	}
 }
 
+// TestApproveHealsOldShapeFile pins the self-heal (#563): the state
+// file still carries the retired blocks, the merge loads it
+// stripped, and the file it writes carries the stripped shape. The
+// file heals on the first write, no founder hand-edit required.
+func TestApproveHealsOldShapeFile(t *testing.T) {
+	s := newSurface(t)
+	old := catalog.Document{
+		Version: 9,
+		Models: []protocol.ModelEntry{{
+			ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
+			Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			TierMin: "t1",
+			Files: []protocol.ModelFile{{
+				Name:   "mock-8b-q4.gguf",
+				SHA256: strings.Repeat("9f2c", 16),
+				Bytes:  1048576,
+			}},
+		}},
+	}
+	b, err := json.MarshalIndent(old, "", " ")
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if werr := os.WriteFile(s.catPath, b, 0o644); werr != nil {
+		t.Fatalf("write old-shape catalog: %v", werr)
+	}
+
+	s.propose("daemon", "glm-4.7-flash", "q3_k_xl", 131072, 0, 0)
+	status, body := s.post("/catalog/proposals/approve", map[string]any{
+		"member": "daemon", "model": "glm-4.7-flash",
+	})
+	if status != http.StatusOK {
+		t.Fatalf("approve: %d: %s", status, body)
+	}
+
+	raw, err := os.ReadFile(s.catPath)
+	if err != nil {
+		t.Fatalf("read healed file: %v", err)
+	}
+	if bytes.Contains(raw, []byte("gguf")) ||
+		bytes.Contains(raw, []byte(strings.Repeat("9f2c", 16))) {
+		t.Fatalf("the retired block survived the write:\n%s", raw)
+	}
+	doc, err := catalog.Load(s.catPath, nil)
+	if err != nil {
+		t.Fatalf("the healed file does not load: %v", err)
+	}
+	if doc.Version != 10 || len(doc.Models) != 2 {
+		t.Fatalf(
+			"healed = v%d with %d models, want v10 with 2",
+			doc.Version, len(doc.Models),
+		)
+	}
+	for _, m := range doc.Models {
+		if len(m.Files) != 0 || len(m.Artifacts) != 0 {
+			t.Fatalf("entry %s carries bytes: %+v", m.ID, m)
+		}
+	}
+}
+
 func TestApproveExplicitPolicy(t *testing.T) {
 	s := newSurface(t)
 	s.propose("daemon", "qwen3-14b-q4", "q4_k_m", 32768, 14000000000, 24576)
@@ -270,7 +330,7 @@ func TestApproveExplicitPolicy(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("approve: %d: %s", status, body)
 	}
-	d, err := catalog.Load(s.catPath)
+	d, err := catalog.Load(s.catPath, nil)
 	if err != nil {
 		t.Fatalf("reload file: %v", err)
 	}
@@ -353,7 +413,7 @@ func TestCollisionRefuses(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("approve --as: %d: %s", status, body)
 	}
-	d, err := catalog.Load(s.catPath)
+	d, err := catalog.Load(s.catPath, nil)
 	if err != nil {
 		t.Fatalf("reload file: %v", err)
 	}
@@ -424,7 +484,7 @@ func TestDenyPins(t *testing.T) {
 		t.Fatalf("event kind = %q, want model_denied", events[0].Kind)
 	}
 
-	doc, err := catalog.Load(s.catPath)
+	doc, err := catalog.Load(s.catPath, nil)
 	if err != nil || doc.Version != 1 || len(doc.Models) != 2 {
 		t.Fatalf("a deny edited the catalog: %v %d %d",
 			err, doc.Version, len(doc.Models))

@@ -13,7 +13,8 @@
 // gone, and an entry's declared facts — id, quant, context, tier —
 // are the whole contract. The files and artifacts fields stay on
 // the wire struct so the signed body's canonical domain does not
-// move; a catalog that still populates them is refused at load.
+// move; Load strips a populated block with a warning (#563), and
+// Validate, Sign, and Verify keep refusing it.
 //
 // The split of duties: the Service here loads, validates, and signs
 // the document and watches the file for the founder's edits; the
@@ -31,7 +32,9 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 
@@ -219,32 +222,67 @@ func Validate(d Document) error {
 	return nil
 }
 
-// validateNoBytes holds the ladder collapse's migration line
-// (#536): a catalog entry carries no manifest and no artifact set.
-// The wire fields stay on the struct so the signed body's
-// canonical domain does not move, but the founder's file is the
-// migration's hand — an entry that still populates either field is
-// refused with the strip named, and the founder edits the file
-// (removing the files and artifacts blocks), never the code. A
-// signed manifest here would also be a body the new daemon's
-// verify refuses, so refusing at load keeps the hall from
-// publishing a catalog its own nodes reject.
+// retiredFilesMsg and retiredArtifactsMsg name the strip for an
+// entry's retired block. One text, two hands: Validate refuses it
+// as an error, Load logs it as a warning while stripping.
+func retiredFilesMsg(m *protocol.ModelEntry) string {
+	return fmt.Sprintf(
+		"catalog: model %q still carries %d files — the hash rung is gone "+
+			"(#536); strip the files block from the entry",
+		m.ID,
+		len(m.Files),
+	)
+}
+
+func retiredArtifactsMsg(m *protocol.ModelEntry) string {
+	return fmt.Sprintf(
+		"catalog: model %q still carries %d artifact sets — the hash rung "+
+			"is gone (#536); strip the artifacts block from the entry",
+		m.ID,
+		len(m.Artifacts),
+	)
+}
+
+// stripRetiredBlocks drops the retired manifest blocks (#536) from
+// every entry, warning once per stripped block per load. The
+// proposal handlers load per request, so an unhealed old-shape
+// file warns on every request until the next write heals it. This
+// is the state file's migration hand (#563): the fields are dead,
+// nothing reads them, and a dead field does not take the hall
+// down. The strict half of the migration stays — Validate, Sign,
+// and Verify still refuse a populated block whole — so nothing
+// publishes a manifest and the daemon's refusal (#542) is
+// untouched. The file heals on the next write: the bless merge
+// and the delist both re-marshal the stripped view.
+func stripRetiredBlocks(d *Document, log *slog.Logger) {
+	for i := range d.Models {
+		m := &d.Models[i]
+		if len(m.Files) > 0 {
+			log.Warn(retiredFilesMsg(m))
+			m.Files = nil
+		}
+		if len(m.Artifacts) > 0 {
+			log.Warn(retiredArtifactsMsg(m))
+			m.Artifacts = nil
+		}
+	}
+}
+
+// validateNoBytes holds the ladder collapse's strict half (#536):
+// a catalog entry carries no manifest and no artifact set. The
+// wire fields stay on the struct so the signed body's canonical
+// domain does not move. A signed manifest here would also be a
+// body the new daemon's verify refuses, so Validate, Sign, and
+// Verify refuse a populated block whole. The state file's load
+// path migrates in the other direction (#563): Load strips the
+// blocks with a warning and serves declared facts while the
+// founder edits the file at leisure.
 func validateNoBytes(m *protocol.ModelEntry) error {
 	if len(m.Files) > 0 {
-		return fmt.Errorf(
-			"catalog: model %q still carries %d files — the hash rung is gone "+
-				"(#536); strip the files block from the entry",
-			m.ID,
-			len(m.Files),
-		)
+		return errors.New(retiredFilesMsg(m))
 	}
 	if len(m.Artifacts) > 0 {
-		return fmt.Errorf(
-			"catalog: model %q still carries %d artifact sets — the hash rung "+
-				"is gone (#536); strip the artifacts block from the entry",
-			m.ID,
-			len(m.Artifacts),
-		)
+		return errors.New(retiredArtifactsMsg(m))
 	}
 	return nil
 }
@@ -374,8 +412,14 @@ func validateChallenge(m *protocol.ModelEntry) error {
 	return nil
 }
 
-// Load reads and validates the catalog file at path.
-func Load(path string) (Document, error) {
+// Load reads and validates the catalog file at path. A nil logger
+// discards. Retired manifest blocks (#536) are stripped with a
+// warning per affected entry, not refused (#563): the state file
+// is the founder's, the fields are dead, and the hall serves
+// declared facts while the founder strips the file by hand. The
+// strict half stays: what comes back validates, and Sign and
+// Verify still refuse a populated block.
+func Load(path string, log *slog.Logger) (Document, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return Document{}, fmt.Errorf("catalog: %s: %w", path, err)
@@ -384,6 +428,10 @@ func Load(path string) (Document, error) {
 	if err := json.Unmarshal(b, &d); err != nil {
 		return Document{}, fmt.Errorf("catalog: %s: %w", path, err)
 	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	stripRetiredBlocks(&d, log)
 	if err := Validate(d); err != nil {
 		return Document{}, fmt.Errorf("catalog: %s: %w", path, err)
 	}
