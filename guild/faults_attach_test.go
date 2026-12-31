@@ -95,6 +95,25 @@ func TestAttachRepointFaults(t *testing.T) {
 	}
 }
 
+// Attach with --model over a corrupt engine config: the read that
+// resolves the identity default refuses before the write, and the
+// error names attach (#562).
+func TestAttachCorruptConfigRefusesBeforeWrite(t *testing.T) {
+	e := newAttachEnv(t)
+	if err := os.WriteFile(
+		filepath.Join(e.state, "engine.json"), []byte("not json"), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	code, errOut := e.run(t)
+	if code != 1 {
+		t.Fatalf("corrupt config: exit %d, want 1 (%s)", code, errOut)
+	}
+	if !strings.Contains(errOut, "guild: attach") {
+		t.Errorf("errOut = %q, want the attach error line", errOut)
+	}
+}
+
 func TestAttachIdentityFaults(t *testing.T) {
 	e := newAttachEnv(t)
 	// --mint and --adopt disagree.

@@ -66,7 +66,8 @@ when it is not.
 | `setup`   | the guided intake: `probe`, `write`, `schema`.                      |
 
 The serving verbs read the state directory, `~/.local/state/guild`
-by default. `--state <dir>` selects another. Both also read the
+by default, or `$XDG_STATE_HOME/guild` when that variable is set.
+`--state <dir>` selects another. Both also read the
 config file's `hall`, the way the member verbs do.
 
 ## Invitations

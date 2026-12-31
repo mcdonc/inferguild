@@ -257,7 +257,9 @@ func TestLoadEngineConfig(t *testing.T) {
 	}
 
 	for name, body := range map[string]string{
-		"no identity":     `{"url":"http://x","models":[{"id":"m"}]}`,
+		"no identity": `{"url":"http://x","models":[{"id":"m"}]}`,
+		"non-ascii identity": `{"identity":"llama.cpp β","url":"http://x",` +
+			`"models":[{"id":"m"}]}`,
 		"no url anywhere": `{"identity":"x","models":[{"id":"m"}]}`,
 		"command is refused": `{"identity":"x","url":"http://x",` +
 			`"command":["bin"],"models":[{"id":"m"}]}`,
