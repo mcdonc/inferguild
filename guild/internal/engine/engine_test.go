@@ -450,6 +450,13 @@ func TestAttachSlotsConfiguredConcurrency(t *testing.T) {
 				testModel,
 			)
 		}
+		if pools, _ := s.Slots(); pools[noSlots.URL] != 2 {
+			t.Errorf(
+				"pools[%s] = %d, want 2 — the same default sizes the gate",
+				noSlots.URL,
+				pools[noSlots.URL],
+			)
+		}
 	})
 	t.Run("explicit one slot stays one", func(t *testing.T) {
 		cfg := urlConfig(noSlots.URL)

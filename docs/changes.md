@@ -92,6 +92,11 @@ tagged `vX.Y.Z`.
   tag. The rest of the line is unchanged. The cohort was visible
   only in the ledger before this.
 
+- An attach-mode engine config that omits `parallel` advertises two
+  slots instead of one (#526). The fallback reads the absent field
+  as 2, the number #382 settled on for engines that speak no
+  `/slots`. An explicit `parallel: 1` still advertises one slot.
+
 ### Removed
 
 - The login page's explanatory paragraphs (#503). The page shows
