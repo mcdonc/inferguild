@@ -922,21 +922,16 @@ stated quant and context for a declared one.
 
 ```json
 {"v": 1, "type": "model.propose", "mid": "m_30H...",
- "model": "qwen3-14b-q4", "container": "gguf",
- "quant": "q4_k_m", "context": 32768,
- "engine": "llama.cpp",
- "files": [{"name": "qwen3-14b-q4.gguf",
-            "sha256": "9f2c...", "bytes": 10485760000}]}
-```
-
-The declared lane sends the same frame with no container and no
-files:
-
-```json
-{"v": 1, "type": "model.propose", "mid": "m_30H...",
  "model": "qwen3-32b-q4", "quant": "q4_k_m", "context": 32768,
+ "params": 32, "vram_total_mb": 24576,
  "engine": "olares-router"}
 ```
+
+The frame is one lane (#539): the declared facts are the whole
+draft. Older daemons (pre-#539) send a measured shape — the same
+frame with `container` and `files` and no `params` or
+`vram_total_mb` — and the guildhall accepts it by the same rules
+until the wire sub-issue removes the byte contract.
 
 - `model`: the proposed catalog id. This id is the SKU. The
   catalog keys entries by it. Routing matches on it. /v1/models
@@ -952,6 +947,13 @@ files:
   verbatim into the drafted entry. Lies need no trust: the runtime
   gates police them (§6's plausibility ceiling, the admission
   floor).
+- `params`: the model's parameter count, the tier suggestion's
+  declared fact (#536). Optional; zero is the honest unstated
+  value, never negative.
+- `vram_total_mb`: the serving box's VRAM in MB — the declared
+  gpu's value (#481) for an appliance member, the OS probe's
+  measurement for a local one. Optional; zero is the honest
+  unstated value, never negative.
 - `engine`: the engine family that serves the id.
 - `files`: the measured set — name, sha256, and size per file,
   hashed in place, never fetched. The same manifest discipline a

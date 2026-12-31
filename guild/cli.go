@@ -244,32 +244,26 @@ fresh identity even when one stands.`,
 	cmd.Flags().String("model", "",
 		"the model this engine serves (one per run; the config keeps "+
 			"prior models)")
-	cmd.Flags().String("container", "",
-		"the catalog format the engine loads: gguf, rad, safetensors, "+
-			"exl2, exl3, nvfp4")
-	cmd.Flags().String("path", "",
-		"the directory the container lies in")
-	cmd.Flags().String("file", "",
-		"the one container file inside --path, when the directory "+
-			"holds several of the format")
 	cmd.Flags().String("quant", "",
 		"the quantization the engine serves")
 	cmd.Flags().Int("context", 0,
 		"the context window the engine serves, tokens — derived from "+
 			"the engine when it states one and this is absent (#246)")
+	cmd.Flags().Int("params", 0,
+		"the model's parameter count, millions — the proposal's declared "+
+			"fact the tier suggestion reads (#536); zero when unstated")
 	cmd.Flags().String("gpu-name", "",
-		"the serving box's gpu name — required for an appliance (declared) "+
-			"attach, when --path is omitted, so the ad never carries the proxy "+
-			"box's hardware (#481)")
+		"the serving box's gpu name — the declaration that replaces the "+
+			"OS probe's label for the ad (#481)")
 	cmd.Flags().String("gpu-backend", "",
-		"the serving box's gpu backend — part of the appliance lane's gpu "+
-			"override (#481)")
+		"the serving box's gpu backend — part of the member's declared "+
+			"gpu (#481)")
 	cmd.Flags().String("gpu-memory-model", "",
 		"the serving box's gpu memory model, discrete or unified — part of "+
-			"the appliance lane's gpu override (#481)")
+			"the member's declared gpu (#481)")
 	cmd.Flags().Int("gpu-vram", 0,
 		"the serving box's gpu VRAM in MB, when known — part of the "+
-			"appliance lane's gpu override (#481)")
+			"member's declared gpu (#481)")
 	return cmd
 }
 

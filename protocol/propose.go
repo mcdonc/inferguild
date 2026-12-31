@@ -1,9 +1,9 @@
 // Model proposals (PROTOCOL.md §11, issue #119): the node drafts
-// its catalog entry from the weights its engine already holds, and
-// the founder blesses it hall-side. The frame carries the exact
-// fields a catalog ModelEntry needs, measured by the one machine
-// that can measure them; quant and context are the member's claim
-// — the runtime gates police those, never the founder's eye.
+// its catalog entry, and the founder blesses it hall-side. One lane
+// (#539): the frame carries the declared facts — id, quant,
+// context, parameter count, serving-box VRAM — and nothing measured;
+// quant and context are the member's claim, policed by the runtime
+// gates, never by the founder's eye.
 package protocol
 
 import (
@@ -66,43 +66,46 @@ func isHexDigit(c byte) bool {
 const MaxProposalIDLen = 128
 
 // ModelPropose is the daemon's draft catalog entry (§11), sent when
-// a configured model it can hash in place is absent from the signed
-// catalog. Member-authenticated: the guildhall accepts it only on a
+// a configured model is absent from the signed catalog.
+// Member-authenticated: the guildhall accepts it only on a
 // session that hello'd (§1) — an unauthenticated session has no member to
 // attribute the draft to, and the queue keys on the member.
 //
-// The fields are the ModelEntry's technical half: Model the
-// proposed id, Container the artifact format the engine loads,
-// Quant and Context the claimed serving facts, Engine the family
-// that serves it, Files the measured set — name, sha256, and size
-// per file, hashed in place, never fetched. The policy half —
-// tier and price — is the founder's, and never rides this frame.
+// The proposal lane is one lane (#539): the frame carries the
+// declared facts and nothing measured. Model is the proposed id,
+// Quant and Context the claimed serving facts, Params the
+// parameter count, VRAMTotalMB the serving box's VRAM — the facts
+// the hall's tier suggestion reads (#536), zero when unstated,
+// never a guess — and Engine the family that serves it. The policy
+// half — tier and price — is the founder's, and never rides this
+// frame.
 //
-// The declared (appliance) lane (#481) is the same frame with no
-// Container and no Files. The model has no local artifact to hash,
-// so the proposal carries only the declared facts. The absence of
-// files is the appliance provenance the founder sees; no separate
-// flag is needed.
+// Container and Files stay in the struct until the wire sub-issue
+// removes the byte contract (#536's "what goes"); this daemon never
+// populates them. Old frames that carry them stay valid wire shapes
+// until then.
 type ModelPropose struct {
 	Envelope
-	Model     string      `json:"model"`
-	Container string      `json:"container"`
-	Quant     string      `json:"quant"`
-	Context   int         `json:"context"`
-	Engine    string      `json:"engine"`
-	Files     []ModelFile `json:"files"`
+	Model       string      `json:"model"`
+	Container   string      `json:"container"`
+	Quant       string      `json:"quant"`
+	Context     int         `json:"context"`
+	Engine      string      `json:"engine"`
+	Params      int         `json:"params"`
+	VRAMTotalMB int         `json:"vram_total_mb"`
+	Files       []ModelFile `json:"files"`
 }
 
-// ValidateModelPropose checks one proposal's shape (§11). The rules
-// are the catalog entry's own, read off the wire: a known container
-// format, one file where the format holds one, at least one file
-// for safetensors, and every file bare-named, sha256-hashed, and
-// sized — the same manifest discipline a blessed entry signs. The
+// ValidateModelPropose checks one proposal's shape (§11). The
 // claimed quant and context must be present: the hall drafts the
 // entry verbatim from the frame, and no technical field is
 // founder-typed, so an absent claim is a refusal, not a blank.
-// The declared lane (#481) is the exception: no container and no
-// files, because the model has no local artifact to hash.
+// Params and VRAMTotalMB are optional — zero is the honest unstated
+// value (#536) — and never negative: a parameter count and a byte
+// count cannot be. The container rules are the old measured lane's,
+// kept until the wire sub-issue removes the byte contract: a frame
+// naming a container carries the file set the format holds, every
+// file bare-named, sha256-hashed, and sized.
 func ValidateModelPropose(p *ModelPropose) error {
 	if p == nil {
 		return fmt.Errorf("proposal: nil")
@@ -124,17 +127,33 @@ func ValidateModelPropose(p *ModelPropose) error {
 			p.Context,
 		)
 	}
+	if p.Params < 0 {
+		return fmt.Errorf(
+			"proposal %s: params %d is negative — a parameter count is a "+
+				"count; zero is the unstated value",
+			p.Model,
+			p.Params,
+		)
+	}
+	if p.VRAMTotalMB < 0 {
+		return fmt.Errorf(
+			"proposal %s: vram_total_mb %d is negative — memory is a byte "+
+				"count; zero is the unstated value",
+			p.Model,
+			p.VRAMTotalMB,
+		)
+	}
 	if err := validateProposalSet(p); err != nil {
 		return err
 	}
 	return validateProposalFiles(p)
 }
 
-// validateProposalSet checks the lane's container shape. The
-// declared (appliance) lane (#481) carries no container and no
-// files, because the model has no local artifact to hash. Every
-// other lane names a container whose format fixes the file count
-// (#89, #119).
+// validateProposalSet checks the frame's container shape. The
+// merged lane (#539) carries no container and no files — the
+// declared facts are the whole draft. A frame that names a
+// container (an old daemon's measured shape) names one whose
+// format fixes the file count (#89, #119).
 func validateProposalSet(p *ModelPropose) error {
 	if p.Container == "" {
 		if len(p.Files) != 0 {

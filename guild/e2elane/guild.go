@@ -93,16 +93,13 @@ func mintGuild(identity, modelID, modelPath string) (*guild, error) {
 	store, err := verify.New(verify.Config{
 		KeyPath: pubPath,
 		Models: []verify.ModelLoc{{
-			ID:        modelID,
-			Base:      filepath.Dir(modelPath),
-			Container: "gguf",
+			ID: modelID,
 		}},
 		Log: slog.New(slog.DiscardHandler),
 	})
 	if err != nil {
 		return fail(fmt.Errorf("verify.New: %w", err))
 	}
-	passes := store.Passes()
 	if err := store.SetCatalog(
 		signed.Version,
 		signed.Catalog,
@@ -110,18 +107,9 @@ func mintGuild(identity, modelID, modelPath string) (*guild, error) {
 	); err != nil {
 		return fail(fmt.Errorf("accept catalog: %w", err))
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if !store.WaitPass(ctx, passes) {
-		return fail(fmt.Errorf("the lane's catalog never verified"))
-	}
-	if digest, _, ok := store.Verified(modelID); !ok {
+	if _, _, ok := store.Verified(modelID); !ok {
 		return fail(
-			fmt.Errorf(
-				"the lane's catalog did not verify %s (digest %v)",
-				modelID,
-				digest,
-			),
+			fmt.Errorf("the lane's catalog did not verify %s", modelID),
 		)
 	}
 	return &guild{identity: identity, dir: dir, store: store}, nil

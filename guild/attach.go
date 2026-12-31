@@ -39,10 +39,10 @@ import (
 
 // ---------------------------------------------------------------- attach
 
-// gpuIntake is the appliance lane's gpu override as `guild attach`
-// receives it (#481): the member's declaration of the serving box's
-// hardware. All four empty reads as "this run states no override", so
-// a standing override in the config is kept.
+// gpuIntake is the member's declared gpu as `guild attach` receives
+// it (#481): the serving box's hardware. All four empty reads as
+// "this run states no override", so a standing override in the
+// config is kept.
 type gpuIntake struct {
 	name, backend, memoryModel string
 	vramMB                     int
@@ -66,11 +66,9 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	mint, _ := cmd.Flags().GetBool("mint")
 	identity, _ := cmd.Flags().GetString("engine-identity")
 	model, _ := cmd.Flags().GetString("model")
-	container, _ := cmd.Flags().GetString("container")
-	path, _ := cmd.Flags().GetString("path")
-	file, _ := cmd.Flags().GetString("file")
 	quant, _ := cmd.Flags().GetString("quant")
 	context, _ := cmd.Flags().GetInt("context")
+	params, _ := cmd.Flags().GetInt("params")
 	gpuName, _ := cmd.Flags().GetString("gpu-name")
 	gpuBackend, _ := cmd.Flags().GetString("gpu-backend")
 	gpuMemoryModel, _ := cmd.Flags().GetString("gpu-memory-model")
@@ -93,8 +91,8 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		return 1
 	}
 
-	if code := attachConfig(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, parallel, state, enginePath, apiKeyEnv,
+	if code := attachConfig(cmd, log, model, engineURL, identity, quant,
+		context, params, parallel, state, enginePath, apiKeyEnv,
 		healthPath, gpuIntake{
 			name:        gpuName,
 			backend:     gpuBackend,
@@ -126,8 +124,9 @@ func runAttach(cmd *cobra.Command, log *slog.Logger, args []string) int {
 
 func attachConfig(
 	cmd *cobra.Command, log *slog.Logger,
-	model, engineURL, identity, container, path, file, quant string,
-	context, parallel int, state, enginePath, apiKeyEnv, healthPath string,
+	model, engineURL, identity, quant string,
+	context, params, parallel int, state, enginePath, apiKeyEnv,
+	healthPath string,
 	gpu gpuIntake,
 ) int {
 	// The trim happens once, here: both intake halves write the
@@ -173,8 +172,8 @@ func attachConfig(
 		return attachRepoint(log, enginePath, engineURL, apiKeyEnv,
 			healthPath, parallel)
 	}
-	return attachNewModel(cmd, log, model, engineURL, identity, container,
-		path, file, quant, context, parallel, state, enginePath, apiKeyEnv,
+	return attachNewModel(cmd, log, model, engineURL, identity, quant,
+		context, params, parallel, state, enginePath, apiKeyEnv,
 		healthPath, gpu)
 }
 
@@ -206,8 +205,9 @@ func attachRepoint(
 
 func attachNewModel(
 	cmd *cobra.Command, log *slog.Logger,
-	model, engineURL, identity, container, path, file, quant string,
-	context, parallel int, state, enginePath, apiKeyEnv, healthPath string,
+	model, engineURL, identity, quant string,
+	context, params, parallel int, state, enginePath, apiKeyEnv,
+	healthPath string,
 	gpu gpuIntake,
 ) int {
 	if engineURL == "" {
@@ -224,15 +224,15 @@ func attachNewModel(
 		apiKey := apiKeyFromEnv(apiKeyEnv)
 		noteDerivedContext(&context, engineURL, model, apiKey)
 	}
-	if missing := missingIntake(container, path, quant, context); missing != "" {
+	if missing := missingIntake(quant, context); missing != "" {
 		log.Error("guild: attach: a --model needs its whole intake",
 			"missing", missing)
 		_ = cmd.Usage()
 		return 2
 	}
 	res, err := writeConfig(writeInput{
-		id: model, container: container, path: path, file: file,
-		quant: quant, context: context,
+		id:    model,
+		quant: quant, context: context, params: params,
 		gpuName:        gpu.name,
 		gpuBackend:     gpu.backend,
 		gpuMemoryModel: gpu.memoryModel,
@@ -257,21 +257,10 @@ func attachNewModel(
 	return 0
 }
 
-func missingIntake(container, path, quant string, context int) string {
+func missingIntake(quant string, context int) string {
 	var missing []string
-	if container != "" || path != "" {
-		// The hash lane needs container and path together.
-		if container == "" {
-			missing = append(missing, "--container")
-		}
-		if path == "" {
-			missing = append(missing, "--path")
-		}
-	}
-	// An entry with neither is the declared (appliance) lane (#481):
-	// no local artifact, so there is nothing to name here. Its gpu
-	// override is required, and validateGPU enforces it against the
-	// whole config.
+	// The proposal drafts the entry from the declared facts (#539),
+	// so quant and context are the intake's floor.
 	if quant == "" {
 		missing = append(missing, "--quant")
 	}

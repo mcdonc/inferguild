@@ -2,13 +2,10 @@ package verify_test
 
 import (
 	"crypto/ed25519"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"log/slog"
-	"os"
 	"testing"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
@@ -49,17 +46,6 @@ func deepCopyEntries(in []protocol.ModelEntry) []protocol.ModelEntry {
 	return out
 }
 
-func flipHexByte(s string) string {
-	if s == "" {
-		return "ff"
-	}
-	first := s[0]
-	if first == '0' {
-		return "1" + s[1:]
-	}
-	return "0" + s[1:]
-}
-
 func publicPEM(t *testing.T, pub ed25519.PublicKey) []byte {
 	t.Helper()
 	der, err := x509.MarshalPKIXPublicKey(pub)
@@ -67,15 +53,6 @@ func publicPEM(t *testing.T, pub ed25519.PublicKey) []byte {
 		t.Fatal(err)
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})
-}
-
-func verifyHash(path string) (string, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:]), nil
 }
 
 func discardLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }

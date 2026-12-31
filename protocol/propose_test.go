@@ -133,6 +133,8 @@ func TestValidateModelProposeRefuses(t *testing.T) {
 			p.Container = ContainerSafetensors
 			p.Files = nil
 		},
+		"negative params": func(p *ModelPropose) { p.Params = -1 },
+		"negative vram":   func(p *ModelPropose) { p.VRAMTotalMB = -1 },
 	}
 	for name, breakIt := range cases {
 		p := validProposal()
@@ -193,7 +195,8 @@ func TestModelProposeRoundTrip(t *testing.T) {
 	}
 	if mp.Model != p.Model || mp.Container != p.Container ||
 		mp.Quant != p.Quant || mp.Context != p.Context ||
-		mp.Engine != p.Engine {
+		mp.Engine != p.Engine || mp.Params != p.Params ||
+		mp.VRAMTotalMB != p.VRAMTotalMB {
 		t.Fatalf("round trip lost fields: %+v", mp)
 	}
 	if len(mp.Files) != 1 || mp.Files[0].Name != p.Files[0].Name ||

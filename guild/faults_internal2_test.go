@@ -143,8 +143,8 @@ func TestEngineFileValidators(t *testing.T) {
 	dup := engineFile{
 		Identity: "llama.cpp b1", URL: "http://e",
 		Models: []engine.ModelSpec{
-			{ID: "m", Container: "gguf", Path: "/models"},
-			{ID: "m", Container: "gguf", Path: "/models"},
+			{ID: "m", Quant: "q4", Context: 8},
+			{ID: "m", Quant: "q4", Context: 8},
 		},
 	}
 	if err := dup.checkModes("/p"); err != nil {
@@ -208,7 +208,8 @@ func TestResolveIdentityFaults2(t *testing.T) {
 func TestWriteConfigNoIdentity(t *testing.T) {
 	dir := t.TempDir()
 	_, err := writeConfig(writeInput{
-		id: "m", container: "gguf", path: "weights", quant: "q4_0",
+		id:         "m",
+		quant:      "q4_0",
 		context:    8192,
 		engineURL:  "http://e",
 		identity:   "",
@@ -285,63 +286,6 @@ func TestMisplacedConfigNoteDocumented(t *testing.T) {
 	}
 	if got := misplacedConfigNote(doc); got != "" {
 		t.Errorf("note = %q, want none", got)
-	}
-}
-
-// checkSet's last refusal: a directory that holds no set for the
-// container, and no snapshot to resolve.
-func TestCheckSetNoSet(t *testing.T) {
-	_, err := checkSet("gguf", t.TempDir(), "")
-	if err == nil || !strings.Contains(err.Error(), "no gguf file") {
-		t.Fatalf("empty dir: %v", err)
-	}
-}
-
-// walkDirs' faults: an unreadable subdirectory is skipped, and a
-// depth of zero lists only the root.
-func TestWalkDirsFaults(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root reads through 0000 modes")
-	}
-	root := t.TempDir()
-	locked := filepath.Join(root, "locked")
-	if err := os.Mkdir(locked, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(locked, 0000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0700) })
-	dirs, _ := walkDirs(root, 2, 10)
-	// The unreadable directory lists as an entry; its contents are
-	// never walked (the read-error callback swallows it).
-	found := false
-	for _, d := range dirs {
-		if d == locked {
-			found = true
-		}
-		if strings.Contains(d, "locked/") {
-			t.Errorf("the unreadable directory's contents were walked: %v", dirs)
-		}
-	}
-	if !found {
-		t.Errorf("the directory entry itself is missing: %v", dirs)
-	}
-	// Depth zero: a grandchild (rel carries a separator) is
-	// skipped; the root and its direct children list.
-	root2 := t.TempDir()
-	deep := filepath.Join(root2, "sub", "deep")
-	if err := os.MkdirAll(deep, 0755); err != nil {
-		t.Fatal(err)
-	}
-	dirs, _ = walkDirs(root2, 0, 10)
-	for _, d := range dirs {
-		if strings.Contains(d, "deep") {
-			t.Errorf("the grandchild was listed at depth 0: %v", dirs)
-		}
-	}
-	if len(dirs) != 2 {
-		t.Errorf("dirs = %v, want the root and its child", dirs)
 	}
 }
 

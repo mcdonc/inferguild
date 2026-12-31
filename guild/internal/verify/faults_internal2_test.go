@@ -2,17 +2,12 @@ package verify
 
 import "testing"
 
-// sameVerified's mismatches: a different digest or a different
-// rung moves the world, and so does a different model count.
+// sameVerified's mismatches: a different rung moves the world, and
+// so does a different model count.
 func TestSameVerifiedMismatch(t *testing.T) {
-	a := map[string]verification{"m": {digest: "d1", assurance: "t1"}}
+	a := map[string]verification{"m": {assurance: "t1"}}
 	if sameVerified(a, map[string]verification{
-		"m": {digest: "d2", assurance: "t1"},
-	}) {
-		t.Fatal("different digests called the same")
-	}
-	if sameVerified(a, map[string]verification{
-		"m": {digest: "d1", assurance: "t2"},
+		"m": {assurance: "t2"},
 	}) {
 		t.Fatal("different assurances called the same")
 	}
@@ -20,7 +15,7 @@ func TestSameVerifiedMismatch(t *testing.T) {
 		t.Fatal("different counts called the same")
 	}
 	if !sameVerified(a, map[string]verification{
-		"m": {digest: "d1", assurance: "t1"},
+		"m": {assurance: "t1"},
 	}) {
 		t.Fatal("identical worlds called different")
 	}

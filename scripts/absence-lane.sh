@@ -110,7 +110,7 @@ cat > "$tmp/engine.json" <<ENGINE
   "url": "http://$engaddr",
   "parallel": 2,
   "models": [
-    {"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights",
+    {"id": "mock-8b-q4",
      "quant": "q4_0", "context": 8192}
   ]
 }
@@ -131,7 +131,7 @@ for pair in "a:$cy_mtok" "b:$pat_mtok"; do
   cp "$tmp/pub.pem" "$tmp/gs-$who/catalog.pub"
   GUILD_TOKEN="$mtok" "$tmp/guild" attach \
     --engine-url "http://$engaddr" \
-    --model mock-8b-q4 --container gguf --path dev/weights \
+    --model mock-8b-q4 \
     --quant q4_0 --context 8192 \
     --state "$tmp/gs-$who" \
     --hall "http://$addr" &>"$tmp/attach-$who.log" \
@@ -215,7 +215,7 @@ cat > "$tmp/engine2.json" <<ENGINE2
   "url": "http://$eng2addr",
   "parallel": 1,
   "models": [
-    {"id": "other-13b", "container": "gguf", "path": "dev/weights",
+    {"id": "other-13b",
      "quant": "q4_0", "context": 8192}
   ]
 }

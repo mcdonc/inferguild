@@ -36,23 +36,22 @@
 // same derivation the capacity frame carries — and
 // verify-before-load (#43, §4's MUSTs): every catalog.update is
 // signature-checked against the guild key's pinned public half
-// (--catalog-key), every configured model gated on the manifest
-// (present, build floor met, every shard sha256'd — fetched when
-// missing, cached once per download) before it may load, advertise
-// (with the manifest digest, §3), or resolve for a job. No code path
-// serves guild-routed traffic from an unverified local file. The
-// advertisement is the honest §3 frame: GPU label from the engine's
-// own device report or a light OS probe, measured bench, loaded
-// models, live queue depth. The challenge runner (#91, §9) answers
-// the guildhall's signed probe sets — logprob captures and canary
-// completions through the engine's OpenAI surface — over the same
-// dispatch path, gated on the same pause authority. The proposal
-// lane (#119, §11) drafts what the Book of Rates lacks: a
-// configured container lane whose id the accepted catalog does not
-// carry is measured (files enumerated and hashed in place, claimed
-// quant and context from the config) and sent as model.propose —
-// the founder blesses it hall-side, and the model serves after the
-// next signed catalog.update.
+// (--catalog-key), every configured model gated on the entry (the
+// word checks, #147) before it may advertise or resolve for a job.
+// No code path serves guild-routed traffic the accepted catalog
+// does not vouch for. The advertisement is the honest §3 frame:
+// GPU label from the engine's own device report or a light OS
+// probe, measured bench, loaded models, live queue depth. The
+// challenge runner (#91, §9) answers the guildhall's signed probe
+// sets — logprob captures and canary completions through the
+// engine's OpenAI surface — over the same dispatch path, gated on
+// the same pause authority. The proposal lane (#119, §11) drafts
+// what the Book of Rates lacks: a configured lane whose id the
+// accepted catalog does not carry is drafted from the declared
+// facts (id, quant, context, params, the serving box's VRAM,
+// #539) and sent as model.propose — the founder blesses it
+// hall-side, and the model serves after the next signed
+// catalog.update.
 //
 // The RAM-only discipline (#23) makes the privacy claim structural:
 // content-handling packages carry no file-writing code (a test scans
@@ -215,7 +214,6 @@ func daemonBoot(log *slog.Logger, opts *daemonOpts) daemonBootBits {
 	store, err := verify.New(verifierConfig(
 		engCfg,
 		opts.catalogKeyPath,
-		filepath.Join(opts.stateDir, "verify-stamps.json"),
 		log,
 	))
 	if err != nil {
@@ -246,12 +244,6 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	// models is the credential-resolved model list (#153) engine.New
 	// serves from; engCfg keeps the raw config for the rest.
 	models := boot.models
-	// The store's worker can still be mid-pass when the loops
-	// stop, and a finished pass banks its stamps into the state
-	// dir. The store closes as runDaemon returns — after
-	// waitShutdown has stopped the loops — so the last persist
-	// cannot land in a state dir the daemon has left (#478).
-	defer store.Close()
 	// The proposal lane's handle, declared before the dialer's config
 	// (the catalog gate closes over it) and built after the dialer
 	// (its Send is the dialer's Propose). Run starts below, after the
@@ -259,10 +251,10 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	var proposer *propose.Proposer
 
 	auth := pause.New(log)
-	// The appliance lane's declared gpu (#481): when the config
-	// carries the override, it is the advertisement's gpu object and
-	// the OS probe over the proxy box never runs. Nil for every
-	// ordinary node, where GPUProbe stays the source.
+	// The member's declared gpu (#481): when the config carries it,
+	// it is the advertisement's gpu object and the OS probe never
+	// runs. Nil for every node that declares nothing, where GPUProbe
+	// stays the source.
 	var gpuOverride *protocol.GPUReport
 	if engCfg.GPU != nil {
 		gpuOverride = &protocol.GPUReport{
@@ -282,7 +274,7 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		HealthPath: engCfg.HealthPath,
 		// §3's gpu object: engine device, OS label, honest VRAM
 		GPUProbe: gpu.OS,
-		// #481: the appliance lane's declared gpu, when present
+		// #481: the member's declared gpu, when present
 		GPUOverride: gpuOverride,
 		// #43: no verified manifest, no load, no advertisement, no job
 		Verifier: store,
@@ -325,12 +317,12 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		Jobs:       runner.Run,
 		Challenges: challenger.Run,
 		// The catalog gate (#43): every catalog.update is signature-
-		// checked against the pinned guild key, then every model's
-		// shards re-verified (cached) — the store's moves drive the
-		// engine's gates. An accepted snapshot also pokes the
-		// proposer (#119): every configured container lane whose id
-		// the catalog does not carry is measured and proposed — and
-		// is persisted into the state dir (#148), the setup verbs'
+		// checked against the pinned guild key, then every configured
+		// model's word check runs — the store's moves drive the engine's
+		// gates. An accepted snapshot also pokes the proposer (#119):
+		// every configured lane whose id the catalog does not carry is
+		// drafted from the declared facts and proposed — and is
+		// persisted into the state dir (#148), the setup verbs'
 		// comparison source.
 		Catalog: catalogGateOf(store, &proposer, opts.stateDir),
 		// The delist directive (#473): a member's delist reaches the
@@ -352,16 +344,17 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	d := dial.New(cfg)
 	// The proposal lane (#119, §11): the member's machine drafts the
 	// catalog entries its engine serves but the Book of Rates does
-	// not carry — container files enumerated and hashed in place,
-	// claimed quant and context from the config — and sends one
-	// model.propose per lane after every accepted catalog. The
-	// founder's queue renders the draft; nothing serves until the
-	// blessing comes back as a signed catalog.update.
+	// not carry — the declared facts from the config, the serving
+	// box's VRAM from the declared gpu or the OS probe (#539) — and
+	// sends one model.propose per lane after every accepted catalog.
+	// The founder's queue renders the draft; nothing serves until
+	// the blessing comes back as a signed catalog.update.
 	proposer = propose.New(propose.Config{
 		Lanes:     proposalLanes(engCfg),
 		Engine:    proposalEngineFamily(engCfg.Identity),
 		Cataloged: store.Cataloged,
 		Send:      d.Propose,
+		VRAM:      proposalVRAM(engCfg),
 		Log:       log,
 	})
 	// The pause effects, in the order issue #22 states them: the

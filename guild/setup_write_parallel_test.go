@@ -12,10 +12,7 @@ import (
 func TestSetupWriteParallel(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
-
 	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.parallel = 4
 	}))
 	var set bool
@@ -33,7 +30,6 @@ func TestSetupWriteParallel(t *testing.T) {
 	}
 
 	res = mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.parallel = 2
 	}))
 	var changed, restarts bool
@@ -57,7 +53,6 @@ func TestSetupWriteParallel(t *testing.T) {
 
 	// A re-run stating the standing number notes nothing.
 	res = mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.parallel = 2
 	}))
 	for _, w := range res.Warnings {
@@ -67,7 +62,6 @@ func TestSetupWriteParallel(t *testing.T) {
 	}
 
 	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir // parallel zero: the standing value stays
 	}))
 	cfg = bootCheck(t, cfgPath)
 	if cfg.Parallel != 2 {
@@ -78,7 +72,6 @@ func TestSetupWriteParallel(t *testing.T) {
 	// named — not at the boot path, where it would read as a
 	// hand-edited file.
 	_, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.parallel = -1
 	}))
 	if err == nil || !strings.Contains(err.Error(), "--parallel -1") ||
@@ -96,9 +89,7 @@ func TestSetupWriteParallel(t *testing.T) {
 func TestRepointParallel(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.parallel = 2
 	}))
 
@@ -149,11 +140,10 @@ func TestRepointParallel(t *testing.T) {
 // refuses at intake — a stated nothing is the member's typo, not
 // an absent flag.
 func TestSetupWriteParallelCLI(t *testing.T) {
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	state := t.TempDir()
 	code, _, errOut := execGuild(t, "setup", "write",
-		"--id", "mock-8b-q4", "--container", "gguf",
-		"--path", dir, "--quant", "q4_k_m", "--context", "32768",
+		"--id", "mock-8b-q4",
+		"--quant", "q4_k_m", "--context", "32768",
 		"--engine-url", "http://127.0.0.1:8000",
 		"--engine-identity", "llama.cpp b6322",
 		"--parallel", "4",
@@ -170,8 +160,8 @@ func TestSetupWriteParallelCLI(t *testing.T) {
 	}
 
 	code, _, errOut = execGuild(t, "setup", "write",
-		"--id", "mock-8b-q4", "--container", "gguf",
-		"--path", dir, "--quant", "q4_k_m", "--context", "32768",
+		"--id", "mock-8b-q4",
+		"--quant", "q4_k_m", "--context", "32768",
 		"--engine-url", "http://127.0.0.1:8000",
 		"--engine-identity", "llama.cpp b6322",
 		"--parallel", "0",

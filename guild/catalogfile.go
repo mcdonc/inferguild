@@ -15,11 +15,10 @@ package main
 // snapshot can do is limited to the comparison's *advice*: it can
 // bless wrong facts at intake (catalog_check "matched" on a lie),
 // but the serving gates still arbitrate against the snapshot the
-// daemon verified in memory — the hash lane refuses wrong bytes,
-// and #147's future word gate compares against the accepted entry,
-// not this file. The damage is a delayed false green, never a
-// bypass; re-accepting a catalog (the next catalog.update) rewrites
-// the file from verified bytes.
+// daemon verified in memory — the word checks (#147) compare
+// against the accepted entry, not this file. The damage is a
+// delayed false green, never a bypass; re-accepting a catalog (the
+// next catalog.update) rewrites the file from verified bytes.
 //
 // The file is the setup verbs' bridge to "once linked": `setup
 // write` compares a model's claimed facts against the accepted
@@ -109,24 +108,4 @@ func (pc *persistedCatalog) entryByID(
 		}
 	}
 	return protocol.ModelEntry{}, false
-}
-
-// entryHasBytes reports whether the entry is a bytes contract:
-// artifact sets (#89), or the legacy top-level files manifest. A
-// declared lane claims no bytes, so it cannot serve such an entry
-// (#481, #147).
-func entryHasBytes(e protocol.ModelEntry) bool {
-	return len(e.Artifacts) > 0 || len(e.Files) > 0
-}
-
-func artifactSet(
-	e protocol.ModelEntry,
-	container string,
-) (protocol.ArtifactSet, bool) {
-	for i := range e.Artifacts {
-		if e.Artifacts[i].Format == container {
-			return e.Artifacts[i], true
-		}
-	}
-	return protocol.ArtifactSet{}, false
 }

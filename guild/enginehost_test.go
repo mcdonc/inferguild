@@ -14,8 +14,7 @@ import (
 
 func hostConfig(url string) string {
 	return `{"identity":"mock-engine b0","url":"` + url + `",` +
-		`"models":[{"id":"m","container":"gguf",` +
-		`"path":"/srv/models/m","quant":"q4_0","context":8192}]}`
+		`"models":[{"id":"m","quant":"q4_0","context":8192}]}`
 }
 
 func writeHostConfig(t *testing.T, dir, name, body string) string {
@@ -66,8 +65,8 @@ func TestEngineHostNoHostRefusal(t *testing.T) {
 
 	// A per-model url that names no host refuses the same way.
 	perModel := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8098",` +
-		`"models":[{"id":"m","container":"gguf","path":"/srv/m",` +
-		`"quant":"q4_0","context":8192,"url":"http://"}]}`
+		`"models":[{"id":"m","quant":"q4_0","context":8192,` +
+		`"url":"http://"}]}`
 	path = writeHostConfig(t, dir, "permodel.json", perModel)
 	if _, err := loadEngineConfig(path); err == nil ||
 		!strings.Contains(err.Error(), "names no host") {

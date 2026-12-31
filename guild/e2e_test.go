@@ -546,12 +546,12 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 			e2eModel,
 		)
 	}
-	if frame.Models[0].Digest != s.cl.Digest {
+	if frame.Models[0].Digest != "" ||
+		frame.Models[0].Assurance != protocol.AssuranceDeclared {
 		t.Errorf(
-			"digest = %q, want the manifest's %q — the ad carries the verified "+
-				"artifact's identity (#43)",
+			"model slot = (%q, %q), want an empty digest at the declared rung (#539)",
 			frame.Models[0].Digest,
-			s.cl.Digest,
+			frame.Models[0].Assurance,
 		)
 	}
 	if frame.Queue.Depth != 0 {

@@ -1,7 +1,7 @@
 package main
 
 // The setup verbs (#148): the daemon's guided intake, one command
-// per piece — probe, locate, check, write, schema — each printing
+// per piece — probe, write, schema — each printing
 // JSON on stdout, notes on stderr, and exiting nonzero on failure.
 // No TTY wizard: the driver of intake in practice is the joiner's
 // coding agent, and an agent runs a verb with arguments, reads the
@@ -15,9 +15,8 @@ package main
 //
 // This file carries the command tree, the output shape, probe (what
 // does the engine serve?), and schema (what shape is engine.json?).
-// locate and check live in setup_locate.go, write in
-// setup_write.go — different readers' code, and the file-length
-// cap (#9) keeps the split.
+// write lives in setup_write.go — different readers' code, and the
+// file-length cap (#9) keeps the split.
 
 import (
 	"encoding/json"
@@ -39,8 +38,6 @@ func newSetupCmd() *cobra.Command {
 	}
 	cmd.AddCommand(
 		newSetupProbeCmd(),
-		newSetupLocateCmd(),
-		newSetupCheckCmd(),
 		newSetupWriteCmd(),
 		newSetupSchemaCmd(),
 	)
@@ -60,32 +57,6 @@ func newSetupProbeCmd() *cobra.Command {
 	return cmd
 }
 
-func newSetupLocateCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "locate",
-		Short: "where are the weights? — scan the roots, or one directory",
-		RunE:  wrapPlain(runSetupLocate),
-	}
-	cmd.Flags().String("id", "", "the model id probe served")
-	cmd.Flags().String("path", "", "check only this directory")
-	return cmd
-}
-
-func newSetupCheckCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "check",
-		Short: "are the bytes whole? — one container set, counted",
-		RunE:  wrapPlain(runSetupCheck),
-	}
-	cmd.Flags().String("container", "",
-		"the container format: gguf, rad, safetensors, exl2, exl3, nvfp4")
-	cmd.Flags().String("path", "", "the directory the container lies in")
-	cmd.Flags().String("file", "",
-		"the one container file inside --path, when the "+
-			"directory holds several of the format")
-	return cmd
-}
-
 func newSetupWriteCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "write",
@@ -93,26 +64,23 @@ func newSetupWriteCmd() *cobra.Command {
 		RunE:  wrapPlain(runSetupWrite),
 	}
 	cmd.Flags().String("id", "", "the model id the engine serves")
-	cmd.Flags().String("container", "",
-		"gguf, rad, safetensors, exl2, exl3, or nvfp4 (#89)")
-	cmd.Flags().String("path", "", "the directory the container lies in")
-	cmd.Flags().String("file", "",
-		"the one container file inside --path, when the "+
-			"directory holds several of the format")
 	cmd.Flags().String("quant", "", "the quantization the engine serves")
 	cmd.Flags().Int("context", 0, "the context window, tokens")
+	cmd.Flags().Int("params", 0,
+		"the model's parameter count, millions — the proposal's declared "+
+			"fact the tier suggestion reads (#536); zero when unstated")
 	cmd.Flags().String("gpu-name", "",
-		"the serving box's gpu name — required for an appliance (declared) "+
-			"model, when --path is omitted (#481)")
+		"the serving box's gpu name — the declaration that replaces the "+
+			"OS probe's label for the ad (#481)")
 	cmd.Flags().String("gpu-backend", "",
-		"the serving box's gpu backend — part of the appliance lane's gpu "+
-			"override (#481)")
+		"the serving box's gpu backend — part of the member's declared "+
+			"gpu (#481)")
 	cmd.Flags().String("gpu-memory-model", "",
 		"the serving box's gpu memory model, discrete or unified — part of "+
-			"the appliance lane's gpu override (#481)")
+			"the member's declared gpu (#481)")
 	cmd.Flags().Int("gpu-vram", 0,
 		"the serving box's gpu VRAM in MB, when known — part of the "+
-			"appliance lane's gpu override (#481)")
+			"member's declared gpu (#481)")
 	cmd.Flags().String("engine-url", "", "the engine's base URL")
 	cmd.Flags().String("engine-identity", "",
 		"the engine's label, when the config does not carry one yet")
@@ -160,10 +128,9 @@ func setupNote(format string, a ...any) {
 
 // setupProbeModel is one served id, the context the engine states
 // for it, and the best-effort weights location hint found for it.
-// A hint is a candidate, not a fact — `setup check` arbitrates
-// against the bytes on disk. PathHintLocal marks whether the hint
-// names a path on this machine; PathHintHost carries the host's
-// translation when a running container's mounts supply one (#246).
+// PathHintLocal marks whether the hint names a path on this
+// machine; PathHintHost carries the host's translation when a
+// running container's mounts supply one (#246).
 type setupProbeModel struct {
 	ID            string `json:"id"`
 	PathHint      string `json:"path_hint,omitempty"`
@@ -257,9 +224,8 @@ func labelPathHint(m *setupProbeModel, pathHint string) {
 			host, name)
 		return
 	}
-	setupNote("no running container's mounts translate it — rescan " +
-		"with setup locate --id, or ask the engine's launcher where " +
-		"it loaded from")
+	setupNote("no running container's mounts translate it — ask the " +
+		"engine's launcher where it loaded from")
 }
 
 func looksLikePath(id string) bool {
@@ -283,10 +249,9 @@ var setupSchemaExample = `{
     {
       "id": "qwen3-14b-q4",
       "url": "",
-      "container": "gguf",
-      "path": "/var/lib/models/qwen3-14b-q4",
       "quant": "q4_k_m",
-      "context": 32768
+      "context": 32768,
+      "params": 14
     }
   ],
   "pause_drain_s": 10,
@@ -312,17 +277,15 @@ var setupSchemaExample = `{
 	`overrides the top-level pair for this model (#153)",
     "models[].api_key_file": "a per-model key file, trimmed; ` +
 	`overrides the top-level file source (#153)",
-    "models[].container": "gguf, rad, safetensors, exl2, exl3, nvfp4 (#89)",
-    "models[].path": "the directory the container lies in",
-    "models[].file": "the one container file inside path, ` +
-	`when the directory holds several of the format (#421); ` +
-	`omit for the exactly-one rule",
     "models[].quant": "the claimed quantization, verbatim in the proposal",
     "models[].context": "the claimed context window, verbatim in the proposal",
+    "models[].params": "the model's parameter count, millions; the ` +
+	`proposal's declared fact the tier suggestion reads (#536); ` +
+	`zero when unstated",
     "pause_drain_s": "in-flight grace, seconds; 0 = default 10; at most 25",
     "gpu": "the serving box's declaration (name, backend, ` +
-	`memory_model, vram_total_mb); required when any model is ` +
-	`declared, optional otherwise (#481)",
+	`memory_model, vram_total_mb); optional — when absent the OS ` +
+	`probe labels the node (#481)",
     "notes": "this documentation block; loadEngineConfig ignores unknown keys"
   }
 }`

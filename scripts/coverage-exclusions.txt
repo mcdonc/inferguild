@@ -349,12 +349,6 @@ guild/catalog_view.go:/catalog takes no arguments/
 # and NaN cannot arrive on one.
 guild/catalog_view.go:/if err := catalogview\.Render\(catalogOut, v, asJSON\)/
 guild/catalog_queue.go:/guild: catalog list", "err", err/
-# guild: checkSet's snapshot arms — resolving an HF-cache snapshot
-# needs a cache layout the fault tests do not build.
-guild/setup_locate.go:/container, snap, derr|the snapshot holds no file named/
-# guild: walkDirs' own error return — the callback swallows every
-# walk error, so WalkDir never returns one.
-guild/setup_locate.go:/return dirs, truncated\n\t}\n\tsort\.Strings/
 # ctl: the socket-mode chmod races the bind — a directory that
 # allows the bind but refuses the chmod does not exist.
 guild/internal/ctl/ctl.go:/socket mode: %w/
@@ -394,20 +388,9 @@ guild/internal/creds/creds.go:/creds: encode %s/
 # limit does not fail on the test's kernel.
 guild/corelimit_unix.go:/Rlimit\{Cur: 0, Max: 0\}/
 guild/corelimit_linux.go:/if errno != 0/
-# verify: the store's version floor and shape re-checks — catalog
-# .Validate and Sign refuse these shapes at signing time.
+# verify: the store's version floor — catalog.Validate and Sign
+# refuse these shapes at signing time.
 guild/internal/verify/verify.go:/catalog versions start at 1/
-guild/internal/verify/verify.go:/set file %q: %w|manifest hash is not 64 hex/
-guild/internal/verify/verify.go:/catalog entry has no %s artifact files/
-# verify: hashUnchanged's stat arm — the file's existence is
-# checked lines above; what remains is an I/O race.
-guild/internal/verify/verify.go:/before, err := statStamp/
-# verify: the stamp cache's marshal arm — the document is strings
-# and integers.
-guild/internal/verify/verify_stamps.go:/stamp cache not persisted/
-# verify: the xattr fallback — a portability floor for filesystems
-# without xattr, not present on the test's.
-guild/internal/verify/stat_linux.go:/portability floor/
 # dial: the hello send arm — the write races the hall's close, and
 # no deterministic arrangement makes it fail.
 guild/internal/dial/session.go:/if err := s\.send\(hello\)/
@@ -420,10 +403,6 @@ guild/catalogfile.go:/catalog file: %w/
 # facts" (pause.go). The blocks never run.
 guild/internal/engine/engine.go:/if s\.probesSuppressed\(\) \{\n\t\treturn/
 guild/internal/engine/engine.go:/A pause landed while this probe's HTTP was in flight/
-# guild: checkSet's last refusal — ContainerFilesNamed errors on an
-# empty directory, so the empty-and-nil shape never reaches it.
-guild/setup_locate.go:/the directory holds no set for that container/
-
 # guild: fileOwner's unknown-owner floor — every path stat's on
 # Linux (Stat_t always answers), so the floor never runs.
 guild/setup_owner_unix.go:/return -1, -1/
@@ -501,10 +480,6 @@ internal/lockfile/lock.go:/if err := lock\(f\); err != nil/
 # so the refusal fires only when a spend commits between the check
 # and the transaction; a race no test hits deterministically.
 guildhall/member_api.go:/errors\.Is\(err, ledger\.ErrInvitationSpent\)/
-# guild: walkDirs' error return is unreachable by design — the
-# callback swallows every walk error ("unreadable: skip, keep
-# walking"), so WalkDir never answers one.
-guild/setup_locate.go:/return dirs, truncated/
 # internal/hub: the ping-fails-while-session-ends arm — the select
 # picks ctx.Done and the ticker at random when both are ready, and
 # no test can force the ticker side deterministically.

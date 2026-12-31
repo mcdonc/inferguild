@@ -1,7 +1,6 @@
 package main_test
 
 import (
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -13,7 +12,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
@@ -30,10 +28,6 @@ type catalogLoop struct {
 	Hub hub.Catalog
 
 	Rates relay.Catalog
-
-	// the local file the external-engine lane hashes in place of a download
-	Weights string
-	Digest  string
 }
 
 type staticHubCatalog struct{ signed catalog.Signed }
@@ -169,9 +163,7 @@ func newCatalogLoop(t *testing.T) *catalogLoop {
 	store, err := verify.New(verify.Config{
 		KeyPath: pubPath,
 		Models: []verify.ModelLoc{{
-			ID:        modelID,
-			Base:      dir,
-			Container: "gguf",
+			ID: modelID,
 		}},
 		Log: slog.New(slog.DiscardHandler),
 	})
@@ -179,7 +171,6 @@ func newCatalogLoop(t *testing.T) *catalogLoop {
 		t.Fatalf("verify.New: %v", err)
 	}
 
-	passes := store.Passes()
 	if err := store.SetCatalog(
 		signed.Version,
 		signed.Catalog,
@@ -187,20 +178,12 @@ func newCatalogLoop(t *testing.T) *catalogLoop {
 	); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if !store.WaitPass(ctx, passes) {
-		t.Fatal("the fixture's verification pass never landed")
-	}
-	digest, _, ok := store.Verified(modelID)
-	if !ok {
+	if _, _, ok := store.Verified(modelID); !ok {
 		t.Fatal("the fixture catalog did not verify its model")
 	}
 	return &catalogLoop{
-		Store:   store,
-		Hub:     staticHubCatalog{signed},
-		Rates:   staticHubCatalog{signed},
-		Weights: weights,
-		Digest:  digest,
+		Store: store,
+		Hub:   staticHubCatalog{signed},
+		Rates: staticHubCatalog{signed},
 	}
 }
