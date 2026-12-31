@@ -5,8 +5,8 @@
 // a node, and renders the node's stream.* events back to the client
 // as SSE — or one JSON body for stream:false (the same events,
 // buffered). job.cancel goes to the node when the client walks away;
-// job.reject reroutes once, and the reject ratio lands in the
-// log line (the routine flag, #276); a dead connection
+// job.reject reroutes once, and the log line prints the reject
+// ratio (the routine flag, #276); a dead connection
 // fails the client stream (§1.4: jobs in flight on a dead connection
 // are abandoned).
 //
