@@ -1,9 +1,7 @@
 package relay
 
 import (
-	"cmp"
 	"net/http"
-	"slices"
 
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/protocol"
@@ -121,12 +119,12 @@ func (r *Relay) pickNode(
 			return "", "", pickNotServed
 		}
 	}
+	// Nodes() returns the registry in id order, and that order is
+	// the pick (#537): the scan below takes the first node with a
+	// free slot serving the model, and nothing sorts it — the pool
+	// is the candidates and the pin is the preference. The pin
+	// branch judges by id lookup and does not care.
 	nodes := r.hub.Nodes()
-	// #277, #276, #269: the fresh-pick scan below reads this order —
-	// the routine rejecters sunk behind the steady, the discounted
-	// bench first within each group. The pin branch judges by id
-	// lookup and does not care.
-	r.orderCandidates(nodes, model, r.rej.routineSet())
 	minRate, minRateOK := r.decodeFloor(model)
 
 	// The pin branch: the member's pinned node when it can still
@@ -275,69 +273,6 @@ func (r *Relay) pickPinned(
 		r.dropPin(member, model, pinned)
 	}
 	return home, "", "", false
-}
-
-// orderCandidates sorts one Nodes() snapshot for the fresh-pick
-// scan: the routine rejecters last (#276 — a node that routinely
-// rejects its own ad sinks behind the steady ones without ever
-// leaving the registry), then the ad's own bench for the model
-// (#277), discounted by the node's placement weight (#269) — what
-// the claimed speed is worth given how the node has kept its
-// promises — fastest first, the node id breaking ties so the pick
-// stays deterministic and testable. Interactive traffic
-// concentrating on the strong rigs is the DESIGN's stated
-// efficiency win (DESIGN: Routing); the id order Nodes() returns
-// scatters it. The discount is a preference, not a gate: a heavily
-// discounted node still routes when it is the only candidate, and
-// a node missing from the weight map weighs neutral — unproven is
-// not untrustworthy. The comparator is a total order — registry
-// ids are unique — so slices.SortFunc's instability cannot change the
-// result; keep it that way.
-func (r *Relay) orderCandidates(
-	nodes []hub.Node, model string, routine map[string]bool,
-) {
-	weights := r.placementWeights()
-	slices.SortFunc(nodes, func(a, b hub.Node) int {
-		ra, rb := routine[a.ID], routine[b.ID]
-		if ra != rb {
-			if ra {
-				return 1 // the steady first; the routine rejecters sink
-			}
-			return -1
-		}
-		ka := benchOf(a, model) * weightOf(weights, a.ID)
-		kb := benchOf(b, model) * weightOf(weights, b.ID)
-		if ka != kb {
-			return cmp.Compare(kb, ka)
-		}
-		return cmp.Compare(a.ID, b.ID)
-	})
-}
-
-func (r *Relay) placementWeights() map[string]float64 {
-	if r.cfg.Placement == nil {
-		return nil
-	}
-	return r.cfg.Placement.PlacementWeights()
-}
-
-func weightOf(weights map[string]float64, id string) float64 {
-	w, ok := weights[id]
-	if !ok || !(w >= 0 && w <= 1) {
-		return 1
-	}
-	return w
-}
-
-func benchOf(n hub.Node, model string) float64 {
-	if n.Capacity == nil {
-		return 0
-	}
-	rate := n.Capacity.Bench[model+"_tok_s"]
-	if !(rate > 0) { // false for 0, negatives, and NaN
-		return 0
-	}
-	return rate
 }
 
 func nodeByID(nodes []hub.Node, id string) (hub.Node, bool) {

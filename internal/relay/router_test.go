@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -268,7 +267,10 @@ func firstRequest(t *testing.T, srv *httptest.Server) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 }
 
-func TestFreshPickFavorsTheFastestBench(t *testing.T) {
+// TestFreshPickTakesTheFirstNodeInIDOrder pins #537's pick: the
+// scan reads the id order, and the ad's bench no longer moves a
+// node. n_b claims five times n_a's rate and still waits.
+func TestFreshPickTakesTheFirstNodeInIDOrder(t *testing.T) {
 	h, srv := startRelay(t, nil)
 
 	jobsA := dialBenchedNode(t, h, srv, "n_a", 10)
@@ -276,64 +278,14 @@ func TestFreshPickFavorsTheFastestBench(t *testing.T) {
 
 	firstRequest(t, srv)
 	select {
-	case <-jobsB:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the fresh pick ignored the faster bench")
-	}
-	noJob(t, jobsA, "the slower node took the fresh pick")
-}
-
-// TestEqualBenchTieBreaksOnNodeID pins the deterministic half of
-// #277: identical benches (here, equal rates) fall back to the node
-// id order, so the scan stays testable and reproducible.
-func TestEqualBenchTieBreaksOnNodeID(t *testing.T) {
-	h, srv := startRelay(t, nil)
-	jobsA := dialBenchedNode(t, h, srv, "n_a", 50)
-	jobsB := dialBenchedNode(t, h, srv, "n_b", 50)
-
-	firstRequest(t, srv)
-	select {
 	case <-jobsA:
 	case <-time.After(2 * time.Second):
-		t.Fatal("the tie did not break to the lower node id")
+		t.Fatal("the fresh pick skipped the first node in id order")
 	}
-	noJob(t, jobsB, "the tie broke to the wrong node")
+	noJob(t, jobsB, "the faster bench stole the fresh pick")
 }
 
-func TestUnbenchedNodeSortsBelowBenched(t *testing.T) {
-	h, srv := startRelay(t, nil)
-
-	nA := dialFakeNode(t, srv, "n_a")
-	nA.send(&protocol.Capacity{
-		Envelope: protocol.Envelope{
-			V:    protocol.Version,
-			Type: protocol.TypeCapacity,
-			MID:  "n_c",
-			TS:   time.Now().UTC(),
-		},
-		State: protocol.NodeStateActive,
-		GPU:   protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
-		Bench: map[string]float64{"m-other_tok_s": 99},
-		Models: []protocol.ModelSlot{{
-			ID: "m-q4", SlotsFree: 2,
-			Assurance: protocol.AssuranceLegacyHashVerified,
-		}},
-		Queue: protocol.QueueReport{},
-	})
-	waitActive(t, h, "n_a")
-	jobsA := serveEvents(nA, []string{"hi"}, protocol.UsageReport{})
-	jobsB := dialBenchedNode(t, h, srv, "n_b", 50)
-
-	firstRequest(t, srv)
-	select {
-	case <-jobsB:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the unbenched node outranked the benched one")
-	}
-	noJob(t, jobsA, "the unbenched node took the fresh pick")
-}
-
-func TestPinSurvivesAFasterNodeArrival(t *testing.T) {
+func TestPinSurvivesASecondNodeArrival(t *testing.T) {
 	h, srv := startRelay(t, nil)
 	jobsA := dialBenchedNode(t, h, srv, "n_a", 10)
 
@@ -352,7 +304,7 @@ func TestPinSurvivesAFasterNodeArrival(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the follow-up left the pinned home")
 	}
-	noJob(t, jobsB, "the faster node stole the pinned session")
+	noJob(t, jobsB, "the second node stole the pinned session")
 }
 
 func freshMemberRelay(t *testing.T) (*hub.Hub, *httptest.Server) {
@@ -383,7 +335,12 @@ func expectJob(t *testing.T, ch chan *protocol.JobStart, why string) {
 	}
 }
 
-func TestRoutineRejecterSinksBehindTheSteady(t *testing.T) {
+// TestRoutineRejecterStillTakesThePick pins the post-#537 shape:
+// the routine rejecter keeps the front of the scan — the id order,
+// with the sink gone — and the reject reroute still delivers every
+// job. The client sees 200s; the operator reads the pattern in the
+// reject log line's ratio.
+func TestRoutineRejecterStillTakesThePick(t *testing.T) {
 	h, srv := freshMemberRelay(t)
 
 	nA := dialFakeNode(t, srv, "n_a")
@@ -406,165 +363,9 @@ func TestRoutineRejecterSinksBehindTheSteady(t *testing.T) {
 	}()
 	jobsB := dialBenchedNode(t, h, srv, "n_b", 10)
 
-	for i := 1; i <= 3; i++ {
-		chat200(t, srv, fmt.Sprintf("request %d", i))
-		expectJob(t, jobsA, fmt.Sprintf("request %d's first attempt", i))
-		expectJob(t, jobsB, fmt.Sprintf("request %d's reroute", i))
-	}
-
-	chat200(t, srv, "the fourth request")
-	expectJob(t, jobsB, "the fourth request's pick")
-	noJob(t, jobsA, "the routine rejecter took the fourth pick")
-}
-
-func TestTheSinkRecoversByServing(t *testing.T) {
-	h, srv := freshMemberRelay(t)
-
-	nA := dialFakeNode(t, srv, "n_a")
-	nA.advertiseBench(100)
-	waitActive(t, h, "n_a")
-	jobsA := make(chan *protocol.JobStart, 32)
-	var dispatched atomic.Int64
-	go func() {
-		for {
-			m := nA.recvMaybe(8 * time.Second)
-			if m == nil {
-				return
-			}
-			job, ok := m.(*protocol.JobStart)
-			if !ok {
-				continue
-			}
-			jobsA <- job
-			if dispatched.Add(1) <= 3 {
-				nA.send(&protocol.JobReject{Job: job.Job, Reason: "overloaded"})
-				continue
-			}
-			nA.send(&protocol.StreamDelta{Job: job.Job, Text: "hi"})
-			nA.send(
-				&protocol.StreamDone{Job: job.Job, FinishReason: "stop"},
-			)
-		}
-	}()
-	nB := dialFakeNode(t, srv, "n_b")
-	nB.advertiseBench(10)
-	waitActive(t, h, "n_b")
-	jobsB := serveEvents(nB, []string{"hi"}, protocol.UsageReport{})
-
-	for i := 1; i <= 3; i++ {
-		chat200(t, srv, fmt.Sprintf("request %d", i))
-		expectJob(t, jobsA, fmt.Sprintf("request %d's first attempt", i))
-		expectJob(t, jobsB, fmt.Sprintf("request %d's reroute", i))
-	}
-
-	nB.close()
-	waitOffline(t, h, "n_b")
 	for i := 1; i <= 4; i++ {
-		chat200(t, srv, fmt.Sprintf("recovery request %d", i))
-		expectJob(t, jobsA, fmt.Sprintf("recovery request %d", i))
+		chat200(t, srv, fmt.Sprintf("request %d", i))
+		expectJob(t, jobsA, fmt.Sprintf("request %d's first attempt", i))
+		expectJob(t, jobsB, fmt.Sprintf("request %d's reroute", i))
 	}
-
-	nB = dialFakeNode(t, srv, "n_b")
-	nB.advertiseBench(10)
-	waitActive(t, h, "n_b")
-	jobsB = serveEvents(nB, []string{"hi"}, protocol.UsageReport{})
-
-	chat200(t, srv, "the post-recovery request")
-	expectJob(t, jobsA, "the recovered node's pick")
-	noJob(t, jobsB, "the recovered node did not lead the scan")
-}
-
-type fakePlacement struct {
-	mu      sync.Mutex
-	weights map[string]float64
-}
-
-func (f *fakePlacement) PlacementWeights() map[string]float64 {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := make(map[string]float64, len(f.weights))
-	for k, v := range f.weights {
-		out[k] = v
-	}
-	return out
-}
-
-func TestFlappyFastNodeLosesToStableSlowNode(t *testing.T) {
-	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Placement = &fakePlacement{weights: map[string]float64{
-			"n_a": 0.2,
-			"n_b": 1.0,
-		}}
-	})
-
-	jobsA := dialBenchedNode(t, h, srv, "n_a", 50)
-	jobsB := dialBenchedNode(t, h, srv, "n_b", 20)
-
-	firstRequest(t, srv)
-	select {
-	case <-jobsB:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the flappy node stole the pick from the stable one")
-	}
-	noJob(t, jobsA, "the discounted node took the fresh pick")
-}
-
-func TestUnknownNodeWeighsNeutral(t *testing.T) {
-	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Placement = &fakePlacement{weights: map[string]float64{
-			"n_b": 0.1,
-		}}
-	})
-	jobsA := dialBenchedNode(t, h, srv, "n_a", 10)
-	jobsB := dialBenchedNode(t, h, srv, "n_b", 50)
-
-	firstRequest(t, srv)
-	select {
-	case <-jobsA:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the discounted node outranked the neutral one")
-	}
-	noJob(t, jobsB, "the discounted node took the fresh pick")
-}
-
-func TestZeroWeightNodeStillRoutes(t *testing.T) {
-	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Placement = &fakePlacement{weights: map[string]float64{
-			"n_a": 0,
-		}}
-	})
-	jobsA := dialBenchedNode(t, h, srv, "n_a", 50)
-
-	firstRequest(t, srv)
-	select {
-	case <-jobsA:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the zero-weight node refused the only request")
-	}
-}
-
-func TestPinSurvivesADiscountedRival(t *testing.T) {
-	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Placement = &fakePlacement{weights: map[string]float64{
-			"n_a": 0.2,
-			"n_b": 1.0,
-		}}
-	})
-	jobsA := dialBenchedNode(t, h, srv, "n_a", 50)
-	firstRequest(t, srv)
-	select {
-	case <-jobsA:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the first request never reached n_a")
-	}
-
-	jobsB := dialBenchedNode(t, h, srv, "n_b", 20)
-
-	followUp(t, srv)
-	select {
-	case <-jobsA:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the follow-up left the pinned home")
-	}
-	noJob(t, jobsB, "the pin branch weighed the rival")
 }

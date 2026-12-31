@@ -16,9 +16,6 @@ func TestRejectsColdStartIsNeverRoutine(t *testing.T) {
 			ratio, concluded, routine,
 		)
 	}
-	if set := rj.routineSet(); len(set) != 0 {
-		t.Fatalf("routineSet holds %v — a cold node is judged by nothing", set)
-	}
 }
 
 func TestRejectsHysteresisNeedsSamples(t *testing.T) {
@@ -43,9 +40,6 @@ func TestRejectsHysteresisNeedsSamples(t *testing.T) {
 			"three rejects of three did not read routine (%v, %d concluded)",
 			routine, concluded,
 		)
-	}
-	if set := rj.routineSet(); !set["n_a"] {
-		t.Fatalf("routineSet lost the routine node: %v", set)
 	}
 }
 
@@ -88,9 +82,6 @@ func TestRejectsHalfIsRoutine(t *testing.T) {
 			ratio, concluded, routine,
 		)
 	}
-	if set := rj.routineSet(); set["n_a"] {
-		t.Fatalf("routineSet kept the recovered node: %v", set)
-	}
 }
 
 func TestRejectsFadesWithTheWindow(t *testing.T) {
@@ -112,9 +103,6 @@ func TestRejectsFadesWithTheWindow(t *testing.T) {
 				"must fade",
 			ratio, concluded, routine,
 		)
-	}
-	if set := rj.routineSet(); len(set) != 0 {
-		t.Fatalf("routineSet kept the faded node: %v", set)
 	}
 }
 
@@ -156,14 +144,18 @@ func TestRejectsPerNode(t *testing.T) {
 		clk.advance(time.Second)
 		rj.reject("n_a")
 	}
-	if set := rj.routineSet(); !set["n_a"] || set["n_b"] {
-		t.Fatalf("routineSet = %v — the ratio is per node", set)
+
+	clk.advance(time.Second)
+	if ratio, _, routine := rj.served("n_b"); routine || ratio != 0 {
+		t.Fatalf(
+			"n_b's first serve read %v routine=%v — the ratio is per node",
+			ratio, routine,
+		)
 	}
 
 	clk.advance(time.Second)
-	rj.served("n_b")
-	if set := rj.routineSet(); !set["n_a"] {
-		t.Fatalf("n_b's serve disturbed n_a's verdict: %v", set)
+	if _, _, routine := rj.reject("n_a"); !routine {
+		t.Fatal("n_b's serve disturbed n_a's verdict")
 	}
 }
 
@@ -181,9 +173,5 @@ func TestRejectsFreshVerdictSurvivesItsOwnFeed(t *testing.T) {
 			"the fresh verdict did not survive its own feed: %v/%d routine=%v",
 			ratio, concluded, routine,
 		)
-	}
-
-	if set := rj.routineSet(); len(set) != 0 {
-		t.Fatalf("routineSet judged the fed node: %v", set)
 	}
 }
