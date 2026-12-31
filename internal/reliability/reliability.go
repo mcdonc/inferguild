@@ -25,8 +25,7 @@
 //
 // Ad churn rides along: every state flip and every session end
 // counts a transition, so a node that flaps its advertisement reads
-// high without ever being unreachable for long. This package
-// produces them.
+// high without ever being unreachable for long.
 //
 // The window is thirty days and the buckets are hours: a busy month
 // fades with the window and no mark is permanent. The tracker is fed
@@ -475,7 +474,8 @@ func (t *Tracker) StopCountingInterruptions() {
 }
 
 // Snapshot returns the window's per-node totals, one entry per node
-// with a bucket inside the window. It is the measure's read surface.
+// with a bucket inside the window. It reads the tracker's in-memory
+// window; the board's side column reads the ledger's copy.
 func (t *Tracker) Snapshot() map[string]Totals {
 	t.mu.Lock()
 	defer t.mu.Unlock()
