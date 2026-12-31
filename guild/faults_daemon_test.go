@@ -38,7 +38,9 @@ import (
 // stopped, so a handler is present for the binary's whole life:
 // the worst a mistimed signal can do is fail the test that sent
 // it. SIGINT is deliberately left undrained, so Ctrl-C still
-// stops a hung run.
+// stops a hung run. Every daemon starter must pair with
+// stopServe: a leaked live daemon would absorb the canary's
+// signal, letting a missing drain pass.
 func TestMain(m *testing.M) {
 	drain := make(chan os.Signal, 1)
 	signal.Notify(drain, syscall.SIGTERM)
