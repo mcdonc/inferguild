@@ -41,17 +41,20 @@ func TestRenderTable(t *testing.T) {
 			len(lines), buf.String())
 	}
 	if !strings.HasPrefix(lines[0], "MODEL") ||
-		!strings.Contains(lines[0], "CONTAINERS") {
-		t.Fatalf("header %q, want the column names", lines[0])
+		strings.Contains(lines[0], "CONTAINERS") {
+		t.Fatalf("header %q, want the column names without containers",
+			lines[0])
 	}
 	want := []string{
 		"qwen3-4b-q4", "q4_k_m", "16384", "1:2", "t1",
-		"gguf,safetensors",
 	}
 	for _, col := range want {
 		if !strings.Contains(lines[1], col) {
 			t.Fatalf("row %q lacks %q:\n%s", lines[1], col, buf.String())
 		}
+	}
+	if strings.Contains(lines[1], "gguf") {
+		t.Fatalf("row %q still renders containers:\n%s", lines[1], buf.String())
 	}
 	if !strings.Contains(lines[1], "hash-verified") {
 		t.Fatalf("row %q lacks the entry rung:\n%s", lines[1], buf.String())

@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/mail"
 	"github.com/mcdonc/inferguild/protocol"
 	"github.com/spf13/pflag"
@@ -205,23 +204,11 @@ func blessingMail(
 	fmt.Fprintf(&b, "  member     %s\n", member)
 	fmt.Fprintf(&b, "  node       %s\n", node)
 	fmt.Fprintf(&b, "  model      %s\n", p.Model)
-	fmt.Fprintf(&b, "  container  %s\n", p.Container)
 	fmt.Fprintf(&b, "  quant      %s\n", p.Quant)
 	fmt.Fprintf(&b, "  context    %d\n", p.Context)
+	fmt.Fprintf(&b, "  params     %d\n", p.Params)
+	fmt.Fprintf(&b, "  vram       %d MiB\n", p.VRAMTotalMB)
 	fmt.Fprintf(&b, "  engine     %s\n", p.Engine)
-	for i := range p.Files {
-		f := &p.Files[i]
-		if i == 0 {
-			fmt.Fprintf(&b, "\n  files      %s\n", f.Name)
-		} else {
-			fmt.Fprintf(&b, "             %s\n", f.Name)
-		}
-		fmt.Fprintf(&b, "             sha256 %s\n", f.SHA256)
-		fmt.Fprintf(&b, "             bytes  %d\n", f.Bytes)
-	}
-	if digest, ok := catalog.FilesDigest(p.Files); ok {
-		fmt.Fprintf(&b, "\n  set digest %s\n", digest)
-	}
 	fmt.Fprintf(&b, "\nBless it:\n"+
 		"  guild catalog approve %s %s\n"+
 		"Refuse it (the reason is required):\n"+

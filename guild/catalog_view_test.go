@@ -59,12 +59,15 @@ func TestGuildCatalogTable(t *testing.T) {
 	}
 	out := buf.String()
 	for _, col := range []string{
-		"mock-8b-q4", "1:2", "t1", "gguf",
+		"mock-8b-q4", "1:2", "t1",
 		"glm-4.7-flash", "3:6", "t2", "hash-verified",
 	} {
 		if !strings.Contains(out, col) {
 			t.Fatalf("table lacks %q:\n%s", col, out)
 		}
+	}
+	if strings.Contains(out, "gguf") {
+		t.Fatalf("table still renders containers:\n%s", out)
 	}
 }
 

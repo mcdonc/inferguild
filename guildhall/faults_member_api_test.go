@@ -289,15 +289,12 @@ func TestMemberTabCarriesAFloorAndProposals(t *testing.T) {
 		t.Fatal(err)
 	}
 	prop := &protocol.ModelPropose{
-		Model: "m-tab", Container: "gguf", Quant: "q4_0",
+		Model: "m-tab", Quant: "q4_0",
 		Context: 8192, Engine: "llama.cpp",
-		Files: []protocol.ModelFile{{
-			Name: "m-tab.gguf", SHA256: strings.Repeat("ab", 32),
-			Bytes: 200,
-		}},
+		Params: 7000000000, VRAMTotalMB: 8192,
 	}
 	if _, _, err := led.ProposeModel(ctx, "ada", "n_ada",
-		prop, 0, 0, time.Now()); err != nil {
+		prop, prop.Params, prop.VRAMTotalMB, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	sc, body := memberDo(t, srv, tok, "GET", "/account/tab", "")

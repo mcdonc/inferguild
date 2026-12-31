@@ -130,17 +130,15 @@ func (h *delistHall) bless(as string) {
 		t.Fatalf("ensure %s: %v", member, err)
 	}
 	p := &protocol.ModelPropose{
-		Model:     model,
-		Container: "gguf",
-		Quant:     "q4_k_m",
-		Context:   32768,
-		Engine:    "llama.cpp",
-		Files: []protocol.ModelFile{{
-			Name: model + ".gguf", SHA256: hexOf('c'), Bytes: 1000,
-		}},
+		Model:       model,
+		Quant:       "q4_k_m",
+		Context:     32768,
+		Engine:      "llama.cpp",
+		Params:      14000000000,
+		VRAMTotalMB: 24576,
 	}
 	if _, _, err := h.led.ProposeModel(
-		ctx, member, "n_"+member, p, 0, 0, time.Now(),
+		ctx, member, "n_"+member, p, p.Params, p.VRAMTotalMB, time.Now(),
 	); err != nil {
 		t.Fatalf("propose %s: %v", model, err)
 	}
@@ -321,11 +319,8 @@ func TestDelistPreProvenanceRefused(t *testing.T) {
 		h.t.Fatalf("ensure: %v", err)
 	}
 	p := &protocol.ModelPropose{
-		Model: "qwen3-14b-q4", Container: "gguf", Quant: "q4_k_m",
+		Model: "qwen3-14b-q4", Quant: "q4_k_m",
 		Context: 32768, Engine: "llama.cpp",
-		Files: []protocol.ModelFile{{
-			Name: "qwen3-14b-q4.gguf", SHA256: hexOf('c'), Bytes: 1000,
-		}},
 	}
 	if _, _, err := h.led.ProposeModel(
 		ctx, "daemon", "n_daemon", p, 0, 0, time.Now(),

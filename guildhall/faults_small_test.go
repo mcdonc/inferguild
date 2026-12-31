@@ -683,7 +683,7 @@ func TestIdentifySurvivesFaultedStores(t *testing.T) {
 	}
 }
 
-func TestNotifyWiringAndBlessingMailFiles(t *testing.T) {
+func TestNotifyWiringAndBlessingMail(t *testing.T) {
 	// A full notify config wires the founder mail.
 	fm := founderMailOf(notifyCfg{from: "g@example.com",
 		email: "f@example.com"}, "r:25", "testguild", discardLogger(),
@@ -691,20 +691,25 @@ func TestNotifyWiringAndBlessingMailFiles(t *testing.T) {
 	if fm == nil {
 		t.Fatal("a full notify wired no founder mail")
 	}
-	// A proposal with two files lists them both.
+	// The mail prints the declared facts and no measured set (#540).
 	p := &protocol.ModelPropose{
-		Model: "m-x", Container: "gguf", Quant: "q4_0",
+		Model: "m-x", Quant: "q4_0",
 		Context: 8192, Engine: "llama.cpp",
-		Files: []protocol.ModelFile{
-			{Name: "a.gguf", SHA256: strings.Repeat("ab", 32),
-				Bytes: 1},
-			{Name: "b.gguf", SHA256: strings.Repeat("cd", 32),
-				Bytes: 1},
-		},
+		Params: 7000000000, VRAMTotalMB: 8192,
 	}
 	_, body := blessingMail("testguild", "ada", "n_a", p)
-	if !strings.Contains(body, "b.gguf") {
-		t.Fatalf("mail body missing the second file:\n%s", body)
+	for _, want := range []string{
+		"params     7000000000", "vram       8192 MiB",
+		"quant      q4_0", "engine     llama.cpp",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("mail body lacks %q:\n%s", want, body)
+		}
+	}
+	for _, gone := range []string{"files", "sha256", "container", "digest"} {
+		if strings.Contains(body, gone) {
+			t.Fatalf("mail body still carries %q:\n%s", gone, body)
+		}
 	}
 }
 

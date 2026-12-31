@@ -127,9 +127,12 @@ func newSurface(t *testing.T) *surface {
 	}
 }
 
+// propose queues a declared draft (#540): the stated facts alone —
+// quant, context window, parameter count, serving-box VRAM. No
+// container, no files; the queue holds facts, never a measured set.
 func (s *surface) propose(
-	member, model string,
-	c byte, contextWindow, size int,
+	member, model, quant string,
+	contextWindow, params, vramMiB int,
 ) {
 	s.t.Helper()
 	ctx := s.t.Context()
@@ -137,17 +140,15 @@ func (s *surface) propose(
 		s.t.Fatalf("ensure %s: %v", member, err)
 	}
 	p := &protocol.ModelPropose{
-		Model:     model,
-		Container: "gguf",
-		Quant:     "q4_k_m",
-		Context:   contextWindow,
-		Engine:    "llama.cpp",
-		Files: []protocol.ModelFile{{
-			Name: model + ".gguf", SHA256: hexOf(c), Bytes: int64(size),
-		}},
+		Model:       model,
+		Quant:       quant,
+		Context:     contextWindow,
+		Params:      params,
+		VRAMTotalMB: vramMiB,
+		Engine:      "llama.cpp",
 	}
 	if _, _, err := s.led.ProposeModel(ctx,
-		member, "n_"+member, p, 0, 0, time.Now(),
+		member, "n_"+member, p, p.Params, p.VRAMTotalMB, time.Now(),
 	); err != nil {
 		s.t.Fatalf("propose %s: %v", model, err)
 	}
@@ -190,7 +191,7 @@ func discardLogger() *slog.Logger {
 
 func TestApproveLoop(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
+	s.propose("daemon", "qwen3-14b-q4", "q4_k_m", 32768, 14000000000, 24576)
 
 	status, body := s.listProposals()
 	if status != http.StatusOK {
@@ -205,10 +206,10 @@ func TestApproveLoop(t *testing.T) {
 	}
 	v := views[0]
 	if v.Member != "daemon" || v.Model != "qwen3-14b-q4" ||
-		v.Container != "gguf" || v.Quant != "q4_k_m" ||
-		v.Context != 32768 || v.Engine != "llama.cpp" ||
-		len(v.Files) != 1 || v.Digest == "" {
-		t.Fatalf("the draft's fields are not pre-filled: %+v", v)
+		v.Quant != "q4_k_m" || v.Context != 32768 ||
+		v.Params != 14000000000 || v.VRAMTotalMB != 24576 ||
+		v.Engine != "llama.cpp" {
+		t.Fatalf("the draft's facts are not pre-filled: %+v", v)
 	}
 	if v.SuggestedTier == "" || v.SuggestedPrice.InPer1k == 0 {
 		t.Fatalf("the derived defaults are not spelled: %+v", v)
@@ -249,10 +250,11 @@ func TestApproveLoop(t *testing.T) {
 	if blessed == nil {
 		t.Fatal("the blessed entry is not in the file")
 	}
-	if len(blessed.Artifacts) != 1 ||
-		blessed.Artifacts[0].Format != "gguf" ||
-		blessed.Artifacts[0].Files[0].SHA256 != hexOf('c') {
-		t.Fatalf("the blessed entry lost the measured set: %+v", blessed)
+	// The entry is the draft's declared facts with the founder's
+	// policy (#540): no artifact set, no files, no bytes anywhere.
+	if blessed.Quant != "q4_k_m" || blessed.Context != 32768 ||
+		len(blessed.Artifacts) != 0 || len(blessed.Files) != 0 {
+		t.Fatalf("the blessed entry is not the declared shape: %+v", blessed)
 	}
 	if blessed.TierMin != v.SuggestedTier ||
 		blessed.Price != v.SuggestedPrice {
@@ -274,15 +276,11 @@ func TestApproveLoop(t *testing.T) {
 	if err := catalog.Verify(signed, pub); err != nil {
 		t.Fatalf("the republished catalog does not verify: %v", err)
 	}
-	fd, _ := catalog.FilesDigest(blessed.Artifacts[0].Files)
-	if !s.cat.Advertised("qwen3-14b-q4", fd) {
-		t.Fatal("the attestation gate does not recognize the blessed digest")
-	}
 }
 
 func TestApproveExplicitPolicy(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
+	s.propose("daemon", "qwen3-14b-q4", "q4_k_m", 32768, 14000000000, 24576)
 
 	in, out := int64(7), int64(14)
 	status, body := s.post("/catalog/proposals/approve", map[string]any{
@@ -309,10 +307,27 @@ func TestApproveExplicitPolicy(t *testing.T) {
 	t.Fatal("the blessed entry is missing")
 }
 
+// TestApproveAlreadyBlessed pins the merge's idempotent re-run
+// (#540): a draft whose declared facts match the cataloged entry's
+// resolves as already blessed — the standing entry's own policy
+// stands, whatever bytes it may still carry from an older shape.
+// The queue shows no conflict for the matching facts.
 func TestApproveAlreadyBlessed(t *testing.T) {
 	ctx := context.Background()
 	s := newSurface(t)
-	s.propose("daemon", "glm-4.7-flash", 'b', 131072, 200)
+	// The fixture's glm-4.7-flash entry still carries an artifact
+	// set from the old measured shape; the facts arbitrate, not the
+	// bytes.
+	s.propose("daemon", "glm-4.7-flash", "q3_k_xl", 131072, 0, 0)
+
+	_, body := s.listProposals()
+	var views []proposalView
+	if err := json.Unmarshal(body, &views); err != nil {
+		t.Fatalf("list body: %v: %s", err, body)
+	}
+	if len(views) != 1 || len(views[0].Conflicts) != 0 {
+		t.Fatalf("matching facts show conflicts: %+v", views)
+	}
 
 	status, body := s.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "glm-4.7-flash",
@@ -325,7 +340,7 @@ func TestApproveAlreadyBlessed(t *testing.T) {
 		t.Fatalf("approve body: %v", err)
 	}
 	if !result.AlreadyBlessed {
-		t.Fatalf("same bytes did not read as already blessed: %+v", result)
+		t.Fatalf("matching facts did not read as already blessed: %+v", result)
 	}
 	if again, _ := s.led.PendingProposal(ctx,
 		"daemon", "glm-4.7-flash",
@@ -336,7 +351,9 @@ func TestApproveAlreadyBlessed(t *testing.T) {
 
 func TestCollisionRefuses(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "glm-4.7-flash", 'f', 131072, 1000)
+	// The cataloged glm-4.7-flash states q3_k_xl at 131072; a draft
+	// with a different quant claims facts the entry does not hold.
+	s.propose("daemon", "glm-4.7-flash", "q8_0", 131072, 0, 0)
 
 	status, body := s.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "glm-4.7-flash",
@@ -345,15 +362,8 @@ func TestCollisionRefuses(t *testing.T) {
 		t.Fatalf("approve over a divergent cataloged id: %d: %s",
 			status, body)
 	}
-	catalogedDigest, _ := catalog.FilesDigest([]protocol.ModelFile{{
-		Name: "glm-4.7-flash.gguf", SHA256: hexOf('b'), Bytes: 200,
-	}})
-	proposedDigest, _ := catalog.FilesDigest([]protocol.ModelFile{{
-		Name: "glm-4.7-flash.gguf", SHA256: hexOf('f'), Bytes: 1000,
-	}})
-	if !strings.Contains(string(body), catalogedDigest) ||
-		!strings.Contains(string(body), proposedDigest) {
-		t.Fatalf("the conflict does not name both digests: %s", body)
+	if !strings.Contains(string(body), "declared facts differ") {
+		t.Fatalf("the conflict does not name the facts: %s", body)
 	}
 
 	status, body = s.post("/catalog/proposals/approve", map[string]any{
@@ -380,8 +390,11 @@ func TestCollisionRefuses(t *testing.T) {
 
 func TestQueueShowsCollision(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "glm-4.7-flash", 'f', 131072, 1000)
-	s.propose("other", "glm-4.7-flash", '7', 131072, 1000)
+	// The cataloged glm-4.7-flash states q3_k_xl; each rival draft
+	// diverges from it and from the other, and each view names both
+	// conflicts.
+	s.propose("daemon", "glm-4.7-flash", "q8_0", 131072, 0, 0)
+	s.propose("other", "glm-4.7-flash", "q4_k_m", 131072, 0, 0)
 
 	_, body := s.listProposals()
 	var views []proposalView
@@ -392,7 +405,7 @@ func TestQueueShowsCollision(t *testing.T) {
 		t.Fatalf("queue holds %d drafts, want 2", len(views))
 	}
 	for i := range views {
-		if len(views[i].Conflicts) < 2 {
+		if len(views[i].Conflicts) != 2 {
 			t.Fatalf("draft %s does not see both conflicts: %+v",
 				views[i].Member, views[i])
 		}
@@ -402,7 +415,7 @@ func TestQueueShowsCollision(t *testing.T) {
 func TestDenyPins(t *testing.T) {
 	ctx := context.Background()
 	s := newSurface(t)
-	s.propose("daemon", "mistral-7b-q4", 'd', 32768, 1000)
+	s.propose("daemon", "mistral-7b-q4", "q4_k_m", 32768, 7000000000, 16384)
 
 	status, body := s.post("/catalog/proposals/deny", map[string]any{
 		"member": "daemon", "model": "mistral-7b-q4",
@@ -441,12 +454,17 @@ func TestDenyPins(t *testing.T) {
 func TestIntakeAttributes(t *testing.T) {
 	ctx := context.Background()
 	s := newSurface(t)
+	// An old daemon's measured shape still rides a legal wire frame
+	// until the wire sub-issue; the hall queues its bytes dropped
+	// and its facts read (#540).
 	p := &protocol.ModelPropose{
-		Model:     "qwen3-14b-q4",
-		Container: "gguf",
-		Quant:     "q4_k_m",
-		Context:   32768,
-		Engine:    "llama.cpp",
+		Model:       "qwen3-14b-q4",
+		Container:   "gguf",
+		Quant:       "q4_k_m",
+		Context:     32768,
+		Engine:      "llama.cpp",
+		Params:      14000000000,
+		VRAMTotalMB: 24576,
 		Files: []protocol.ModelFile{{
 			Name: "qwen3-14b-q4.gguf", SHA256: hexOf('c'), Bytes: 1000,
 		}},
@@ -479,6 +497,14 @@ func TestIntakeAttributes(t *testing.T) {
 	pending = waitFor(1)
 	if len(pending) != 1 || pending[0].Member != "daemon" {
 		t.Fatalf("the bound draft is wrong: %+v", pending)
+	}
+	row := pending[0]
+	if row.Container != "" || len(row.Files) != 0 {
+		t.Fatalf("the row kept the measured bytes: %+v", row)
+	}
+	if row.Quant != "q4_k_m" || row.Context != 32768 ||
+		row.Params != 14000000000 || row.VRAMTotalMB != 24576 {
+		t.Fatalf("the row lost the declared facts: %+v", row)
 	}
 }
 
@@ -538,8 +564,6 @@ func TestIntakeCarriesTheDeclaredFacts(t *testing.T) {
 	}
 }
 
-func giB(n int64) int64 { return n << 30 }
-
 // TestDraftChangedDeclaredFacts pins #538's doorbell half: a
 // re-send whose parameter count or serving-box VRAM changed is a
 // new draft, so the founder notice rings again. Identical facts
@@ -548,7 +572,7 @@ func giB(n int64) int64 { return n << 30 }
 func TestDraftChangedDeclaredFacts(t *testing.T) {
 	draft := func(params, vram int) *ledger.ModelProposal {
 		return &ledger.ModelProposal{
-			Node: "n_daemon", Container: "gguf", Quant: "q4_k_m",
+			Node: "n_daemon", Quant: "q4_k_m",
 			Context: 32768, Engine: "llama.cpp", Params: params,
 			VRAMTotalMB: vram,
 		}
@@ -564,62 +588,115 @@ func TestDraftChangedDeclaredFacts(t *testing.T) {
 	}
 }
 
-func fileOf(name string, bytes int64) protocol.ModelFile {
-	return protocol.ModelFile{Name: name, SHA256: hexOf('e'), Bytes: bytes}
+// TestQuantBitsPerParam pins the family table: the q label names
+// its own width, the floating-point families store 16, and an
+// unrecognized label reads as the q4 floor.
+func TestQuantBitsPerParam(t *testing.T) {
+	for _, tc := range []struct {
+		quant string
+		want  int64
+	}{
+		{"q4_k_m", 4}, {"q8_0", 8}, {"iq3_xs", 3}, {"iq1_s", 1},
+		{"fp16", 16}, {"bf16", 16},
+		// The fp4 and fp8 families store their own width — nvfp4
+		// is a blessed container format, mxfp4 and fp8 real labels
+		// a member's --quant can carry (#546 review).
+		{"nvfp4", 4}, {"mxfp4", 4}, {"fp8", 8},
+		{"exl3-v3", 4}, // unrecognized: the q4 floor
+	} {
+		if got := quantBitsPerParam(tc.quant); got != tc.want {
+			t.Fatalf("quantBitsPerParam(%q) = %d, want %d",
+				tc.quant, got, tc.want)
+		}
+	}
 }
 
+// TestSuggestTierPrice pins the derivation from the declared
+// facts (#540): the weights read from the parameter count and the
+// quant family's bits per parameter, or from the stated VRAM when
+// the count is unstated, plus the KV allowance the window drives.
 func TestSuggestTierPrice(t *testing.T) {
 
-	weights := giB(9)
-	tier, price := SuggestTierPrice("q4_k_m", 32768,
-		[]protocol.ModelFile{fileOf("m-14b.gguf", weights)})
+	// A 14B-q4 at the anchor's 32k window: 7 GiB of weights plus
+	// the 8 GiB allowance — 15 GiB, t2's top edge.
+	tier, price := SuggestTierPrice("q4_k_m", 32768, 14000000000, 0)
+	if tier != "t2" || price.InPer1k != 2 || price.OutPer1k != 4 {
+		t.Fatalf("14B-q4 at 32k suggests %s %+v, want t2 2:4", tier, price)
+	}
+
+	// A 32B-q4 at 32k: 16 GiB of weights plus 8 — past t3's floor.
+	tier, price = SuggestTierPrice("q4_k_m", 32768, 32000000000, 0)
 	if tier != "t3" || price.InPer1k != 3 || price.OutPer1k != 6 {
-		t.Fatalf("14B-q4 at 32k suggests %s %+v, want t3 3:6", tier, price)
+		t.Fatalf("32B-q4 at 32k suggests %s %+v, want t3 3:6", tier, price)
 	}
 
-	if a, _ := SuggestTierPrice("q4_k_m", 8192,
-		[]protocol.ModelFile{fileOf("m-14b.gguf", weights)}); a != "t2" {
-		t.Fatalf("14B-q4 at 8k tier = %s, want t2", a)
+	// Params unstated: the stated serving-box VRAM is the weights.
+	if a, _ := SuggestTierPrice("q4_k_m", 8192, 0, 8192); a != "t2" {
+		t.Fatalf("8 GiB box at 8k tier = %s, want t2", a)
+	}
+	// Neither stated: the allowance alone.
+	if a, _ := SuggestTierPrice("q4_k_m", 8192, 0, 0); a != "t1" {
+		t.Fatalf("facts unstated tier = %s, want t1", a)
 	}
 
-	shards := []protocol.ModelFile{
-		fileOf("m-32b-00001-of-00003.safetensors", giB(6)),
-		fileOf("m-32b-00002-of-00003.safetensors", giB(6)),
-		fileOf("m-32b-00003-of-00003.safetensors", giB(6)),
-	}
-	tier, price = SuggestTierPrice("q4_k_m", 32768, shards)
-	if tier != "t4" || price.InPer1k != 4 || price.OutPer1k != 8 {
-		t.Fatalf("32B-q4 across 3 shards suggests %s %+v, want t4 4:8",
-			tier, price)
-	}
-
-	for _, q := range []string{"q8_0", "fp16"} {
-		tier, price = SuggestTierPrice(q, 8192,
-			[]protocol.ModelFile{fileOf("m-7b.safetensors", giB(4))})
-		if tier != "t2" || price.InPer1k != 2 || price.OutPer1k != 4 {
-			t.Fatalf("%s at 8k suggests %s %+v, want t2 2:4", q, tier, price)
+	// The high-precision families climb one class and double the
+	// price: a 14B-q8 at 8k reads 14 GiB of weights (t2), a
+	// 14B-fp16 at 32k reads 28 (t4) — each lands one class up, at
+	// the band's column doubled.
+	for _, tc := range []struct {
+		quant           string
+		context         int
+		wantTier        string
+		wantIn, wantOut int64
+	}{
+		{"q8_0", 8192, "t3", 4, 8},
+		{"fp16", 32768, "t5", 8, 16},
+	} {
+		tier, price = SuggestTierPrice(tc.quant, tc.context, 14000000000, 0)
+		if tier != tc.wantTier || price.InPer1k != tc.wantIn ||
+			price.OutPer1k != tc.wantOut {
+			t.Fatalf("%s at %dk suggests %s %+v, want %s %d:%d",
+				tc.quant, tc.context/1024, tier, price,
+				tc.wantTier, tc.wantIn, tc.wantOut)
 		}
 	}
 
-	big := []protocol.ModelFile{fileOf("m-120b.gguf", giB(64))}
-	tier, price = SuggestTierPrice("q4_k_m", 131072, big)
+	// A 20B-mxfp4 at 32k: the fp4 family reads 4 bits, so the
+	// weights are 10 GiB and the 17.3 GiB total lands in t3 — the
+	// high-precision climb lifts it to t4 at t3's column doubled.
+	tier, price = SuggestTierPrice("mxfp4", 32768, 20000000000, 0)
+	if tier != "t4" || price.InPer1k != 6 || price.OutPer1k != 12 {
+		t.Fatalf("20B-mxfp4 suggests %s %+v, want t4 6:12", tier, price)
+	}
+
+	// A 120B-q4 and its q8 sibling at a 128k window: the top of
+	// the table, the climb with no class above it.
+	tier, price = SuggestTierPrice("q4_k_m", 131072, 120000000000, 0)
 	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
 		t.Fatalf("120B-q4 suggests %s %+v, want t5 6:12", tier, price)
 	}
-	tier, price = SuggestTierPrice("q8_0", 131072, big)
+	tier, price = SuggestTierPrice("q8_0", 131072, 120000000000, 0)
 	if tier != "t5" || price.InPer1k != 12 || price.OutPer1k != 24 {
 		t.Fatalf("120B-q8 suggests %s %+v, want t5 12:24", tier, price)
 	}
 
-	tier, price = SuggestTierPrice("q4_k_m", 1<<45,
-		[]protocol.ModelFile{fileOf("m-14b.gguf", weights)})
-	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
-		t.Fatalf("an absurd context suggests %s %+v, want t5 6:12", tier, price)
-	}
-	tier, price = SuggestTierPrice("q4_k_m", 32768,
-		[]protocol.ModelFile{fileOf("m-huge.gguf", int64(1)<<62)})
-	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
-		t.Fatalf("an absurd byte total suggests %s %+v, want t5 6:12", tier, price)
+	// Absurd claims saturate at the table's top, never below the
+	// honest read.
+	for _, tc := range []struct {
+		name    string
+		context int
+		params  int
+		vram    int
+	}{
+		{"context", 1 << 45, 14000000000, 0},
+		{"params", 32768, 1 << 62, 0},
+		{"vram", 32768, 0, 1 << 40},
+	} {
+		tier, price = SuggestTierPrice("q4_k_m", tc.context, tc.params, tc.vram)
+		if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
+			t.Fatalf("an absurd %s suggests %s %+v, want t5 6:12",
+				tc.name, tier, price)
+		}
 	}
 }
 
@@ -689,181 +766,14 @@ func proposalGateGet(
 	return resp.StatusCode, string(b), err
 }
 
-// proposeDeclared queues a declared (appliance) draft (#481): no
-// container, no files, the stated quant and context alone.
-func (s *surface) proposeDeclared(
-	member, model, quant string, contextWindow int,
-) {
-	s.t.Helper()
-	ctx := s.t.Context()
-	if err := s.led.EnsureMember(ctx, member); err != nil {
-		s.t.Fatalf("ensure %s: %v", member, err)
-	}
-	p := &protocol.ModelPropose{
-		Model:   model,
-		Quant:   quant,
-		Context: contextWindow,
-		Engine:  "olares-router",
-	}
-	if _, _, err := s.led.ProposeModel(ctx,
-		member, "n_"+member, p, 0, 0, time.Now(),
-	); err != nil {
-		s.t.Fatalf("propose %s: %v", model, err)
-	}
-}
-
-// TestDeclaredProposalLoop pins the appliance lane's hall-side
-// life (#481): the queue view shows the file-less shape, the
-// approve blesses a file-less entry, the re-approve of the same
-// declared facts resolves as already blessed, and the deny still
-// removes a row.
-func TestDeclaredProposalLoop(t *testing.T) {
-	ctx := context.Background()
-	s := newSurface(t)
-	s.proposeDeclared("daemon", "qwen3-32b-q4", "q4_k_m", 32768)
-
-	status, body := s.listProposals()
-	if status != http.StatusOK {
-		t.Fatalf("list: %d: %s", status, body)
-	}
-	var views []proposalView
-	if err := json.Unmarshal(body, &views); err != nil {
-		t.Fatalf("list body: %v: %s", err, body)
-	}
-	if len(views) != 1 {
-		t.Fatalf("queue holds %d drafts, want 1", len(views))
-	}
-	v := views[0]
-	if !v.Declared || v.Container != "" || len(v.Files) != 0 ||
-		v.Digest != "" || v.Quant != "q4_k_m" || v.Context != 32768 ||
-		v.Engine != "olares-router" {
-		t.Fatalf("the declared draft's shape is not the file-less one: %+v", v)
-	}
-	if v.SuggestedTier == "" || v.SuggestedPrice.InPer1k == 0 {
-		t.Fatalf("a declared draft still derives policy: %+v", v)
-	}
-	if len(v.Conflicts) != 0 {
-		t.Fatalf("an empty catalog conflicts with nothing: %+v", v)
-	}
-
-	status, body = s.post("/catalog/proposals/approve", map[string]any{
-		"member": "daemon", "model": "qwen3-32b-q4",
-	})
-	if status != http.StatusOK {
-		t.Fatalf("approve: %d: %s", status, body)
-	}
-	var result approveResult
-	if err := json.Unmarshal(body, &result); err != nil {
-		t.Fatalf("approve body: %v", err)
-	}
-	if !result.Approved || result.AlreadyBlessed ||
-		result.EntryID != "qwen3-32b-q4" {
-		t.Fatalf("the declared approve did not bless: %+v", result)
-	}
-	d, err := catalog.Load(s.catPath)
-	if err != nil {
-		t.Fatalf("reload file: %v", err)
-	}
-	found := false
-	for i := range d.Models {
-		if d.Models[i].ID != "qwen3-32b-q4" {
-			continue
-		}
-		found = true
-		if d.Models[i].Quant != "q4_k_m" ||
-			d.Models[i].Context != 32768 ||
-			len(d.Models[i].Artifacts) != 0 ||
-			len(d.Models[i].Files) != 0 {
-			t.Fatalf("the blessed entry is not file-less: %+v", d.Models[i])
-		}
-	}
-	if !found {
-		t.Fatalf("the declared entry is missing: %+v", d.Models)
-	}
-
-	// A declared draft of the same facts re-proposes nothing new:
-	// the queue shows no conflict against the file-less entry it
-	// matches, and the re-approve resolves the row as already
-	// blessed, the lane's idempotent re-run.
-	s.proposeDeclared("daemon", "qwen3-32b-q4", "q4_k_m", 32768)
-	_, body = s.listProposals()
-	views = nil
-	if err := json.Unmarshal(body, &views); err != nil {
-		t.Fatalf("re-list body: %v: %s", err, body)
-	}
-	if len(views) != 1 || len(views[0].Conflicts) != 0 {
-		t.Fatalf("the matching re-proposal shows conflicts: %+v", views)
-	}
-	status, body = s.post("/catalog/proposals/approve", map[string]any{
-		"member": "daemon", "model": "qwen3-32b-q4",
-	})
-	if status != http.StatusOK {
-		t.Fatalf("re-approve: %d: %s", status, body)
-	}
-	result = approveResult{}
-	if err := json.Unmarshal(body, &result); err != nil {
-		t.Fatalf("re-approve body: %v", err)
-	}
-	if !result.AlreadyBlessed ||
-		!strings.Contains(result.Note, "declared shape") {
-		t.Fatalf("same facts did not read as already blessed: %+v", result)
-	}
-	if again, _ := s.led.PendingProposal(ctx,
-		"daemon", "qwen3-32b-q4",
-	); again != nil {
-		t.Fatal("the queue row was not resolved")
-	}
-
-	// The deny still removes a declared row.
-	s.proposeDeclared("daemon", "qwen3-14b-q4", "q4_k_m", 16384)
-	status, body = s.post("/catalog/proposals/deny", map[string]any{
-		"member": "daemon", "model": "qwen3-14b-q4",
-		"reason": "not on the box",
-	})
-	if status != http.StatusOK {
-		t.Fatalf("deny: %d: %s", status, body)
-	}
-	if again, _ := s.led.PendingProposal(ctx,
-		"daemon", "qwen3-14b-q4",
-	); again != nil {
-		t.Fatal("the denied declared row stayed in the queue")
-	}
-}
-
-// TestDeclaredDraftCannotMatchArtifacts pins the byte floor's
-// answer to the declared lane: an entry that blesses an artifact
-// set is a bytes contract, and a draft that claims none can
-// neither match it nor approve over it (#481, #147).
-func TestDeclaredDraftCannotMatchArtifacts(t *testing.T) {
-	s := newSurface(t)
-	s.proposeDeclared("daemon", "glm-4.7-flash", "q3_k_xl", 131072)
-
-	_, body := s.listProposals()
-	var views []proposalView
-	if err := json.Unmarshal(body, &views); err != nil {
-		t.Fatalf("list body: %v: %s", err, body)
-	}
-	if len(views) != 1 || len(views[0].Conflicts) != 1 ||
-		!strings.Contains(views[0].Conflicts[0], "bytes contract") {
-		t.Fatalf("the declared draft does not see its conflict: %+v", views)
-	}
-
-	status, body := s.post("/catalog/proposals/approve", map[string]any{
-		"member": "daemon", "model": "glm-4.7-flash",
-	})
-	if status != http.StatusConflict ||
-		!strings.Contains(string(body), "bytes contract") {
-		t.Fatalf("approve over artifacts: %d: %s", status, body)
-	}
-}
-
 // TestDeclaredFactsDifferConflict pins both compares the queue
-// runs on declared facts: against the catalog's file-less entry
-// and against another member's declared draft of the same id.
+// runs on declared facts (#540): against another member's draft of
+// the same id, and against the catalog's own entry after the
+// first blessing lands.
 func TestDeclaredFactsDifferConflict(t *testing.T) {
 	s := newSurface(t)
-	s.proposeDeclared("daemon", "qwen3-32b-q4", "q4_k_m", 32768)
-	s.proposeDeclared("other", "qwen3-32b-q4", "q8_0", 32768)
+	s.propose("daemon", "qwen3-32b-q4", "q4_k_m", 32768, 32000000000, 0)
+	s.propose("other", "qwen3-32b-q4", "q8_0", 32768, 32000000000, 0)
 
 	// Two pending declared drafts of one id compare their stated
 	// facts — the only facts they carry — and each sees the
@@ -907,32 +817,5 @@ func TestDeclaredFactsDifferConflict(t *testing.T) {
 	if status != http.StatusConflict ||
 		!strings.Contains(string(body), "declared facts differ") {
 		t.Fatalf("approve over divergent facts: %d: %s", status, body)
-	}
-}
-
-// TestQueueShowsMixedLaneCollision pins the queue's answer to a
-// declared draft and a measured draft of one id (#481): one
-// claims bytes and the other claims none, and each view says so
-// — the digest compare alone cannot, with one side carrying no
-// digest.
-func TestQueueShowsMixedLaneCollision(t *testing.T) {
-	s := newSurface(t)
-	s.proposeDeclared("daemon", "qwen3-32b-q4", "q4_k_m", 32768)
-	s.propose("other", "qwen3-32b-q4", 'c', 32768, 1000)
-
-	_, body := s.listProposals()
-	var views []proposalView
-	if err := json.Unmarshal(body, &views); err != nil {
-		t.Fatalf("list body: %v: %s", err, body)
-	}
-	if len(views) != 2 {
-		t.Fatalf("queue holds %d drafts, want 2", len(views))
-	}
-	for i := range views {
-		if len(views[i].Conflicts) != 1 ||
-			!strings.Contains(views[i].Conflicts[0], "cannot both bless") {
-			t.Fatalf("draft %s does not see the lane collision: %+v",
-				views[i].Member, views[i])
-		}
 	}
 }
