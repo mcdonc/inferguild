@@ -217,8 +217,10 @@ func TestSendModelDropToAllNothingConnected(t *testing.T) {
 // directive within the bound and its connection is untouched. A
 // serial fan-out would spend the whole budget on the stalled node
 // and attempt the healthy one from an expired context, which
-// coder/websocket answers by tearing the connection down. The
-// stalled node's id sorts before the healthy node's, so the store's
+// coder/websocket answers by refusing the write — a context or
+// lock error, sometimes tearing the connection down — so the
+// directive never lands. The stalled node's id sorts before the
+// healthy node's, so the store's
 // List order really does put it first: a serial fan-out burns the
 // whole budget on it before reaching the healthy node.
 func TestSendModelDropStalledNodeDoesNotStarveTheOthers(t *testing.T) {

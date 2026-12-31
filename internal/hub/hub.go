@@ -423,8 +423,8 @@ func (h *Hub) nextMID() string {
 // and the node's cleanup marks it offline — the intended response to
 // a stalled node, which liveness would kill anyway. If it expires
 // before the write starts, with the frame still waiting on the
-// handshake or on the writer's lock, Send returns ctx.Err() and
-// leaves the session alone.
+// handshake or on the writer's lock, Send returns the context's
+// error and leaves the session alone.
 func (h *Hub) Send(
 	ctx context.Context, nodeID string, msg protocol.Message,
 ) error {
