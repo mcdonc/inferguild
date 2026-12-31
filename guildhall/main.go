@@ -244,7 +244,7 @@ func runServer(cfg serverCfg) int {
 	// mid-boot is held for the serve loop's select: the boot
 	// finishes and the shutdown runs cleanly, instead of the
 	// default disposition killing the process mid-open (a boot
-	// that fails on its own returns with the signal unhandled).
+	// that fails on its own returns with the signal unanswered).
 	// The arm also precedes the listener's bind — the shutdown
 	// tests signal this PID only after the foyer answers, so
 	// serving implies the handler is in place — and the return-
