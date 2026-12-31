@@ -286,14 +286,19 @@ func (r *resolver) answer(host string) (netip.Addr, bool) {
 }
 
 // remember writes one answer to the cache: its own TTL where the
-// record carried one, the cap where it carried none or more than the
-// cap allows.
+// record carried one, the cap where it carried more than the cap
+// allows. A zero TTL is a goodbye — the record is withdrawn — so
+// any remembered address for the host is dropped with it.
 func (r *resolver) remember(host string, ip netip.Addr, ttl time.Duration) {
-	if ttl <= 0 || ttl > maxCacheTTL {
-		ttl = maxCacheTTL
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if ttl <= 0 {
+		delete(r.cache, host)
+		return
+	}
+	if ttl > maxCacheTTL {
+		ttl = maxCacheTTL
+	}
 	r.cache[host] = cacheEntry{ip: ip, expiry: r.now().Add(ttl)}
 }
 

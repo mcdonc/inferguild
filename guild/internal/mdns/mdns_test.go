@@ -252,6 +252,33 @@ func TestResolveReasksAfterTheCacheExpires(t *testing.T) {
 	}
 }
 
+// TestResolveForgetsAGoodbye runs the cache's goodbye path: the
+// responder answers with a TTL-0 record, the record a withdrawing
+// host sends. The address comes back for this look, but nothing is
+// remembered — the second look, one minute later, has to reach the
+// LAN again because the first answer stored nothing.
+func TestResolveForgetsAGoodbye(t *testing.T) {
+	wired := newWiredResolver(t, replyWith(testRec{
+		name:  testHost,
+		typ:   typeA,
+		ttl:   0, // a goodbye: an address, withdrawn
+		rdata: netip4("192.0.2.10"),
+	}), nil)
+	ctx := context.Background()
+
+	if _, err := wired.resolve(ctx, testHost); err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	wired.wall.advance(time.Minute)
+
+	if _, err := wired.resolve(ctx, testHost); err != nil {
+		t.Fatalf("resolve after the goodbye: %v", err)
+	}
+	if got := wired.answerer.count(); got != 2 {
+		t.Fatalf("the responder heard %d queries, wanted 2", got)
+	}
+}
+
 func TestResolveFoldsTheCacheKey(t *testing.T) {
 	wired := newWiredResolver(t, replyWith(aRec()), nil)
 	ctx := context.Background()
