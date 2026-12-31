@@ -112,7 +112,9 @@ func (t *rejects) served(
 // the verdict and cuts the prune, so the fresh verdict's own feed
 // can never empty the ring — the stamp is never before the cut it
 // is judged against. The ring's stale verdicts go away on the
-// node's next verdict, the same prune.
+// node's next verdict, the same prune. A node that never verdicts
+// again keeps its last ring: the cap bounds it, and a restart
+// starts the map over.
 func (t *rejects) file(
 	nodeID string,
 	rejected bool,
