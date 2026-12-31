@@ -1440,14 +1440,17 @@ them to another machine when one serves the same model, and
 otherwise the client is told to retry later.</p>
 <p>Your engine's running concurrency is the number. Radiance and
 vLLM call it <code>max-num-seqs</code>. llama-server calls it <code>--parallel</code>.
-The setup verbs write it into the engine config as <code>parallel</code>.
-When your engine reports its own slots, the daemon reads that
-instead. When the engine reports none and the config sets no
-<code>parallel</code>, the daemon advertises two slots. An engine that runs
-one sequence can pin <code>parallel: 1</code>. One engine process is the
-common shape. There the daemon never over-sends it. With several
-processes, each process gets its own limit. A burst on one model
-can spend only that process's count.</p>
+State it at attach with <code>guild attach --parallel N</code>. The command
+records it in the engine config as <code>parallel</code>. To change it
+later, run attach again with no <code>--model</code>. The run notes the
+change. The daemon reads the config at boot. Restart it for the
+new number to gate. When your engine reports its own slots, the
+daemon reads that instead. When the engine reports none and the
+config sets no <code>parallel</code>, the daemon advertises two slots. An
+engine that runs one sequence can pin <code>parallel: 1</code>. One engine
+process is the common shape. There the daemon never over-sends
+it. With several processes, each process gets its own limit. A
+burst on one model can spend only that process's count.</p>
 <h2 id="pause-and-resume">Pause and resume<a class="headerlink" href="#pause-and-resume" title="Permanent link">&para;</a></h2>
 <p>Your machine is yours. Take it back whenever you need it.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>guild<span class="w"> </span>pause
