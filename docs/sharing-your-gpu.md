@@ -9,8 +9,8 @@ Helping is optional. You might never do it.
 
 - A Linux machine, an Apple Silicon Mac, or a Windows machine. An
   Intel Mac cannot serve.
-- An AI server you already run. vLLM, Radiance, and llama-server
-  work. Ollama cannot attach today.
+- An AI server you already run. vLLM, Radiance, llama-server, and
+  Ollama work.
 - The `guild` binary. [Getting an invite](getting-an-invite.md)
   shows the download.
 - Your member token, in the config file or `$GUILD_TOKEN`.
@@ -155,8 +155,9 @@ proposal, and no guildhall store.
 
 The daemon probes `GET /health` by default. Some engines answer
 health at a different path. Olares One apps are based on K8s, and
-they answer `/healthz` while `/health` is a 404. A node whose engine
-answers only `/healthz` never goes active.
+they answer `/healthz` while `/health` is a 404. Ollama serves no
+`/health` either. Its `/api/version` answers. A node whose engine
+answers health only at another path never goes active.
 
 Name the path with `--health-path`:
 

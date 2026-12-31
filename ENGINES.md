@@ -277,8 +277,11 @@ An update re-run keeps an existing config's models. A kept model
 whose fields still name the hash lane (`container`, `path`,
 `file`) refuses at load (#539): delete them, then update.
 
-Ollama cannot attach today. Every other engine in the matrix
-attaches the one way above.
+Ollama attaches the one way above. It serves no `/health`: the
+attach config sets `health_path` to `/api/version`, which answers
+(#505). It speaks no `/slots`, so `parallel` states its concurrency
+(#82). Its model list states no context window, so the member
+states `--context`.
 
 ## The behavior lane
 
