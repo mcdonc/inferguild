@@ -326,6 +326,74 @@ func TestMemberListProvenance(t *testing.T) {
 	}
 }
 
+func TestMemberListMarksTheFoundingCohort(t *testing.T) {
+	srv, led, _, ledgerPath, fkey := signupHall(t)
+	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
+	sc, page := htmlDo(t, srv, "", http.MethodPost,
+		"/signup/"+code, "name=cy&agree=yes")
+	if sc != http.StatusOK {
+		t.Fatalf("POST signup: %d %s", sc, page)
+	}
+	// deb joins too and stays out of the cohort: a granted member
+	// the founder did not elevate. This is the case that tells
+	// "tag the elevated" from "tag the granted".
+	code = selfInvite(t, srv, fkey, "deb", "deb@example.com")
+	sc, page = htmlDo(t, srv, "", http.MethodPost,
+		"/signup/"+code, "name=deb&agree=yes")
+	if sc != http.StatusOK {
+		t.Fatalf("POST signup: %d %s", sc, page)
+	}
+	ctx := context.Background()
+	if err := led.Elevate(ctx, "cy",
+		"the assembly's decision"); err != nil {
+		t.Fatalf("Elevate(cy): %v", err)
+	}
+	// The founder has no attested invitation; elevating him pins
+	// the tag on the no-invitation line shape.
+	if err := led.Elevate(ctx, "founder",
+		"the assembly's decision"); err != nil {
+		t.Fatalf("Elevate(founder): %v", err)
+	}
+
+	exit, out, _ := execGuildhall(t, "member", "list",
+		"--ledger", ledgerPath)
+	if exit != 0 {
+		t.Errorf("member list exit = %d", exit)
+	}
+	// cy is of the founding cohort: the tag trails the line, and the
+	// provenance and accepted columns stay as they were.
+	cy := memberLine(t, out, "cy")
+	if !strings.HasPrefix(cy,
+		"cy\tinvited by founder (the founder's own invitation)\taccepted ") {
+		t.Errorf("cy's line lost its provenance: %q", cy)
+	}
+	if !strings.HasSuffix(cy, "\tfounding cohort") {
+		t.Errorf("cy's line lacks the trailing cohort tag: %q", cy)
+	}
+	// deb is granted but not elevated: no tag.
+	if strings.Contains(memberLine(t, out, "deb"), "founding cohort") {
+		t.Errorf("deb is not of the cohort but carries the tag:\n%s", out)
+	}
+	// The founder is elevated and has no attested invitation: the
+	// tag trails the no-invitation line.
+	if !strings.Contains(out, "founder\tno attested invitation "+
+		"(founder mint or token issue)\tfounding cohort\n") {
+		t.Errorf("the founder's line lacks the cohort tag:\n%s", out)
+	}
+}
+
+// memberLine returns the member list's line for one member.
+func memberLine(t *testing.T, out, member string) string {
+	t.Helper()
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, member+"\t") {
+			return line
+		}
+	}
+	t.Fatalf("member list lacks a line for %q:\n%s", member, out)
+	return ""
+}
+
 func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 	srv, led, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")

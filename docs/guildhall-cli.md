@@ -107,7 +107,7 @@ Each reads the ledger directly. `--ledger <path>` is required.
 | ----------------------------------------------- | ------------------------------------------------ |
 | `catalog keygen`                                | mint the catalog's ed25519 signing key           |
 | `token issue`                                   | mint the first member token, or repair one       |
-| `member list`                                   | one line per member                              |
+| `member list`                                   | one line per member, the founding cohort tagged  |
 | `member disable <name>`                         | sweep a member out of the credential stores      |
 | `member elevate <name> --reason "<why>"`        | record a late founding-cohort elevation          |
 | `member opt-out <name> --reason "<why>"`        | exempt a member from the sweep                   |

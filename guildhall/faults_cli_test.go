@@ -147,6 +147,40 @@ func TestMemberListSurvivesFaultedReads(t *testing.T) {
 	}
 }
 
+func TestMemberListSurvivesAFaultedFacts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ledger.db")
+	led, err := ledger.Open(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := led.EnsureMember(context.Background(), "ada"); err != nil {
+		t.Fatal(err)
+	}
+	led.Close()
+
+	db, err := sql.Open("sqlite", fmt.Sprintf(
+		"file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)",
+		path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// The roster read selects only the name, so it passes. The
+	// facts read parses the join time and refuses 'never'.
+	if _, err := db.Exec(
+		"UPDATE members SET created = 'never' WHERE name = 'ada'"); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errOut := execGuildhall(t, "member", "list",
+		"--ledger", path)
+	if code != 1 {
+		t.Fatalf("facts fault: code %d, want 1", code)
+	}
+	if !strings.Contains(errOut, "reading member facts") {
+		t.Errorf("facts fault: stderr lacks the facts-read refusal: %s", errOut)
+	}
+}
+
 func TestBoxAndFlaggedSurviveFaultedReads(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	led, err := ledger.Open(context.Background(), path)
