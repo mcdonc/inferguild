@@ -417,13 +417,14 @@ func (h *Hub) nextMID() string {
 // The write runs under ctx: a node that accepts the connection and
 // stops reading cannot hold the caller past ctx's bound. Callers
 // pass a context with a deadline — a bare context.Background
-// reintroduces the unbounded block (#508). The bound is a teardown:
-// coder/websocket closes the connection when a write's context
-// expires, so a node that cannot be written within the caller's
-// bound is disconnected and its cleanup marks it offline. That is
-// the intended response to a stalled node — liveness would kill it
-// anyway — but it means a slow-but-healthy node whose write exceeds
-// the bound loses its session.
+// reintroduces the unbounded block (#508). What the bound does to
+// the session depends on where the expiry lands. If it expires
+// while a write is in flight, coder/websocket closes the connection
+// and the node's cleanup marks it offline — the intended response to
+// a stalled node, which liveness would kill anyway. If it expires
+// before the write starts, with the frame still waiting on the
+// handshake or on the writer's lock, Send returns ctx.Err() and
+// leaves the session alone.
 func (h *Hub) Send(
 	ctx context.Context, nodeID string, msg protocol.Message,
 ) error {
@@ -509,10 +510,11 @@ func (h *Hub) SendModelDropToAll(
 // each node in nodes, counting the accepts. The fan-out runs in
 // parallel under the caller's ctx, so one stalled node cannot
 // consume the ctx's budget or starve the others: every write starts
-// at once and the whole fan-out answers within the bound. A stalled
-// node's write is the one in flight when the bound expires, and the
-// bound tears that node's connection down — the intended response
-// (#508); healthy nodes' writes complete long before the bound.
+// at once and the whole fan-out answers within the bound. A node
+// whose write is in flight when the bound expires has its connection
+// torn down (#508's intended response); a node still waiting on its
+// handshake is not written and not torn down. Healthy nodes' writes
+// complete long before the bound.
 func (h *Hub) sendModelDrop(
 	ctx context.Context, nodes []string, model string,
 ) (int, int, error) {

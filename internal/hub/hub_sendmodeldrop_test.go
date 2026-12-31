@@ -217,9 +217,23 @@ func TestSendModelDropToAllNothingConnected(t *testing.T) {
 // directive within the bound and its connection is untouched. A
 // serial fan-out would spend the whole budget on the stalled node
 // and attempt the healthy one from an expired context, which
-// coder/websocket answers by tearing the connection down.
+// coder/websocket answers by tearing the connection down. The
+// stalled node's id sorts before the healthy node's, so the store's
+// List order really does put it first: a serial fan-out burns the
+// whole budget on it before reaching the healthy node.
 func TestSendModelDropStalledNodeDoesNotStarveTheOthers(t *testing.T) {
-	store := dropStore(t, "alice")
+	// The stalled node ("n_aaa") sorts before the healthy node
+	// ("n_other"), so a serial fan-out would attempt it first.
+	store := identity.NewMap(map[string]string{
+		"n_aaa":   "ntok_aaa_node",
+		"n_other": "ntok_other_node",
+	})
+	for _, node := range []string{"n_aaa", "n_other"} {
+		err := store.Bind(context.Background(), node, "alice")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	held := newHeldCatalog()
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.Store = store
@@ -229,7 +243,7 @@ func TestSendModelDropStalledNodeDoesNotStarveTheOthers(t *testing.T) {
 	// handshake between register and welcome, so its session is in
 	// the registry but not ready.
 	stalled := dialNode(t, srv, true)
-	stalled.send(t, testHello(testNodeID, testToken))
+	stalled.send(t, testHello("n_aaa", "ntok_aaa_node"))
 	// The cleanup goes in before the park wait: a waitParked
 	// timeout must not leave the park holding the session
 	// goroutine — hub.Close would hang the whole suite.
@@ -267,5 +281,12 @@ func TestSendModelDropStalledNodeDoesNotStarveTheOthers(t *testing.T) {
 		n, ok := nodeState(t, h, "n_other")
 		return ok && n.Connected
 	})
-	_ = stalled
+	// The stalled node's frame waited on its handshake when the
+	// bound expired: Send answered ctx.Err() without writing, so its
+	// session is untouched and the node stays connected. The
+	// teardown happens only when a write is in flight.
+	testutil.WaitFor(t, func() bool {
+		n, ok := nodeState(t, h, "n_aaa")
+		return ok && n.Connected
+	})
 }
