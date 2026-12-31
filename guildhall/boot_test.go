@@ -70,6 +70,7 @@ func TestBootBlock(t *testing.T) {
 	t.Run("every mounted surface gets its own line", func(t *testing.T) {
 		cfg := serverCfg{
 			ledgerPath:     "/var/lib/guildhall/ledger.db",
+			catalogPath:    "/var/lib/guildhall/catalog.json",
 			nodeTokensPath: "/var/lib/guildhall/tokens.json",
 			inv: inviteCfg{sponsorPct: 10, cosignerPct: 50,
 				sponsorWait:  90 * 24 * time.Hour,
@@ -97,7 +98,7 @@ func TestBootBlock(t *testing.T) {
 			"guildhall: model proposals at GET /catalog/proposals (queue), " +
 				"POST /catalog/proposals/approve and /deny (guild catalog ...)",
 			"guildhall: founder mail: blessing notices to founder@g.example, " +
-				"verdict mail to members via 127.0.0.1:25",
+				"verdict and cosign mail to members via 127.0.0.1:25",
 			"guildhall: absence doorbell: owner mail after 168h0m0s, " +
 				"founder model mail after 72h0m0s",
 			"guildhall: sweep every 24h0m0s: 100bp of the surplus above 0 kept back",
@@ -110,6 +111,27 @@ func TestBootBlock(t *testing.T) {
 			if got[i] != want[i] {
 				t.Errorf("line %d =\n%q\nwant\n%q", i, got[i], want[i])
 			}
+		}
+	})
+
+	t.Run("the surface without the catalog", func(t *testing.T) {
+		cfg := serverCfg{
+			ledgerPath: "/var/lib/guildhall/ledger.db",
+			notify:     notifyCfg{email: "founder@g.example"},
+			sweep:      sweep,
+		}
+		got := bootBlock("test", testBootAddr, cfg, bootTestMemberStore{},
+			nil, "", false)
+		joined := strings.Join(got, "\n")
+		if !strings.Contains(joined,
+			"founder mail: cosign mail to members via 127.0.0.1:25",
+		) {
+			t.Errorf("the cosign claim is missing:\n%s", joined)
+		}
+		if strings.Contains(joined, "blessing notices") ||
+			strings.Contains(joined, "model proposals") {
+			t.Errorf("the queue's claims printed without the queue:\n%s",
+				joined)
 		}
 	})
 

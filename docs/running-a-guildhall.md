@@ -102,8 +102,8 @@ make restore-drill
 Without `--smtp-addr`, invite codes fall back to hand delivery.
 The sponsor reads the code to the invitee.
 
-With mail on, set `--notify-email` too. The proposal queue and the
-verdict mail go there.
+With mail on, set `--notify-email` too. The proposal queue, the
+verdict mail, and the cosign notices go there.
 
 ## Inviting the first members
 
@@ -124,6 +124,12 @@ while you hold `--founder`.
 Every member after the first needs two signatures. A member must
 have been in for a share of the guild's lifetime to sign. The
 `--invite-since` and `--cosign-since` flags set the shares.
+
+When a draft enters the queue, the hall mails every member
+eligible to cosign. The mail carries the invitation and the
+commands to read and sign it. The cosign mail uses the notify
+config. With mail off it sends nothing, and `guild invite
+pending` stays the way to hear of drafts.
 
 ## Upgrades
 

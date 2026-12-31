@@ -297,7 +297,8 @@ func runServer(cfg serverCfg) int {
 	// them once.
 	fm := founderMailOf(cfg.notify, cfg.inv.smtpAddr, cfg.guildName, log, ms)
 	pq := proposalQueueOf(led, cfg.catalogPath, vm, fm, log)
-	warnDoorbellWithoutQueue(fm, pq, log)
+	warnDoorbellWithoutQueue(fm, pq,
+		surfaceMounted(memberTokens, cfg.ledgerPath), log)
 	// The commitment tracker (#270): the capacity ad is a commitment,
 	// and this is how the guildhall measures it. The hub's ads and
 	// session ends and the relay's job paths feed it; the window
@@ -646,6 +647,16 @@ func linkBaseURL(addr, base string, tlsOn bool) string {
 	return scheme + "://" + addr
 }
 
+// surfaceMounted says whether the invitation surface mounts: the
+// ledger open and the member-token store. The invite claim and
+// the cosign mail's claim both ride it, and the two must not
+// drift apart.
+func surfaceMounted(
+	memberTokens membertoken.Store, ledgerPath string,
+) bool {
+	return memberTokens != nil && ledgerPath != ""
+}
+
 func bootBlock(
 	version string,
 	addr net.Addr,
@@ -667,6 +678,9 @@ func bootBlock(
 	if cfg.nodeTokensPath != "" {
 		nodeTokensNote = " (node-token seed: " + cfg.nodeTokensPath + ")"
 	}
+	// The invitation surface's mount condition, from the one
+	// definition both the invite claim and the cosign claim read.
+	surface := surfaceMounted(memberTokens, cfg.ledgerPath)
 	lines := []string{
 		fmt.Sprintf(
 			"guildhall %s listening on %s: /node%s, /v1/chat/completions and "+
@@ -682,11 +696,11 @@ func bootBlock(
 	for _, note := range [...]string{
 		releaseNote(rel),
 		accountNote(memberTokens),
-		inviteNote(cfg.inv, memberTokens != nil && cfg.ledgerPath != ""),
+		inviteNote(cfg.inv, surface),
 		foyerNote(prefix, memberTokens != nil, rel != nil,
 			cfg.ledgerPath != ""),
 		proposalNote(proposals),
-		notifyNote(cfg.notify, cfg.inv.smtpAddr, proposals),
+		notifyNote(cfg.notify, cfg.inv.smtpAddr, proposals, surface),
 		absenceNote(cfg.absence, cfg.notify),
 		sweepNote(cfg.sweep),
 	} {

@@ -61,7 +61,7 @@ func (g *greylistSender) callCount() int {
 func TestInviteMailRetryDoesNotBlockTheHandler(t *testing.T) {
 	grey := &greylistSender{}
 	mux, _, memberTokens := inviteMux(
-		t, strict(), "founder", grey, discardLogger(), "founder",
+		t, strict(), "founder", grey, nil, discardLogger(), "founder",
 	)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

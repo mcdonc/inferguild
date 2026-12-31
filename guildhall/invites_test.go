@@ -410,7 +410,7 @@ func TestWarnDoorbellWithoutQueue(t *testing.T) {
 	var sink lockedBuffer
 	log := bufferLogger(&sink)
 	fm := &founderMail{log: log}
-	warnDoorbellWithoutQueue(fm, nil, log)
+	warnDoorbellWithoutQueue(fm, nil, false, log)
 	if !strings.Contains(
 		sink.String(), "no proposal queue is mounted",
 	) {
@@ -419,9 +419,26 @@ func TestWarnDoorbellWithoutQueue(t *testing.T) {
 	if !strings.Contains(sink.String(), "--ledger and --catalog") {
 		t.Errorf("the warning does not name the flags:\n%s", sink.String())
 	}
+	if !strings.Contains(sink.String(), "nothing will send") {
+		t.Errorf("the warning does not say nothing sends:\n%s",
+			sink.String())
+	}
+	// The cosign doorbell live over the invitation surface: the
+	// warning names it instead of claiming nothing sends.
 	sink.buf.Reset()
-	warnDoorbellWithoutQueue(nil, nil, log)
-	warnDoorbellWithoutQueue(fm, &proposalQueue{}, log)
+	warnDoorbellWithoutQueue(fm, nil, true, log)
+	if !strings.Contains(sink.String(), "cosign mail still sends") {
+		t.Errorf("the cosign-live warning lacks the claim:\n%s",
+			sink.String())
+	}
+	if strings.Contains(sink.String(), "nothing will send") {
+		t.Errorf("the cosign-live warning still claims nothing sends:\n%s",
+			sink.String())
+	}
+	sink.buf.Reset()
+	warnDoorbellWithoutQueue(nil, nil, false, log)
+	warnDoorbellWithoutQueue(fm, &proposalQueue{}, false, log)
+	warnDoorbellWithoutQueue(fm, &proposalQueue{}, true, log)
 	if sink.String() != "" {
 		t.Errorf("a quiet shape logged:\n%s", sink.String())
 	}

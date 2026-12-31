@@ -97,7 +97,7 @@ func inviteHallLog(
 ) (*httptest.Server, *ledger.Store, map[string]string) {
 	t.Helper()
 	mux, led, keyBy := inviteMux(
-		t, limits, founder, sender, log, members...,
+		t, limits, founder, sender, nil, log, members...,
 	)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -118,6 +118,7 @@ func inviteMux(
 	limits invite.Limits,
 	founder string,
 	sender mail.Sender,
+	cosign *cosignMail,
 	log *slog.Logger,
 	members ...string,
 ) (http.Handler, *ledger.Store, map[string]string) {
@@ -154,7 +155,7 @@ func inviteMux(
 		memberTokens: memberTokens, led: led, base: "http://hall.example",
 		guild: "Longhall", limits: limits, founder: founder,
 		sender: sender, log: log, floorDefault: -100,
-		senders: newMailSenders(log), releases: true,
+		senders: newMailSenders(log), releases: true, cosign: cosign,
 	}
 	mux := http.NewServeMux()
 	mountInvitationRoutes(mux, isurf)

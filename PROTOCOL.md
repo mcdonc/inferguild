@@ -764,6 +764,15 @@ A cosigned or minted row never appears: pending means drafted. The
 cosign moves a row to signed and the mint moves it to minted, both
 inside one handler call. An empty queue answers `[]`.
 
+A fresh draft rings the cosign doorbell (#517). The hall mails
+every member eligible to cosign it. Eligibility is recomputed at
+draft time. Cohort members and members past the cosign share are
+in, and the sponsor is out. The mail carries the id, the sponsor,
+the invitee, the mailbox, the reason, and the show and cosign
+commands. It is a doorbell, not a workflow. Mail off or a failed
+send never fails the draft, and the queue stays the record. A
+founder's self-executing draft sends nothing.
+
 ### Eligibility
 
 Tenure is measured against ledger genesis. Genesis is migration

@@ -544,3 +544,9 @@ guild/main.go:/removeModelFromEngineConfig\(/
 # mid-send, a race no deterministic test hits. The offline path, the
 # common case, stays silent by design.
 internal/hub/hub.go:/model\.drop: the directive failed to a node/
+# guildhall: the cosign notice's member-list read cannot fault in
+# place — the members table's own reads carry the same story the
+# member roster's exclusions do: ListGuildMembers scans the name
+# alone, and the table's absence breaks the ledger's bootstrap
+# (and the draft's own EnsureMember) before any reader runs.
+guildhall/cosign.go:/the draft stays queued, and guild invite/

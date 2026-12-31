@@ -8,6 +8,17 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- The cosign doorbell (#517): a draft that enters the
+  pending-cosign queue mails every member eligible to cosign it.
+  The mail carries the invitation's id, sponsor, invitee,
+  mailbox, and reason, and the `guild invite show` and
+  `guild invite cosign` commands. Eligibility is recomputed at
+  draft time: cohort members and members past the cosign share,
+  the sponsor excluded, and the founder on the same rule. The
+  mail goes over the notify transport (#121's flags). Mail off
+  or a failed send never fails the draft, and `guild invite
+  pending` stays the fallback. A founder's self-executing draft
+  sends nothing.
 - The docs link in the invite mail and the foyer (#513): the mail
   points invitees at the published docs, and the foyer front page
   links them too. The URL is one fixed address for every hall, not

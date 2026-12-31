@@ -5,8 +5,9 @@
 // doorbell costs a delayed blessing, not a lost one. The transport
 // is the hall's mail (internal/mail, #117's invites ride it too);
 // the three flags below are shared hall config, not this feature's
-// alone (#122's absence doorbell and #126's verdict mail ride it;
-// #127's invite delivery is live).
+// alone (#122's absence doorbell, #126's verdict mail, and
+// #517's cosign doorbell ride it; #127's invite delivery is
+// live).
 package main
 
 import (
@@ -232,9 +233,23 @@ func blessingMail(
 func warnDoorbellWithoutQueue(
 	fm *founderMail,
 	pq *proposalQueue,
+	cosignLive bool,
 	log *slog.Logger,
 ) {
 	if fm == nil || pq != nil {
+		return
+	}
+	// The cosign doorbell (#517) rides the invitation surface,
+	// not the proposal queue: a hall with the surface mounted
+	// still mails its drafts, and the warning must not claim
+	// otherwise.
+	if cosignLive {
+		log.Warn(
+			"founder mail is on but no proposal queue is mounted — " +
+				"blessing notices and verdict mail need --ledger and " +
+				"--catalog; the cosign mail still sends over the " +
+				"invitation surface",
+		)
 		return
 	}
 	log.Warn(
@@ -244,10 +259,25 @@ func warnDoorbellWithoutQueue(
 	)
 }
 
-func notifyNote(c notifyCfg, smtpAddr string, mounted bool) string {
-	if c.email == "" || !mounted {
+// notifyNote is the boot line for the hall-mail flags (#121). The
+// claims split by what each rides: the blessing notices and the
+// verdict mail ride the proposal queue, the cosign mail (#517)
+// rides the invitation surface — a hall with one and not the
+// other claims only what stands.
+func notifyNote(
+	c notifyCfg, smtpAddr string, queue, surface bool,
+) string {
+	if c.email == "" || (!queue && !surface) {
 		return ""
 	}
-	return "founder mail: blessing notices to " + c.email +
-		", verdict mail to members via " + relayOf(smtpAddr)
+	if queue {
+		memberMail := "verdict mail"
+		if surface {
+			memberMail = "verdict and cosign mail"
+		}
+		return "founder mail: blessing notices to " + c.email +
+			", " + memberMail + " to members via " + relayOf(smtpAddr)
+	}
+	return "founder mail: cosign mail to members via " +
+		relayOf(smtpAddr)
 }
