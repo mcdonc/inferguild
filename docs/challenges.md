@@ -28,10 +28,12 @@ reviews flagged jobs. A real problem is reversed by hand.
 
 ## Sharpened
 
-A node caught serving a different model is **sharpened**. The word
-means a cheating node with doctored goods. The flag opens a
-conversation. Retention is `sharpened` too: a member caught
-sharpening leaves the club.
+A job that delivers tokens faster than its model's ceiling allows is
+**sharpened**. The metering row carries the flag. Any of these trips
+it: a misconfigured engine, a wrong quant, a ceiling set too low.
+The credit still posts. The flag opens a conversation. The flag
+shows on the operator's tab. The founder reviews flagged jobs. A
+real problem is reversed by hand. The conversation closes the flag.
 
 ## How to stay clear
 

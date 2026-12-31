@@ -12,7 +12,7 @@
 | foyer          | the club's front page |
 | leaderboard    | the guild's one board — groats released, rolling 90 days, top ten places |
 | Book of Rates  | the model catalog and price list            |
-| sharpened      | a cheating node (doctored goods)            |
+| sharpened      | a job flagged as delivering faster than its tier allows; the founder reviews it by hand |
 | assembly       | a members' meeting / governance vote        |
 | treasury       | where settled cash lands (deferred)         |
 | canary         | fake secret routed to a node to test leaks  |
