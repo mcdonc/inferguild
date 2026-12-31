@@ -391,7 +391,9 @@ func TestSendBoundedByContext(t *testing.T) {
 	msg.Request.Messages[0].Content =
 		[]byte(`"` + strings.Repeat("n", 4<<20) + `"`)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	ctx, cancel := context.WithTimeout(
+		context.Background(), 150*time.Millisecond,
+	)
 	defer cancel()
 	start := time.Now()
 	err := h.Send(ctx, testNodeID, msg)
@@ -399,9 +401,18 @@ func TestSendBoundedByContext(t *testing.T) {
 	if err == nil {
 		t.Fatal("Send to a node that stopped reading succeeded")
 	}
-	if elapsed > 5*time.Second {
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Send to a stalled node: want DeadlineExceeded, got %v", err)
+	}
+	if elapsed > 2*time.Second {
 		t.Fatalf("Send held for %v past the context bound", elapsed)
 	}
+	// The bound is a teardown: the stalled node's connection is
+	// closed and the registry drops it offline.
+	testutil.WaitFor(t, func() bool {
+		n, ok := nodeState(t, h, testNodeID)
+		return !ok || !n.Connected
+	})
 }
 
 // TestSendWaitsForHandshakeHonorsContext pins the other half of
