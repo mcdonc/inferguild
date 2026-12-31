@@ -253,8 +253,8 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   (#536: declared, or challenge-verified by the guildhall's
   verdict), and is local-first.
 - **Router:** model → node matching with locality (hot models stay
-  loaded, sessions pin to the node holding the KV cache),
-  credit-weighted queueing — see [Routing](#routing).
+  loaded, sessions pin to the node holding the KV cache) — see
+  [Routing](#routing).
 - **Model catalog** (the "Book of Rates"): guild-approved models with
   performance-class quantization profiles (e.g. qwen3-14b-q4 for any
   16–24GB card), published as a signed document of words (#536: the
@@ -784,26 +784,27 @@ Capability-matching lives in three other layers:
    attract. Hardware self-sorts by groats-per-token; the router holds
    no opinion about hardware.
 2. **One queue.** Every request is interactive: full rate, sticky
-   sessions pinned to the fastest node with the model hot. First
-   token and tok/s matter. The concentration is efficient, not just
-   tidy: decode is bandwidth-bound and batches well, so one 5090 rig
-   serving 30 concurrent streams beats 30 single-stream 3060s (weights
+   sessions. The pin returns a conversation to the node holding its
+   model hot. First token and tok/s matter. The pick is
+   deterministic and holds no speed ranking: the pinned node, else
+   the first node with a free slot serving the model, in node-id
+   order. The scan fills the first node before the next one
+   serves, so interactive traffic still batches on one rig. The
+   concentration is efficient, not just tidy: decode is
+   bandwidth-bound and batches well, so one 5090 rig serving 30
+   concurrent streams beats 30 single-stream 3060s (weights
    resident once, bandwidth amortized across the batch).
 3. **Placement policy.** A node loads the highest-tier model it can
    hold with headroom; popular small models replicate on small cards.
    This is what keeps a big rig from squatting VRAM on an 8B when it is
    the only place a 32B/70B quant fits. KV-cache headroom is the
    real-time admission signal: a 3060 serving a 14B has room for 2–3
-   concurrent short sessions, the 5090 rig has dozens — another reason
-   interactive traffic prefers it.
+   concurrent short sessions, and the 5090 rig has dozens.
 
-Placement also weighs the node's reliability (#269). The commitment
-tracker (#270) measures uptime while advertised, the interruption
-rate, and ad churn over a rolling thirty-day window. The fresh pick
-discounts each node's claimed bench by that measure, so interactive
-traffic favors the node that keeps its promises. The discount is a
-placement input, not a gate: a heavily discounted node still routes
-when it is the only candidate.
+The commitment tracker (#270) measures uptime while advertised, the
+interruption rate, and ad churn over a rolling thirty-day window. The
+board shows the uptime and interruption numbers. The pick does not
+weigh it.
 
 Side benefit: a ~200W small box is a genuinely efficient home for the
 small models it can hold. Matching those models to modest cards
