@@ -47,7 +47,9 @@ type Config struct {
 	// slots belong to the engine, not to a model process. The same
 	// number is the daemon's job gate (#381): job.starts beyond it
 	// are answered overloaded (§7), never sent to a full engine.
-	// Zero or absent reads as one slot, never zero.
+	// Zero or absent reads as two slots, never zero (#82): #382
+	// settled on 2 as the advertisement for engines that speak no
+	// /slots, and the default matches it (#526).
 	Parallel int
 
 	// Models is the static phase-0 model list — the map's ids (#81),
@@ -107,7 +109,7 @@ func (c *Config) setDefaults() {
 		c.BenchTimeout = DefaultBenchTimeout
 	}
 	if c.Parallel < 1 {
-		c.Parallel = 1 // a missing slots count reads as one slot, never zero (#82)
+		c.Parallel = 2 // absent: two slots, never zero (#82, #526)
 	}
 	if c.HealthPath == "" {
 		c.HealthPath = DefaultHealthPath
