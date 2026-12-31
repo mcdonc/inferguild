@@ -11,7 +11,7 @@ import (
 // introduces: await reads the predicate and the wake channel under
 // one mu hold. A pass that completes between the predicate and the
 // capture used to close a channel await had already moved past, and
-// its wakeup was lost — Wait/WaitPass blocked to the deadline and
+// its wakeup was lost — Wait blocked to the deadline and
 // returned false although the pass had landed.
 //
 // The predicate reports whether mu was already held when it ran.

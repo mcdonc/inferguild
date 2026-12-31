@@ -45,6 +45,65 @@ func TestSetupWriteGPUVRAMIntake(t *testing.T) {
 	}
 }
 
+// TestSetupWriteWarnsUndeclaredGPUForRemoteEngine pins #481's
+// duty in the merged lane: an engine this machine does not reach
+// over the loopback and no gpu declaration draws the warning that
+// names the flags; a loopback engine and a declared gpu do not.
+func TestSetupWriteWarnsUndeclaredGPUForRemoteEngine(t *testing.T) {
+	state := t.TempDir()
+	// Each case writes a fresh config: a declared gpu stands once
+	// written, and one case's declaration must not silence the next.
+	warned := func(in func(*writeInput)) bool {
+		cfgPath := filepath.Join(t.TempDir(), "engine.json")
+		res := mustWrite(t, writeInputFor(state, cfgPath, in))
+		for _, w := range res.Warnings {
+			if strings.Contains(w, "no gpu is declared") {
+				return true
+			}
+		}
+		return false
+	}
+	if !warned(func(in *writeInput) {
+		in.engineURL = "http://box.local:8080"
+	}) {
+		t.Fatal("a remote engine with no declaration drew no warning")
+	}
+	if warned(func(in *writeInput) {
+		in.engineURL = "http://box.local:8080"
+		in.gpuName = "Radeon 780M"
+		in.gpuBackend = "vulkan"
+		in.gpuMemoryModel = "unified"
+	}) {
+		t.Fatal("a declared gpu drew the warning")
+	}
+	if warned(func(in *writeInput) {
+		in.engineURL = "http://127.0.0.1:8000"
+	}) {
+		t.Fatal("a loopback engine drew the warning")
+	}
+	if warned(func(in *writeInput) {
+		in.engineURL = "localhost:8000"
+	}) {
+		t.Fatal("a loopback host drew the warning")
+	}
+	if !warned(func(in *writeInput) {
+		in.engineURL = "box.local:8080"
+	}) {
+		t.Fatal("a scheme-less remote engine drew no warning")
+	}
+}
+
+func TestSetupWriteRefusesNegativeParams(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.params = -5
+	}))
+	if err == nil || !strings.Contains(err.Error(), "negative") {
+		t.Fatalf("err: %v", err)
+	}
+}
+
 func TestSetupWriteRefusesNegativeGPUVRAM(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")

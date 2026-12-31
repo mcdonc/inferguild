@@ -113,8 +113,9 @@ func New(cfg Config) *Proposer {
 // lane whose id is missing from it is drafted and proposed. The
 // scan runs off the caller's goroutine (the hub's read loop cannot
 // wait out the draft's send) and one scan at a time — a poke
-// landing mid-scan is absorbed; the scan's catalog is the one it
-// started with, and the next accepted catalog pokes again.
+// landing mid-scan is absorbed. The lanes read Cataloged live per
+// lane: an id that became cataloged mid-scan is skipped, and the
+// next accepted catalog pokes again for the rest.
 func (p *Proposer) CatalogChanged() {
 	p.mu.Lock()
 	if p.running {
@@ -134,6 +135,17 @@ func (p *Proposer) CatalogChanged() {
 }
 
 func (p *Proposer) scan() {
+	// The VRAM is one serving box's fact, sampled once per scan:
+	// the probe re-runs its bounded commands per call, and a
+	// per-lane sample would spend one exec per uncataloged lane
+	// answering the same number. A sample that flakes between scans
+	// changes the resend digest and re-proposes — the founder's
+	// queue learns the new word, which is the honest reading of a
+	// fact that changed.
+	var vram int
+	if p.vram != nil {
+		vram = p.vram()
+	}
 	for i := range p.lanes {
 		lane := &p.lanes[i]
 		if entry, ok := p.cataloged(lane.ID); ok {
@@ -154,10 +166,6 @@ func (p *Proposer) scan() {
 			)
 			continue
 		}
-		var vram int
-		if p.vram != nil {
-			vram = p.vram()
-		}
 		prop := &protocol.ModelPropose{
 			Model:       lane.ID,
 			Quant:       lane.Quant,
@@ -175,7 +183,7 @@ func (p *Proposer) scan() {
 				"model", lane.ID, "err", err)
 			continue
 		}
-		digest := declaredDigest(lane, vram)
+		digest := declaredDigest(lane, vram, p.engine)
 		p.mu.Lock()
 		seen := p.proposed[lane.ID]
 		p.mu.Unlock()
@@ -203,11 +211,12 @@ func (p *Proposer) scan() {
 }
 
 // declaredDigest is the resend guard's key: the declared facts the
-// draft carries. When quant, context, params, or VRAM changes the
-// digest changes, and the lane proposes again.
-func declaredDigest(lane *Lane, vram int) string {
-	return fmt.Sprintf("declared:%s:%d:%d:%d:%s",
-		lane.Quant, lane.Context, lane.Params, vram, lane.ID)
+// draft carries — model, quant, context, params, VRAM, and the
+// engine family (#539). When any of them changes the digest
+// changes, and the lane proposes again.
+func declaredDigest(lane *Lane, vram int, engine string) string {
+	return fmt.Sprintf("declared:%s:%s:%d:%d:%d:%s",
+		lane.ID, lane.Quant, lane.Context, lane.Params, vram, engine)
 }
 
 func (p *Proposer) reportCollapse(entry protocol.ModelEntry, lane *Lane) {

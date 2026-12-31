@@ -37,8 +37,7 @@ func TestRecipeHandlerStampsTheServedVersion(t *testing.T) {
 			body)
 	}
 	for _, want := range []string{
-		"setup probe", "setup locate", "setup check", "guild attach",
-		"SHA256SUMS",
+		"setup probe", "guild attach", "SHA256SUMS",
 
 		"sha256sum -c -",
 		"shasum -a 256 -c -",
@@ -70,15 +69,12 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 	for _, want := range []string{
 		"guild-recipe",
 		"setup probe",
-		"setup locate",
-		"setup check",
 		"guild attach",
-		"hash lane",
+		"--quant <q>",
 
 		"SHA256SUMS",
 
 		"release/guild-$goos-$goarch.tar.gz",
-		"--container <c>",
 		"nothing needs sudo",
 	} {
 		if !strings.Contains(doc, want) {
@@ -87,7 +83,7 @@ func TestRecipeAndJoiningTellOneStory(t *testing.T) {
 	}
 
 	order := []string{
-		"setup probe", "setup locate", "setup check",
+		"setup probe",
 	}
 	last := -1
 	for _, step := range order {

@@ -393,59 +393,36 @@ the state dir, and nothing needs sudo.
    amd64/arm64, and Windows amd64/arm64. Nothing was installed.
 2. **Probe** asks the engine what it serves:
    `/tmp/inferguild-setup/guild setup probe --engine-url …`. The
-   ids arrive with best-effort weights-path hints, and a context
-   hint where the engine states one. A hint this machine does not
-   hold is labeled the engine's own view. A running container's
-   volume mounts translate it into the host path. When the URL
-   refuses on loopback, probe scans the common engine ports
-   (8000, 8080, 8081, 11434, 1234) and reports the one that
+   ids arrive with a context hint where the engine states one.
+   When the URL refuses on loopback, probe scans the common engine
+   ports (8000, 8080, 8081, 11434, 1234) and reports the one that
    answers.
-3. **Locate** finds the weights on this machine:
-   `/tmp/inferguild-setup/guild setup locate --id <id>`. It scans
-   the usual roots — the Hugging Face cache, LM Studio, `~/models`,
-   `/opt/models`, `/var/lib/models`, and the per-service
-   directories under `/var/lib/*/models`. Nothing there? The
-   engine's own launcher says where it loaded from; pass that path
-   with `--path`. A path this machine does not hold may be the
-   engine's own view. A running container's volume mounts translate
-   it, and the host directory becomes the candidate. The weights
-   must live on this machine for the hash lane: byte validation
-   is the trust floor. A model whose weights live on another host
-   serves from that host instead, or attaches through the
-   appliance lane below when that host is a box you cannot
-   install on.
-4. **Check** reads one directory and names the set:
-   `/tmp/inferguild-setup/guild setup check --container
-   <gguf|rad|safetensors|exl2|exl3|nvfp4> --path <dir>`. The file
-   names and their byte total come back, or a structured error.
-5. **Attach** with the four facts — a model with local weights
-   needs them all:
+3. **Attach** with the declared facts:
    `guild attach --engine-url http://127.0.0.1:8000 --model <id>
-   --container <c> --path <dir> --quant <q> --context <n>
-   --hall <guildhall>`. Context is the one fact that derives: omit
-   `--context` and attach reads `max_model_len` from the engine's
-   model list where the engine states one.
-   The member token is read from `$GUILD_TOKEN`, the config's
-   token or tokenfile, or a pipe; the machine's identity is minted
-   and the config written through the same validators the daemon
-   boots with. Idempotent; a re-run is safe, and an existing
-   config's models are kept. One model per run — a machine serving
-   several runs it again per model. Each run's `--engine-url` names
-   the engine that serves that model. A URL that differs from the
-   config's shared URL becomes the model's own. The other models
-   keep the URLs they have. One machine can serve models from
-   several engine processes this way. The node carries one engine
-   label in its advertisement, so the processes should run the same
-   engine software. A model the catalog does not
-   carry yet is drafted and sent to the founder automatically —
-   quant and context are what the draft carries, so name both.
+   --quant <q> --context <n> --hall <guildhall>`. Context is the
+   one fact that derives: omit `--context` and attach reads
+   `max_model_len` from the engine's model list where the engine
+   states one.
+   Add `--params <millions>` when you know the model's parameter
+   count. The member token is read from `$GUILD_TOKEN`, the
+   config's token or tokenfile, or a pipe; the machine's identity
+   is minted and the config written through the same validators
+   the daemon boots with. Idempotent; a re-run is safe, and an
+   existing config's models are kept. One model per run — a
+   machine serving several runs it again per model. Each run's
+   `--engine-url` names the engine that serves that model. A URL
+   that differs from the config's shared URL becomes the model's
+   own. The other models keep the URLs they have. One machine can
+   serve models from several engine processes this way. The node
+   carries one engine label in its advertisement, so the processes
+   should run the same engine software. A model the catalog does
+   not carry yet is drafted and sent to the founder automatically
+   — quant and context are what the draft carries, so name both.
 
-An appliance box takes another lane. A locked box (an Olares One)
-serves models through an OpenAI-compatible endpoint and takes no
-installs. Skip locate and check: there are no local weights. Run
-the daemon on any machine that can reach the box, point
-`--engine-url` at it, and attach without `--container` and
-`--path`:
+When the engine runs on another machine — a locked box (an
+Olares One) serving an OpenAI-compatible endpoint — run the
+daemon on any machine that can reach the box, point
+`--engine-url` at it, and declare the serving box's gpu:
 
     guild attach --engine-url http://box.local:8080 \
       --model <id> --quant <q> --context <n> \
@@ -453,14 +430,14 @@ the daemon on any machine that can reach the box, point
       --gpu-memory-model unified \
       --hall <guildhall>
 
-The gpu flags state the serving box's hardware, and this lane
-requires them: the daemon cannot see the box, and left alone it
-would label your node with the machine the daemon runs on. The
-memory model is `discrete` or `unified`. Add `--gpu-vram` when
-you know the box's VRAM. Give the box's address without `/v1`.
-The model then serves on the declared rung: the club takes the
-box's word that it serves the model, and the draft the founder
-sees carries no files.
+The gpu flags state the serving box's hardware. The daemon
+cannot see the box, and left alone it would label your node
+with the machine the daemon runs on. The memory model is
+`discrete` or `unified`. Add `--gpu-vram` when you know the
+box's VRAM. Give the box's address without `/v1`. The model
+then serves on the declared rung: the catalog's word is the
+whole claim, and the draft the founder sees carries the
+declared facts and no files.
 
 ### Either way
 

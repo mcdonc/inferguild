@@ -981,8 +981,8 @@ queue ignores the type by the forward-compatibility rule.
 ### The queue, the blessing, the honest no
 
 The hall holds proposals in a ledger queue, one open draft per
-member and model. A re-proposal (a corrected path, a re-measured
-set, a changed declared fact) replaces the draft in place. The queue is untrusted input
+member and model. A re-proposal (a changed declared fact) replaces
+the draft in place. The queue is untrusted input
 rendered for a human decision: the signature stays founder-side,
 and the approval line shows exactly what is being blessed —
 member, id, container, digests, engine family; a declared draft
@@ -1009,8 +1009,8 @@ required: the honest no says why.
 Approval merges the draft into the founder's catalog file as a new
 version. The hall already holds `--catalog-key`: the existing watch
 re-signs and republishes catalog.update (§4), and the proposing
-daemon re-hashes its weights against the now-signed entry and
-starts serving. No founder-machine step, and no restart on the
+daemon verifies the now-signed entry's words against its config
+and starts serving. No founder-machine step, and no restart on the
 node. Both outcomes mail the member (§4's verdict mail, #126):
 the approval at the blessed id, tier, and price, the deny with
 its reason. A deny's node model stays unrouted, and the member
@@ -1069,28 +1069,23 @@ catalog.update.
 
 ### The collision rule
 
-The digest is self-fulfilling for the proposing node and
-disqualifying for others: any other node serving the same id must
-hash the same bytes or fail hash-in-place. Id collisions surface
-at approval, never as a silent production surprise. Two proposals
-for one id with divergent digests is a founder-visible conflict —
-the queue names it. A proposal against a cataloged id whose entry
-holds no identical set for that container refuses the approval too,
-whatever the difference: different bytes, or a container the entry
-does not carry. The founder resolves by deny or by blessing under a
+The id is the SKU (§11's model field): two nodes serving one id at
+different serving configs are distinct products and need distinct
+ids. An id collision surfaces at approval, never as a silent
+production surprise: a draft for an id the catalog already carries
+is the collapse guard's business on the node (the lane skips it
+and says why in the journal), and the founder resolves the rest by
+deny or by blessing under a
 fresh namespaced id. The same id with the same bytes needs no
 second blessing: the queue row resolves, the catalog stands.
 
-The digest rule cannot see a context change. The same bytes at a
-different window hash identical. A member serving those bytes under
-the blessed id is never proposed. The hall never sees the
-collision. The daemon catches it on the member's side instead. When
-a lane's id is already cataloged, the guard compares the lane's
-stated quant and context against the blessed entry's. When a stated
-word differs, the journal reports the collision and both sets of
-facts. The member renames the lane to a fresh namespaced id that
-carries their context. The guard and the approval-time rule point
-at the same resolution.
+The serving facts are the variant's identity. When a lane's id is
+already cataloged, the guard compares the lane's stated quant and
+context against the blessed entry's. When a stated word differs,
+the journal reports the collision and both sets of facts. The
+member renames the lane to a fresh namespaced id that carries
+their variant's serving facts. The guard and the approval-time
+rule point at the same resolution.
 
 ### What the blessing is not
 

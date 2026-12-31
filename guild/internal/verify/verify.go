@@ -136,10 +136,11 @@ func New(cfg Config) (*Store, error) {
 // entries, and the verified set moves under the lock. The checks
 // are pure comparisons — nothing here can hold the session's read
 // loop, which is why no worker pass schedules them (#539). The
-// dial session's read loop serializes callers, so the gate above
-// and the apply below cannot interleave: an older accepted
-// snapshot can never land after a newer one and roll the verified
-// set back.
+// gate and the apply share one mu hold — the word checks touch no
+// store state — so a second SetCatalog blocks until the first
+// finished: an older accepted snapshot can never land after a
+// newer one and roll the verified set back, whatever the callers'
+// discipline.
 func (s *Store) SetCatalog(
 	version int,
 	cat protocol.Catalog,
@@ -173,46 +174,44 @@ func (s *Store) SetCatalog(
 			version,
 		)
 	}
+	var served, refused []string
+	if refuse == "" {
+		entries := make(map[string]protocol.ModelEntry, len(cat.Models))
+		for _, m := range cat.Models {
+			entries[m.ID] = m
+		}
+		verified := make(map[string]verification, len(s.cfg.Models))
+		for _, loc := range s.cfg.Models {
+			if err := checkWords(loc, entries); err != nil {
+				s.log.Info("model not verified; it will not load or advertise",
+					"model", loc.ID, "catalog_version", version, "reason", err)
+				refused = append(refused, loc.ID)
+				continue
+			}
+			verified[loc.ID] = verification{
+				assurance: protocol.AssuranceDeclared,
+			}
+			served = append(served, loc.ID)
+		}
+		if !sameVerified(s.verified, verified) {
+			s.gen++
+		}
+		s.verified = verified
+		s.entries = entries
+		s.version, s.signature = version, signature
+		close(s.waitCh)
+		s.waitCh = make(chan struct{})
+	}
 	s.mu.Unlock()
+
 	if refuse != "" {
 		err := errors.New(refuse)
 		s.log.Warn("catalog refused",
 			"catalog_version", version, "models", len(cat.Models), "err", err)
 		return err
 	}
-
-	entries := make(map[string]protocol.ModelEntry, len(cat.Models))
-	for _, m := range cat.Models {
-		entries[m.ID] = m
-	}
-	verified := make(map[string]verification, len(s.cfg.Models))
-	var served, refused []string
-	for _, loc := range s.cfg.Models {
-		if err := checkWords(loc, entries); err != nil {
-			s.log.Info("model not verified; it will not load or advertise",
-				"model", loc.ID, "catalog_version", version, "reason", err)
-			refused = append(refused, loc.ID)
-			continue
-		}
-		verified[loc.ID] = verification{
-			assurance: protocol.AssuranceDeclared,
-		}
-		served = append(served, loc.ID)
-	}
-
-	s.mu.Lock()
-	if !sameVerified(s.verified, verified) {
-		s.gen++
-	}
-	s.verified = verified
-	s.entries = entries
-	s.version, s.signature = version, signature
-	close(s.waitCh)
-	s.waitCh = make(chan struct{})
-	s.mu.Unlock()
-
 	s.log.Info("catalog verified",
-		"catalog_version", version, "models", len(entries),
+		"catalog_version", version, "models", len(cat.Models),
 		"verified", strings.Join(served, ","),
 		"refused", strings.Join(refused, ","))
 	return nil
@@ -245,7 +244,8 @@ func checkWords(
 		loc.Context != entry.Context {
 		return fmt.Errorf(
 			"config claims context %d but the entry says %d — the words "+
-				"contradict, and the model does not serve (#147)",
+				"contradict, and the model does not serve (#147): put the "+
+				"entry's number in the config, or ask the founder to re-bless",
 			loc.Context,
 			entry.Context,
 		)
@@ -254,7 +254,8 @@ func checkWords(
 		!strings.EqualFold(loc.Quant, entry.Quant) {
 		return fmt.Errorf(
 			"config claims quant %s but the entry says %s — the words "+
-				"contradict, and the model does not serve (#147)",
+				"contradict, and the model does not serve (#147): put the "+
+				"entry's word in the config, or ask the founder to re-bless",
 			loc.Quant,
 			entry.Quant,
 		)

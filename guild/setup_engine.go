@@ -101,6 +101,20 @@ func enginePortHint() string {
 		strings.Join(ports, ", ") + ")"
 }
 
+// isLoopbackEngineURL reports whether an engine URL points at this
+// machine — the shape the intake's gpu warning keys on: a loopback
+// engine is probed honestly, a remote one is a serving box the
+// declaration must describe (#481). hostOf does the scheme-prefix
+// and parse work; a URL that names no host reads remote.
+func isLoopbackEngineURL(engineURL string) bool {
+	host := hostOf(engineURL)
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 func isLoopbackHost(u *url.URL) bool {
 	host := u.Hostname()
 	if strings.EqualFold(host, "localhost") {

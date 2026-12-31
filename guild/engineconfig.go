@@ -392,16 +392,6 @@ func (f engineFile) validateModels(path string) error {
 		if err := checkLanes(m, path); err != nil {
 			return err
 		}
-		if m.Params < 0 {
-			return fmt.Errorf(
-				"engine config %s: model %q names a negative params %d — a "+
-					"parameter count is a count: zero claims nothing, the "+
-					"honest unstated value (#539)",
-				path,
-				m.ID,
-				m.Params,
-			)
-		}
 	}
 	return f.validateGPU(path)
 }
@@ -468,40 +458,17 @@ func (f engineFile) urlMode() bool {
 // checkLanes refuses the hash lane's leftover fields (#539): the
 // daemon never hashes again, so a config naming container, path, or
 // file claims nothing, and the fields refuse at load with the fix
-// named. The declared facts — quant, context, params — are the
-// whole claim.
+// named — the same remedy whatever the first named field was, so
+// one edit clears the refusal. The declared facts — quant, context,
+// params — are the whole claim.
 func checkLanes(m engine.ModelSpec, path string) error {
 	switch {
 	case m.Container != "":
-		return fmt.Errorf(
-			"engine config %s: model %q names container %q — the daemon "+
-				"no longer hashes weights (#539): drop container and path "+
-				"from the model entry; the proposal carries the declared "+
-				"facts only (id, quant, context, params)",
-			path,
-			m.ID,
-			m.Container,
-		)
+		return refuseLaneField(path, m, "container", m.Container)
 	case m.Path != "":
-		return fmt.Errorf(
-			"engine config %s: model %q names path %q — the daemon no "+
-				"longer hashes weights (#539): drop container and path "+
-				"from the model entry; the proposal carries the declared "+
-				"facts only (id, quant, context, params)",
-			path,
-			m.ID,
-			m.Path,
-		)
+		return refuseLaneField(path, m, "path", m.Path)
 	case m.File != "":
-		return fmt.Errorf(
-			"engine config %s: model %q names file %q — the daemon no "+
-				"longer hashes weights (#539): drop file from the model "+
-				"entry; the proposal carries the declared facts only "+
-				"(id, quant, context, params)",
-			path,
-			m.ID,
-			m.File,
-		)
+		return refuseLaneField(path, m, "file", m.File)
 	}
 	if m.Context < 0 {
 		return fmt.Errorf(
@@ -513,7 +480,29 @@ func checkLanes(m engine.ModelSpec, path string) error {
 			m.Context,
 		)
 	}
+	if m.Params < 0 {
+		return fmt.Errorf(
+			"engine config %s: model %q names a negative params %d — a "+
+				"parameter count is a count: zero claims nothing, the "+
+				"honest unstated value (#539)",
+			path,
+			m.ID,
+			m.Params,
+		)
+	}
 	return nil
+}
+
+func refuseLaneField(
+	path string, m engine.ModelSpec, field, value string,
+) error {
+	return fmt.Errorf(
+		"engine config %s: model %q names %s %q — the daemon no longer "+
+			"hashes weights (#539): drop container, path, and file from "+
+			"the model entry; the proposal carries the declared facts "+
+			"only (id, quant, context, params)",
+		path, m.ID, field, value,
+	)
 }
 
 func modelLocations(f engineFile) []verify.ModelLoc {

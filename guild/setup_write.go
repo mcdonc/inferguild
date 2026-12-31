@@ -191,6 +191,7 @@ func writeConfig(in writeInput) (*setupWriteResult, error) {
 	if err := applyIntakeOverrides(in, cfg, res); err != nil {
 		return nil, err
 	}
+	warnUndeclaredGPU(cfg, spec, res)
 	entry := catalogEntryOf(pc, linked, in.id)
 	prefillFromEntry(entry, &spec, res)
 	// The lane facts refuse first: a config the daemon refuses to
@@ -549,6 +550,12 @@ func applyFacts(in writeInput, spec *engine.ModelSpec) error {
 	if in.quant != "" {
 		spec.Quant = in.quant
 	}
+	if in.params < 0 {
+		return fmt.Errorf(
+			"--params %d is negative — a parameter count is a count: "+
+				"zero claims nothing and is the honest unstated value (#539)",
+			in.params)
+	}
 	if in.params > 0 {
 		spec.Params = in.params
 	}
@@ -584,6 +591,32 @@ func prefillFromEntry(
 			"context prefilled from the accepted entry: %d",
 			entry.Context))
 	}
+}
+
+// warnUndeclaredGPU carries #481's duty into the merged lane: the
+// gpu declaration is optional for every config (#539), but an
+// engine this machine does not reach over the loopback is a
+// serving box the OS probe cannot see, and an undeclared one
+// advertises the machine the daemon runs on. The warning names the
+// flags; it refuses nothing — a local member's probe is honest.
+func warnUndeclaredGPU(
+	cfg *engineFile, spec engine.ModelSpec, res *setupWriteResult,
+) {
+	if cfg.GPU != nil {
+		return
+	}
+	u := spec.URL
+	if u == "" {
+		u = cfg.URL
+	}
+	if u == "" || isLoopbackEngineURL(u) {
+		return
+	}
+	res.Warnings = append(res.Warnings,
+		"the engine at "+u+" runs on another machine and no gpu is "+
+			"declared — the ad carries this machine's OS probe unless the "+
+			"config declares the serving box's gpu (name, backend, "+
+			"memory_model, vram_total_mb; #481)")
 }
 
 func noteCatalog(

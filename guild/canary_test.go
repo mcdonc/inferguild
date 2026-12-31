@@ -39,15 +39,17 @@ const (
 )
 
 // TestDaemonNeverHashesWeights pins #539's structural claim: the
-// proposal lane carries declared facts, and no package the daemon
-// links hashes bytes. The only way to hash in Go is crypto/sha256
-// (the catalogs' signatures are ed25519, verified in
-// internal/catalog), so a scan for the import pins the claim
-// against reintroduction — the same posture the canary's state-dir
-// snapshot holds for writes. guild/e2elane is exempt: it is the
-// dev lane's own harness, whose fixture builder digests a model
-// file for the fake hall it mints; it is never linked into the
-// daemon.
+// proposal lane carries declared facts, and no package under
+// guild/ — the daemon's own packages — imports crypto/sha256, the
+// import every hasher this tree once used needed. The scan is a
+// tripwire against the hash-lane machinery's reintroduction, the
+// same posture the canary's state-dir snapshot holds for writes;
+// what it does not reach (a future os.ReadFile of weights, a
+// hasher behind another import) is the deleted machinery's own
+// absence, pinned by the exclusions list and the tests it left.
+// guild/e2elane is exempt: it is the dev lane's own harness, whose
+// fixture builder digests a model file for the fake hall it mints;
+// it is never linked into the daemon.
 func TestDaemonNeverHashesWeights(t *testing.T) {
 	err := filepath.WalkDir(".", func(p string, d os.DirEntry, err error) error {
 		if err != nil {
