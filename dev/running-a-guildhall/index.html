@@ -1168,8 +1168,8 @@ live writes. It keeps <code>--backup-keep</code> snapshots.</p>
 <h2 id="mail">Mail<a class="headerlink" href="#mail" title="Permanent link">&para;</a></h2>
 <p>Without <code>--smtp-addr</code>, invite codes fall back to hand delivery.
 The sponsor reads the code to the invitee.</p>
-<p>With mail on, set <code>--notify-email</code> too. The proposal queue and the
-verdict mail go there.</p>
+<p>With mail on, set <code>--notify-email</code> too. The proposal queue, the
+verdict mail, and the cosign notices go there.</p>
 <h2 id="inviting-the-first-members">Inviting the first members<a class="headerlink" href="#inviting-the-first-members" title="Permanent link">&para;</a></h2>
 <p>You are the founder. Your invitations need no second signature
 while you hold <code>--founder</code>.</p>
@@ -1190,6 +1190,10 @@ while you hold <code>--founder</code>.</p>
 <p>Every member after the first needs two signatures. A member must
 have been in for a share of the guild's lifetime to sign. The
 <code>--invite-since</code> and <code>--cosign-since</code> flags set the shares.</p>
+<p>When a draft enters the queue, the hall mails every member
+eligible to cosign. The mail carries the invitation and the
+commands to read and sign it. The cosign mail uses the notify
+config. With mail off it sends nothing, and <code>guild invite pending</code> stays the way to hear of drafts.</p>
 <h2 id="upgrades">Upgrades<a class="headerlink" href="#upgrades" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Stop the hall.</li>

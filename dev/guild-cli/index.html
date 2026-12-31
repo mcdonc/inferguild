@@ -1121,6 +1121,10 @@ config file's <code>hall</code>, the way the member verbs do.</p>
 <p>A member must have been in the guild for a share of its lifetime
 to draft or to sign. The hall's <code>--invite-since</code> and
 <code>--cosign-since</code> flags set the shares.</p>
+<p>A draft mails every member eligible to cosign. The mail carries
+the invitation's id, sponsor, invitee, mailbox, and reason, and
+the two commands that read and sign it. A hall with mail off
+sends nothing, and <code>pending</code> stays the way to hear of drafts.</p>
 <h2 id="founder-verbs">Founder verbs<a class="headerlink" href="#founder-verbs" title="Permanent link">&para;</a></h2>
 <p>The founder uses the same binary. The founder's token from
 <code>$GUILD_TOKEN</code> unlocks the extra acts:</p>

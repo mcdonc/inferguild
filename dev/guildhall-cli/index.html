@@ -1252,6 +1252,9 @@ them, put a reverse proxy in front.</p>
 </tbody>
 </table>
 <p>Without SMTP, invite codes fall back to hand delivery.</p>
+<p>The verdict mail and the cosign notices go over the notify
+transport. A hall with <code>--notify-email</code> unset mails neither, and
+the queues stay the record.</p>
 <h3 id="absences">Absences<a class="headerlink" href="#absences" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
