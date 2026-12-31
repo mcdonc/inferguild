@@ -276,6 +276,53 @@ func TestDelistOwnModel(t *testing.T) {
 // under a fresh id. The provenance table records that id, so the
 // member can still delist it — the case the proposal row alone
 // could not answer.
+// TestDelistHealsOldShapeFile pins the self-heal on the delist
+// path (#563): the state file still carries the retired blocks,
+// the delist loads it stripped, and the file the delist writes
+// carries the stripped shape. The merge path's heal is pinned in
+// proposals_test.go; this is the other write.
+func TestDelistHealsOldShapeFile(t *testing.T) {
+	h := newDelistHall(t)
+	h.bless("")
+
+	// Corrupt the blessed file back to the old shape: the daemon's
+	// entry carries a retired files block.
+	doc := h.catalogDoc()
+	doc.Models[1].Files = []protocol.ModelFile{{
+		Name:   "qwen3-14b-q4.gguf",
+		SHA256: strings.Repeat("9f2c", 16),
+		Bytes:  1048576,
+	}}
+	b, err := json.MarshalIndent(doc, "", " ")
+	if err != nil {
+		h.t.Fatalf("marshal: %v", err)
+	}
+	if werr := os.WriteFile(h.catPath, b, 0o644); werr != nil {
+		h.t.Fatalf("write old-shape catalog: %v", werr)
+	}
+
+	code, body := h.delistAs("daemon", "qwen3-14b-q4")
+	if code != http.StatusOK {
+		h.t.Fatalf("delist: %d: %s", code, body)
+	}
+
+	raw, err := os.ReadFile(h.catPath)
+	if err != nil {
+		h.t.Fatalf("read healed file: %v", err)
+	}
+	if bytes.Contains(raw, []byte("gguf")) ||
+		bytes.Contains(raw, []byte(strings.Repeat("9f2c", 16))) {
+		h.t.Fatalf("the retired block survived the write:\n%s", raw)
+	}
+	healed := h.catalogDoc()
+	if healed.Version != 3 || len(healed.Models) != 1 {
+		h.t.Fatalf(
+			"healed = v%d with %d models, want v3 with 1",
+			healed.Version, len(healed.Models),
+		)
+	}
+}
+
 func TestDelistNamespacedId(t *testing.T) {
 	h := newDelistHall(t)
 	h.bless("daemon/qwen3-14b-q4")

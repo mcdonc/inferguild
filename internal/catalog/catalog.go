@@ -244,7 +244,10 @@ func retiredArtifactsMsg(m *protocol.ModelEntry) string {
 }
 
 // stripRetiredBlocks drops the retired manifest blocks (#536) from
-// every entry, warning once per stripped block. This is the state
+// every entry, warning once per stripped block per load. The
+// proposal handlers load per request, so an unhealed old-shape
+// file warns on every request until the next write heals it. This
+// is the state
 // file's migration hand (#563): the fields are dead, nothing reads
 // them, and a dead field does not take the hall down. The strict
 // half of the migration stays — Validate, Sign, and Verify still

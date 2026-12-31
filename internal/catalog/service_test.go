@@ -125,6 +125,63 @@ func TestOpenStripsRetiredBlocks(t *testing.T) {
 	}
 }
 
+// TestReloadStripsAtSameVersion pins the founder's hand-strip at
+// the same version (#563): the file loses its blocks, the
+// published bytes do not move, and Reload reports no publish. The
+// watch path stays quiet for an edit that changes no published
+// byte — the strip was never part of the signed body.
+func TestReloadStripsAtSameVersion(t *testing.T) {
+	s, path, _ := openFixture(t, 3)
+	d := fixtureDoc(3)
+	d.Models[0].Files = legacyFiles()
+	writeDoc(t, path, d)
+	changed, err := s.Reload()
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if changed {
+		t.Fatal("a strip-only edit published a change")
+	}
+	v, cat, _ := s.Snapshot()
+	if v != 3 || len(cat.Models[0].Files) != 0 {
+		t.Fatalf("snapshot = %d %+v", v, cat.Models)
+	}
+}
+
+// TestReloadRepublishsBumpedOldShapeFile pins the bumped edit
+// (#563): the file still carries the blocks at a new version,
+// Reload strips, and the republished body carries no manifest and
+// verifies. The hall republishes the declared shape at the bumped
+// version; the file keeps its dead bytes until the next write.
+func TestReloadRepublishsBumpedOldShapeFile(t *testing.T) {
+	s, path, pubPEM := openFixture(t, 3)
+	d := fixtureDoc(4)
+	d.Models[0].Files = legacyFiles()
+	writeDoc(t, path, d)
+	changed, err := s.Reload()
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if !changed {
+		t.Fatal("a version bump did not publish")
+	}
+	v, cat, sig := s.Snapshot()
+	if v != 4 {
+		t.Fatalf("version = %d, want 4", v)
+	}
+	if len(cat.Models[0].Files) != 0 {
+		t.Fatalf(
+			"the republished body carries a manifest: %+v", cat.Models[0],
+		)
+	}
+	pub := parsePub(t, pubPEM)
+	if err := catalog.Verify(
+		catalog.Signed{Version: v, Catalog: cat, Signature: sig}, pub,
+	); err != nil {
+		t.Fatalf("the republished catalog does not verify: %v", err)
+	}
+}
+
 func TestSnapshotIsACopy(t *testing.T) {
 	s, _, _ := openFixture(t, 1)
 	_, cat, _ := s.Snapshot()

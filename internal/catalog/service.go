@@ -365,7 +365,7 @@ func (s *Service) Reload() (bool, error) {
 			s.stamp = stamp{mtime: st.ModTime(), size: st.Size()}
 			s.mu.Unlock()
 			s.log.Info(
-				"catalog answer key refreshed; the published catalog is unchanged",
+				"catalog private view refreshed; the published catalog is unchanged",
 				"path",
 				s.path,
 			)
