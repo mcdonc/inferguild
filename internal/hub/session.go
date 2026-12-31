@@ -149,11 +149,11 @@ func (s *session) helloHandshake(hello *protocol.Hello) error {
 	// 1, so the common version is always protocol.Version; when v2
 	// ships, accepting a v1 hello means replying at v1 — a change
 	// protocol.Marshal's v==Version check will gate deliberately.
-	if err := s.send(welcome); err != nil {
+	if err := s.send(s.ctx, welcome); err != nil {
 		return err
 	}
 	if catalogVer > 0 {
-		if err := s.send(&protocol.CatalogUpdate{
+		if err := s.send(s.ctx, &protocol.CatalogUpdate{
 			Envelope: protocol.Envelope{
 				V: protocol.Version, Type: protocol.TypeCatalogUpdate,
 				MID: s.hub.nextMID(), TS: s.hub.cfg.Now().UTC(),
@@ -181,7 +181,7 @@ func (s *session) helloHandshake(hello *protocol.Hello) error {
 	// re-applies a version it already holds and refuses a regression.
 	if c := s.hub.cfg.Catalog; c != nil {
 		if v, body, sig := c.Snapshot(); v > 0 && v != catalogVer {
-			if err := s.send(&protocol.CatalogUpdate{
+			if err := s.send(s.ctx, &protocol.CatalogUpdate{
 				Envelope: protocol.Envelope{
 					V: protocol.Version, Type: protocol.TypeCatalogUpdate,
 					MID: s.hub.nextMID(), TS: s.hub.cfg.Now().UTC(),
@@ -442,16 +442,16 @@ func (s *session) pingLoop() {
 	}
 }
 
-func (s *session) send(msg protocol.Message) error {
+func (s *session) send(ctx context.Context, msg protocol.Message) error {
 	b, err := protocol.Marshal(msg)
 	if err != nil {
 		return err
 	}
-	return s.conn.Write(s.ctx, websocket.MessageText, b)
+	return s.conn.Write(ctx, websocket.MessageText, b)
 }
 
 func (s *session) sendError(code, message string) {
-	err := s.send(&protocol.Error{
+	err := s.send(s.ctx, &protocol.Error{
 		Envelope: protocol.Envelope{
 			V: protocol.Version, Type: protocol.TypeError,
 			MID: s.hub.nextMID(), TS: s.hub.cfg.Now().UTC(),

@@ -1,8 +1,10 @@
 package hub_test
 
 import (
+	"context"
 	"errors"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -40,7 +42,9 @@ func TestSendDeliversToLiveSession(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := connectNode(t, srv)
 
-	if err := h.Send(testNodeID, testJobStart()); err != nil {
+	if err := h.Send(
+		context.Background(), testNodeID, testJobStart(),
+	); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 	msg := c.recvFrame(t, 2*time.Second)
@@ -59,7 +63,7 @@ func TestSendDeliversToLiveSession(t *testing.T) {
 func TestSendToNodeWithoutSession(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 
-	if err := h.Send("n_nope", testJobStart()); !errors.Is(
+	if err := h.Send(context.Background(), "n_nope", testJobStart()); !errors.Is(
 		err,
 		hub.ErrNodeOffline,
 	) {
@@ -72,7 +76,7 @@ func TestSendToNodeWithoutSession(t *testing.T) {
 		n, _ := nodeState(t, h, testNodeID)
 		return !n.Connected
 	})
-	if err := h.Send(testNodeID, testJobStart()); !errors.Is(
+	if err := h.Send(context.Background(), testNodeID, testJobStart()); !errors.Is(
 		err,
 		hub.ErrNodeOffline,
 	) {
@@ -90,7 +94,7 @@ func TestSendToNodeWithoutSession(t *testing.T) {
 // handshake is held deterministically: the catalog fake parks the
 // session between register and its welcome write.
 func TestSendWaitsForHandshake(t *testing.T) {
-	held := newHeldCatalog(1)
+	held := newHeldCatalog()
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.Catalog = held
 	})
@@ -108,7 +112,9 @@ func TestSendWaitsForHandshake(t *testing.T) {
 	})
 
 	sent := make(chan error, 1)
-	go func() { sent <- h.Send(testNodeID, testJobStart()) }()
+	go func() {
+		sent <- h.Send(context.Background(), testNodeID, testJobStart())
+	}()
 
 	// The frame must not jump the handshake: nothing reaches the
 	// node while its welcome has not gone out.
@@ -138,7 +144,7 @@ func TestSendWaitsForHandshake(t *testing.T) {
 // dies before the welcome lands) answers offline, not a hang and
 // not a frame the daemon cannot parse.
 func TestSendFailsWhenSessionDiesMidHandshake(t *testing.T) {
-	held := newHeldCatalog(1)
+	held := newHeldCatalog()
 	h, srv := startTestHub(t, func(cfg *hub.Config) {
 		cfg.Catalog = held
 	})
@@ -151,7 +157,9 @@ func TestSendFailsWhenSessionDiesMidHandshake(t *testing.T) {
 	held.waitParked(t)
 
 	sent := make(chan error, 1)
-	go func() { sent <- h.Send(testNodeID, testJobStart()) }()
+	go func() {
+		sent <- h.Send(context.Background(), testNodeID, testJobStart())
+	}()
 	c.recvNothing(t, 150*time.Millisecond)
 
 	c.close()
@@ -364,4 +372,62 @@ func TestOnFrameNilIsPlainIgnore(t *testing.T) {
 	}))
 	expectError(t, c, protocol.CodeBadMessage)
 	_ = h
+}
+
+// TestSendBoundedByContext pins #508: a node that accepts the
+// connection and stops reading cannot hold Send past the caller's
+// bound. The client never reads, so the hub's write of a frame
+// far over the socket buffer cannot complete — the cancelled
+// context must answer the caller instead of hanging.
+func TestSendBoundedByContext(t *testing.T) {
+	h, srv := startTestHub(t, nil)
+	c := dialNode(t, srv, false) // no reader: the node stops reading
+	c.send(t, testHello(testNodeID, testToken))
+	testutil.WaitFor(t, func() bool {
+		n, ok := nodeState(t, h, testNodeID)
+		return ok && n.Connected
+	})
+	msg := testJobStart()
+	msg.Request.Messages[0].Content =
+		[]byte(`"` + strings.Repeat("n", 4<<20) + `"`)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := h.Send(ctx, testNodeID, msg)
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("Send to a node that stopped reading succeeded")
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("Send held for %v past the context bound", elapsed)
+	}
+}
+
+// TestSendWaitsForHandshakeHonorsContext pins the other half of
+// #508: even while the frame waits on a held handshake, the
+// caller's bound answers.
+func TestSendWaitsForHandshakeHonorsContext(t *testing.T) {
+	held := newHeldCatalog()
+	h, srv := startTestHub(t, func(cfg *hub.Config) {
+		cfg.Catalog = held
+	})
+	c := dialNode(t, srv, true)
+	c.send(t, testHello(testNodeID, testToken))
+	t.Cleanup(held.unhold)
+	held.waitParked(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := h.Send(ctx, testNodeID, testJobStart())
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf(
+			"Send while the handshake was held: want DeadlineExceeded, got %v",
+			err,
+		)
+	}
+	if time.Since(start) < 100*time.Millisecond {
+		t.Fatal("Send answered before the context bound ran out")
+	}
 }

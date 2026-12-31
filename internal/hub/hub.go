@@ -413,7 +413,14 @@ func (h *Hub) nextMID() string {
 // session it was sent to. The wait ends when the handshake's frames
 // are out or the session dies; Send's callers run off the session's
 // read goroutine, so the wait never blocks the node's own frames.
-func (h *Hub) Send(nodeID string, msg protocol.Message) error {
+//
+// The write runs under ctx: a node that accepts the connection and
+// stops reading cannot hold the caller past ctx's bound. Callers
+// pass a context with a deadline — a bare context.Background
+// reintroduces the unbounded block (#508).
+func (h *Hub) Send(
+	ctx context.Context, nodeID string, msg protocol.Message,
+) error {
 	h.mu.Lock()
 	e, ok := h.nodes[nodeID]
 	if !ok || e.session == nil {
@@ -424,12 +431,16 @@ func (h *Hub) Send(nodeID string, msg protocol.Message) error {
 	h.mu.Unlock()
 	select {
 	case <-s.readyCh:
-		return s.send(msg)
+		return s.send(ctx, msg)
 	case <-s.ctx.Done():
 		// The handshake died — the connection, a replacement dial,
 		// or hub Close. The dispatch decision was stale: offline is
 		// the honest answer, same as a node that never registered.
 		return ErrNodeOffline
+	case <-ctx.Done():
+		// The caller's bound ran out while the frame waited on the
+		// handshake: the honest answer is the context's own error.
+		return ctx.Err()
 	}
 }
 
@@ -463,7 +474,7 @@ func (h *Hub) SendModelDrop(
 			nodes = append(nodes, b.NodeID)
 		}
 	}
-	return h.sendModelDrop(nodes, model)
+	return h.sendModelDrop(ctx, nodes, model)
 }
 
 // SendModelDropToAll delivers the model.drop directive to every
@@ -485,12 +496,16 @@ func (h *Hub) SendModelDropToAll(
 	for _, b := range bindings {
 		nodes = append(nodes, b.NodeID)
 	}
-	return h.sendModelDrop(nodes, model)
+	return h.sendModelDrop(ctx, nodes, model)
 }
 
 // sendModelDrop is the two scopes' shared send: the directive to
-// each node in nodes, counting the accepts.
-func (h *Hub) sendModelDrop(nodes []string, model string) (int, int, error) {
+// each node in nodes, counting the accepts. Each directive writes
+// under the caller's ctx, so a stalled node cannot hold the caller
+// past the ctx's bound.
+func (h *Hub) sendModelDrop(
+	ctx context.Context, nodes []string, model string,
+) (int, int, error) {
 	msg := &protocol.ModelDrop{
 		Envelope: protocol.Envelope{
 			V: protocol.Version, Type: protocol.TypeModelDrop,
@@ -500,7 +515,7 @@ func (h *Hub) sendModelDrop(nodes []string, model string) (int, int, error) {
 	}
 	reached := 0
 	for _, id := range nodes {
-		if err := h.Send(id, msg); err == nil {
+		if err := h.Send(ctx, id, msg); err == nil {
 			reached++
 		} else if !errors.Is(err, ErrNodeOffline) {
 			h.log.Warn(
