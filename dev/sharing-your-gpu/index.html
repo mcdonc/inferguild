@@ -1341,22 +1341,29 @@ apply to them. <code>setup write</code> and <code>setup check</code> take the sa
 </ol>
 <p>Then attach with the four facts.</p>
 <h2 id="appliance-boxes">Appliance boxes<a class="headerlink" href="#appliance-boxes" title="Permanent link">&para;</a></h2>
-<p>Not every box lets you install software. An Olares One serves
-models through an OpenAI-compatible endpoint. It is managed only
+<p>Not every box can run the <code>guild</code> software. For instance, an Olares One
+serves models through an OpenAI-compatible endpoint. It is managed only
 through its web UI. You cannot install the daemon on it.</p>
 <p>The daemon does not need to live on the box. Run it on another
 machine that can reach the box. A laptop or a Pi on the same
 network will do. Point <code>--engine-url</code> at the box. The box stays
 untouched.</p>
+<p>The example points at <code>toaster.local</code>, the mDNS name the box advertises
+on your network. Plain DNS cannot resolve such names. The
+daemon asks the mDNS group for it (#522) before the name server, and
+connects to the address the box answers from.</p>
 <p>Attach the box's models without <code>--path</code> and <code>--container</code>. There
 are no local weights to hash. The club takes the box's word that it
 serves the model.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>guild<span class="w"> </span>attach<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span>--engine-url<span class="w"> </span>http://box.local:8080<span class="w"> </span>--model<span class="w"> </span>qwen3-32b<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>--quant<span class="w"> </span>q4_k_m<span class="w"> </span>--context<span class="w"> </span><span class="m">32768</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span>--gpu-name<span class="w"> </span><span class="s2">"Radeon 780M"</span><span class="w"> </span>--gpu-backend<span class="w"> </span>vulkan<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span>--gpu-memory-model<span class="w"> </span>unified<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">  </span>--hall<span class="w"> </span>https://guildhall.example
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span>--engine-url<span class="w"> </span>http://toaster.local:8080<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>--model<span class="w"> </span>qwen3-32b<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span>--quant<span class="w"> </span>q4_k_m<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span>--context<span class="w"> </span><span class="m">32768</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">  </span>--gpu-name<span class="w"> </span><span class="s2">"Radeon 780M"</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">  </span>--gpu-backend<span class="w"> </span>vulkan<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">  </span>--gpu-memory-model<span class="w"> </span>unified<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">  </span>--hall<span class="w"> </span>https://guildhall.example
 </span></code></pre></div>
 <p>The daemon cannot see the box's hardware. Left alone, it would
 label your node with the machine it runs on: the laptop's GPU, not
