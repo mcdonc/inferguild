@@ -669,18 +669,19 @@ type tabEntry struct {
 	Note   string `json:"note,omitempty"`
 }
 
-// tabProposal is one proposal record as the tab carries it.
+// tabProposal is one proposal record as the tab carries it: the
+// draft's declared facts and the decision's state.
 type tabProposal struct {
-	ID         int64  `json:"id"`
-	Model      string `json:"model"`
-	Container  string `json:"container"`
-	Quant      string `json:"quant"`
-	Context    int    `json:"context"`
-	Status     string `json:"status"`
-	Reason     string `json:"reason,omitempty"`
-	ProposedAt string `json:"proposed_at"`
-	DecidedAt  string `json:"decided_at,omitempty"`
-	Files      int    `json:"files"`
+	ID          int64  `json:"id"`
+	Model       string `json:"model"`
+	Quant       string `json:"quant"`
+	Context     int    `json:"context"`
+	Params      int    `json:"params"`
+	VRAMTotalMB int    `json:"vram_total_mb"`
+	Status      string `json:"status"`
+	Reason      string `json:"reason,omitempty"`
+	ProposedAt  string `json:"proposed_at"`
+	DecidedAt   string `json:"decided_at,omitempty"`
 }
 
 // tabEvent is one member event as the tab carries it.
@@ -783,10 +784,11 @@ func (s *memberSurface) tabHandler(
 	proposals := make([]tabProposal, 0, len(props))
 	for _, p := range props {
 		proposals = append(proposals, tabProposal{
-			ID: p.ID, Model: p.Model, Container: p.Container,
-			Quant: p.Quant, Context: p.Context, Status: p.Status,
+			ID: p.ID, Model: p.Model, Quant: p.Quant,
+			Context: p.Context, Params: p.Params,
+			VRAMTotalMB: p.VRAMTotalMB, Status: p.Status,
 			Reason: p.Reason, ProposedAt: p.ProposedAt,
-			DecidedAt: p.DecidedAt, Files: len(p.Files),
+			DecidedAt: p.DecidedAt,
 		})
 	}
 	events, err := s.led.Events(req.Context(), member)

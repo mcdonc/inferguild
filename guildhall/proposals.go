@@ -11,10 +11,10 @@
 // says yes.
 //
 // The policy fields are the founder's alone: tier and price, with
-// defaults derived from the draft's measured set — the files' byte
-// total, the window's cache allowance, the quant family — so
-// "guild catalog approve <member> <model>" is the whole
-// ceremony. No technical field is founder-typed.
+// defaults derived from the draft's declared facts — the parameter
+// count, the serving-box VRAM, the context window, the quant
+// family — so "guild catalog approve <member> <model>" is the
+// whole ceremony. No technical field is founder-typed.
 //
 // The delist (#473) is the merge running in reverse, at the
 // member's own hand: the member token gates it, the provenance
@@ -28,11 +28,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -181,9 +179,14 @@ func intakeOne(
 		log.Error("model proposal refused", "member", member, "err", err)
 		return
 	}
-	// The declared facts ride the frame from the daemon lane (#539);
-	// the row holds the member's word, never a measurement the hall
-	// took. Zero is the honest unstated value.
+	// One lane (#540): the declared facts are the draft, and any
+	// bytes are dropped on arrival. The wire still admits an old
+	// daemon's measured shape (the legacy fields stand until the
+	// wire sub-issue), so the intake clears them before the row is
+	// written — the queue holds facts, never a measured set. The row
+	// carries the member's word; zero is the honest unstated value.
+	p.Container = ""
+	p.Files = nil
 	written, replaced, err := led.ProposeModel(
 		ctx, member, nodeID, p, p.Params, p.VRAMTotalMB, time.Now(),
 	)
@@ -197,8 +200,9 @@ func intakeOne(
 	log.Info(
 		"model proposal queued",
 		"member", member, "node", nodeID, "model", p.Model,
-		"container", p.Container, "quant", p.Quant, "context", p.Context,
-		"files", len(p.Files),
+		"quant", p.Quant, "context", p.Context,
+		"params", p.Params, "vram_mib", p.VRAMTotalMB,
+		"engine", p.Engine,
 	)
 	// The doorbell (#121): the draft is durable, so the mail is
 	// advisory — a failed or absent notice costs a delayed
@@ -213,21 +217,18 @@ func intakeOne(
 }
 
 // draftChanged reports whether the written draft differs from the
-// standing one it replaced in any content field: the node that sent
-// it, the container, the quant, the context window, the engine, the
-// measured file set, or the declared facts (#538) — params or
-// serving-box VRAM. proposed_at is the arrival stamp, not content —
-// a re-send that changes nothing else is the member's same word,
-// and the notice for it has already rung.
+// standing one it replaced in any declared fact: the node that sent
+// it, the quant, the context window, the engine, the parameter
+// count, or the serving-box VRAM. proposed_at is the arrival stamp,
+// not content — a re-send that changes nothing else is the member's
+// same word, and the notice for it has already rung.
 func draftChanged(standing, written *ledger.ModelProposal) bool {
 	return standing.Node != written.Node ||
-		standing.Container != written.Container ||
 		standing.Quant != written.Quant ||
 		standing.Context != written.Context ||
 		standing.Engine != written.Engine ||
 		standing.Params != written.Params ||
-		standing.VRAMTotalMB != written.VRAMTotalMB ||
-		!slices.Equal(standing.Files, written.Files)
+		standing.VRAMTotalMB != written.VRAMTotalMB
 }
 
 func mountProposalRoutes(
@@ -286,26 +287,23 @@ func proposalNote(mounted bool) string {
 		"/catalog/proposals/approve and /deny (guild catalog ...)"
 }
 
-// proposalView is the wire shape of one queued draft: every
-// technical field pre-filled, the derived defaults spelled, and
-// the conflicts the queue can see named — an id the catalog
-// already holds with different bytes, or a second member's draft
-// of the same id.
+// proposalView is the wire shape of one queued draft: the declared
+// facts pre-filled, the derived defaults spelled, and the conflicts
+// the queue can see named — the catalog's entry holding different
+// declared facts, or a rival draft stating different ones (#540).
 type proposalView struct {
-	Member         string               `json:"member"`
-	Node           string               `json:"node"`
-	Model          string               `json:"model"`
-	Container      string               `json:"container"`
-	Declared       bool                 `json:"declared,omitempty"`
-	Quant          string               `json:"quant"`
-	Context        int                  `json:"context"`
-	Engine         string               `json:"engine"`
-	Files          []protocol.ModelFile `json:"files"`
-	Digest         string               `json:"digest"`
-	ProposedAt     string               `json:"proposed_at"`
-	SuggestedTier  string               `json:"suggested_tier"`
-	SuggestedPrice protocol.Price       `json:"suggested_price"`
-	Conflicts      []string             `json:"conflicts,omitempty"`
+	Member         string         `json:"member"`
+	Node           string         `json:"node"`
+	Model          string         `json:"model"`
+	Quant          string         `json:"quant"`
+	Context        int            `json:"context"`
+	Params         int            `json:"params"`
+	VRAMTotalMB    int            `json:"vram_total_mb"`
+	Engine         string         `json:"engine"`
+	ProposedAt     string         `json:"proposed_at"`
+	SuggestedTier  string         `json:"suggested_tier"`
+	SuggestedPrice protocol.Price `json:"suggested_price"`
+	Conflicts      []string       `json:"conflicts,omitempty"`
 }
 
 func (q *proposalQueue) listHandler() http.Handler {
@@ -338,37 +336,25 @@ func (q *proposalQueue) viewOf(
 	p *ledger.ModelProposal,
 	doc catalog.Document,
 ) proposalView {
-	digest, _ := catalog.FilesDigest(p.Files)
-	tier, price := SuggestTierPrice(p.Quant, p.Context, p.Files)
+	tier, price := SuggestTierPrice(p.Quant, p.Context, p.Params, p.VRAMTotalMB)
 	v := proposalView{
 		Member:         p.Member,
 		Node:           p.Node,
 		Model:          p.Model,
-		Container:      p.Container,
-		Declared:       p.Container == "",
 		Quant:          p.Quant,
 		Context:        p.Context,
+		Params:         p.Params,
+		VRAMTotalMB:    p.VRAMTotalMB,
 		Engine:         p.Engine,
-		Files:          p.Files,
-		Digest:         digest,
 		ProposedAt:     p.ProposedAt,
 		SuggestedTier:  tier,
 		SuggestedPrice: price,
 	}
 	if e := entryByID(doc, p.Model); e != nil {
-		if p.Container == "" {
-			// A declared draft (#481) claims no bytes, so the
-			// catalog's entry is the whole compare: a file-less
-			// entry with matching words resolves as already
-			// blessed, anything else conflicts.
-			v.Conflicts = append(v.Conflicts,
-				declaredEntryConflict(e, p)...)
-		} else if other, ok := containerDigest(e, p.Container); !ok ||
-			!strings.EqualFold(other, digest) {
-			v.Conflicts = append(v.Conflicts,
-				"the catalog already holds "+p.Model+" with different bytes — "+
-					"approval resolves by deny, or by --as a namespaced id")
-		}
+		// The catalog's entry is the whole compare (#540): its stated
+		// facts arbitrate the draft's, and matching facts resolve as
+		// already blessed.
+		v.Conflicts = append(v.Conflicts, declaredEntryConflict(e, p)...)
 	}
 	others, err := q.led.PendingProposalsForModel(ctx, p.Model)
 	if err == nil {
@@ -377,57 +363,30 @@ func (q *proposalQueue) viewOf(
 			if o.Member == p.Member {
 				continue
 			}
-			if o.Container == "" && p.Container == "" {
-				// Two declared drafts compare their stated facts,
-				// the only facts they carry (#481): the digest
-				// compare below cannot see them.
-				if !strings.EqualFold(o.Quant, p.Quant) ||
-					o.Context != p.Context {
-					v.Conflicts = append(v.Conflicts,
-						o.Member+" proposes the same id with different "+
-							"declared facts — both cannot bless")
-				}
-				continue
-			}
-			if (o.Container == "") != (p.Container == "") {
-				// One draft claims bytes and the other claims
-				// none (#481): they can never match, whatever the
-				// digest compare below would say about a digest
-				// one side does not carry.
+			// Two drafts of one id compare their stated facts (#540):
+			// quant and context are the facts an entry will carry,
+			// and both cannot bless one id with different ones.
+			if !strings.EqualFold(o.Quant, p.Quant) ||
+				o.Context != p.Context {
 				v.Conflicts = append(v.Conflicts,
-					o.Member+" proposes the same id from the other "+
-						"lane — a draft that claims bytes and one that "+
-						"claims none cannot both bless")
-				continue
-			}
-			if od, ok := catalog.FilesDigest(o.Files); ok &&
-				!strings.EqualFold(od, digest) {
-				v.Conflicts = append(v.Conflicts,
-					o.Member+" proposes the same id with different bytes — "+
-						"the digests cannot both bless")
+					o.Member+" proposes the same id with different "+
+						"declared facts — both cannot bless")
 			}
 		}
 	}
 	return v
 }
 
-// declaredEntryConflict states the catalog's conflict with a
-// declared draft (#481), the queue's mirror of the approve merge's
-// own compare. Nil means no conflict: the entry is file-less and
-// its declared facts match the draft's, so approve resolves the
-// row as already blessed.
+// declaredEntryConflict states the catalog's conflict with the
+// draft (#540), the queue's mirror of the approve merge's own
+// compare. The entry's quant and context arbitrate the draft's —
+// the only facts a cataloged entry holds. Nil means no conflict:
+// the stated facts match, so approve resolves the row as already
+// blessed.
 func declaredEntryConflict(
 	e *protocol.ModelEntry,
 	p *ledger.ModelProposal,
 ) []string {
-	if len(e.Artifacts) > 0 || len(e.Files) > 0 {
-		return []string{
-			"the catalog already holds " + p.Model +
-				" with a bytes contract — a declared draft claims no " +
-				"bytes and cannot match it; deny it or bless it as a " +
-				"namespaced id (--as)",
-		}
-	}
 	if e.Quant != "" && !strings.EqualFold(e.Quant, p.Quant) ||
 		e.Context != 0 && e.Context != p.Context {
 		return []string{
@@ -439,12 +398,12 @@ func declaredEntryConflict(
 	return nil
 }
 
-// declaredMerge resolves a declared proposal against an entry the
-// catalog already holds (#481). A file-less entry with matching
-// declared facts is the lane's AlreadyBlessed: the standing
-// entry's own policy resolves the queue row. Anything else
-// conflicts — an entry that blesses artifact sets, or declared
-// facts that differ — and the message names which.
+// declaredMerge resolves a proposal against an entry the catalog
+// already holds (#540). An entry whose stated facts match the
+// draft's is the queue's AlreadyBlessed: the standing entry's own
+// policy resolves the queue row. Facts that differ refuse the
+// merge, and the refusal names the same deny-or-namespace
+// remedies the queue view shows.
 func declaredMerge(
 	w http.ResponseWriter,
 	e *protocol.ModelEntry,
@@ -452,8 +411,7 @@ func declaredMerge(
 	id string,
 	doc catalog.Document,
 ) (approveResult, bool) {
-	if len(e.Artifacts) == 0 && len(e.Files) == 0 &&
-		(e.Quant == "" || strings.EqualFold(e.Quant, p.Quant)) &&
+	if (e.Quant == "" || strings.EqualFold(e.Quant, p.Quant)) &&
 		(e.Context == 0 || e.Context == p.Context) {
 		return approveResult{
 			Approved:       true,
@@ -467,18 +425,13 @@ func declaredMerge(
 			Tier:           e.TierMin,
 			Price:          e.Price,
 			CatalogVersion: doc.Version,
-			Note: "the catalog already carries this declared " +
-				"shape; the queue row is resolved",
+			Note: "the catalog already carries these declared " +
+				"facts; the queue row is resolved",
 		}, true
 	}
-	why := "the cataloged entry is a bytes contract and the " +
-		"proposal claims no bytes"
-	if len(e.Artifacts) == 0 {
-		why = "the cataloged entry's declared facts differ from " +
-			"the proposal's"
-	}
 	http.Error(w,
-		"catalog conflict on "+id+": "+why+" — deny the proposal "+
+		"catalog conflict on "+id+": the cataloged entry's declared "+
+			"facts differ from the proposal's — deny the proposal "+
 			"or bless it as a namespaced id (--as)",
 		http.StatusConflict)
 	return approveResult{}, false
@@ -601,44 +554,13 @@ func (q *proposalQueue) merge(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return approveResult{}, false
 	}
-	digest, _ := catalog.FilesDigest(p.Files)
 	if e := entryByID(doc, id); e != nil {
-		if p.Container == "" {
-			return declaredMerge(w, e, p, id, doc)
-		}
-		known, ok := containerDigest(e, p.Container)
-		if ok && strings.EqualFold(known, digest) {
-			return approveResult{
-				Approved:       true,
-				AlreadyBlessed: true,
-				Member:         p.Member,
-				Model:          p.Model,
-				EntryID:        id,
-				// The standing entry's own policy, not this call's
-				// flags: the file's words are the blessing's (#126's
-				// mail reads the same two fields).
-				Tier:           e.TierMin,
-				Price:          e.Price,
-				CatalogVersion: doc.Version,
-				Note: "the catalog already carries these bytes; the " +
-					"queue row is resolved",
-			}, true
-		}
-		if !ok {
-			known = "no " + p.Container + " artifact set"
-		}
-		http.Error(w,
-			fmt.Sprintf(
-				"catalog conflict on %s: the cataloged entry holds %s, the "+
-					"proposal measures %s — deny the proposal or bless it as "+
-					"a namespaced id (--as)",
-				id, known, digest,
-			),
-			http.StatusConflict)
-		return approveResult{}, false
+		// The cataloged entry's declared facts arbitrate (#540):
+		// matching facts resolve the row, differing ones refuse
+		// the merge.
+		return declaredMerge(w, e, p, id, doc)
 	}
-	entry := catalog.DraftEntry(ledgerProposalOf(p), tier, price)
-	entry.ID = id
+	entry := catalog.DraftEntry(id, p.Quant, p.Context, tier, price)
 	next := catalog.Document{
 		Version: doc.Version + 1,
 		Models:  append(doc.Models, entry),
@@ -765,7 +687,9 @@ func resolvePolicy(
 	body *approveBody,
 	p *ledger.ModelProposal,
 ) (string, protocol.Price, bool) {
-	defTier, defPrice := SuggestTierPrice(p.Quant, p.Context, p.Files)
+	defTier, defPrice := SuggestTierPrice(
+		p.Quant, p.Context, p.Params, p.VRAMTotalMB,
+	)
 	tier := defTier
 	if body.Tier != "" {
 		if _, ok := catalog.TierOf(body.Tier); !ok {
@@ -800,17 +724,6 @@ func resolvePolicy(
 	return tier, price, true
 }
 
-func ledgerProposalOf(p *ledger.ModelProposal) *protocol.ModelPropose {
-	return &protocol.ModelPropose{
-		Model:     p.Model,
-		Container: p.Container,
-		Quant:     p.Quant,
-		Context:   p.Context,
-		Engine:    p.Engine,
-		Files:     p.Files,
-	}
-}
-
 func entryByID(doc catalog.Document, id string) *protocol.ModelEntry {
 	for i := range doc.Models {
 		if doc.Models[i].ID == id {
@@ -820,42 +733,30 @@ func entryByID(doc catalog.Document, id string) *protocol.ModelEntry {
 	return nil
 }
 
-func containerDigest(
-	e *protocol.ModelEntry,
-	container string,
-) (string, bool) {
-	for i := range e.Artifacts {
-		if e.Artifacts[i].Format == container {
-			return catalog.FilesDigest(e.Artifacts[i].Files)
-		}
-	}
-	return "", false
-}
-
 // SuggestTierPrice derives the approval defaults from the draft's
-// measured set. The bytes decide the band: the files' byte total
-// (summed across shards — the draft carries measured facts, #119,
-// not claims to trust) plus a KV-cache allowance the context
-// window drives, and the tier is the smallest class whose band
-// holds the total. A high-precision quant label climbs one class,
-// as it always has — the q8 and floating-point families carry a
-// fat KV and activation footprint on top of their heavier weights,
-// and the measured bytes already say the same thing.
+// declared facts (#540). Params stated: the weights read as the
+// parameter count times the quant family's bits per parameter.
+// Params unstated: the weights read as the stated serving-box VRAM.
+// Neither stated: only the KV-cache allowance the context window
+// drives. The tier is the smallest class whose band holds the
+// total. A high-precision quant label climbs one class, as it
+// always has — the q8 and floating-point families carry a fat KV
+// and activation footprint on top of their heavier weights.
 //
 // The price reads the tier table's own column (the out half at
 // twice the in half, scaled by the class), doubled for the
-// high-precision families — the founder's ladder, kept, now with
-// no hiding place outside the table. Defaults are a starting
-// point, never a verdict: the founder overrides either by flag,
-// and the assembly's price stays a catalog edit away.
-// Deterministic by construction — the same draft always suggests
-// the same policy.
+// high-precision families — the founder's ladder, kept. Defaults
+// are a starting point, never a verdict: the founder overrides
+// either by flag, and the assembly's price stays a catalog edit
+// away. Deterministic by construction — the same draft always
+// suggests the same policy.
 func SuggestTierPrice(
 	quant string,
-	context int,
-	files []protocol.ModelFile,
+	context, params, vramMiB int,
 ) (string, protocol.Price) {
-	tier := catalog.SmallestTierFor(tierNeedMiB(files, context)).ID
+	tier := catalog.SmallestTierFor(
+		tierNeedMiB(quant, context, params, vramMiB),
+	).ID
 	price, _ := catalog.TierPrice(tier)
 	if highPrecision(quant) {
 		if tier != "t5" {
@@ -869,45 +770,44 @@ func SuggestTierPrice(
 
 // kvAllowanceBytesPerToken is the KV-cache allowance's factor:
 // bytes of cache budgeted per context token, on top of the
-// weights. The number is policy, pinned by DESIGN's own anchor —
-// a 14B-q4 (~9 GiB of weights) in t3's 16–24 GB band — not by
-// taste: at the anchor's 32k window the allowance adds 8 GiB, and
-// 17 GiB lands inside t3 and past t2's ceiling. It is generous on
-// purpose, the way placement already thinks and the way the tier
-// table stays generous: not every 14B is GQA, and the allowance
-// must hold the fat-KV shapes the byte total cannot see.
+// weights. The number is policy, generous on the same rule the
+// tier table keeps — not every 14B is GQA, and the allowance must
+// hold the fat-KV shapes a parameter count cannot see. At the
+// DESIGN anchor's shape, a 14B-q4 at a 32k window, it adds 8 GiB
+// of cache to the 7 GiB the declared params read; the founder's
+// override stays the fine placement.
 const kvAllowanceBytesPerToken = 262144 // 0.25 MiB per context token
 
 // The derivation's input bounds. The wire's validation asks only
 // for positive values (§11), so nothing upstream stops a proposal
-// claiming a 2^45-token window or a 2^62-byte shard — and the
-// arithmetic below wraps past int64, which would steer the
+// claiming a 2^45-token window or a 2^62-parameter count — and the
+// arithmetic below would wrap past int64, which would steer the
 // suggestion to the cheapest class. That failure direction is the
 // one the catalog exists to catch, so the derivation clamps its
-// own inputs and its own running total, leaning on no transport
-// constant: a claim far past anything the table can price (a
-// 1M-token window, a 1 TiB shard, a petabyte of shards) saturates
-// to the table's generous top, never below the honest read.
+// own inputs, leaning on no transport constant: a claim far past
+// anything the table can price (a 1M-token window, a four-trillion
+// parameter draft, a petabyte of serving box) saturates to the
+// table's generous top, never below the honest read.
 const (
 	maxContextTokens = 1 << 20
-	maxShardBytes    = int64(1) << 40
-	maxWeightsBytes  = int64(1) << 50
+	maxParams        = int64(1) << 42
+	maxVRAMMiB       = int64(1) << 30 // 1 PiB of serving box
 )
 
-func tierNeedMiB(files []protocol.ModelFile, context int) int64 {
+func tierNeedMiB(quant string, context, params, vramMiB int) int64 {
 	total := int64(0)
-	for i := range files {
-		b := files[i].Bytes
-		if b < 0 {
-			b = 0
+	if params > 0 {
+		n := int64(params)
+		if n > maxParams {
+			n = maxParams
 		}
-		if b > maxShardBytes {
-			b = maxShardBytes
+		total += n * quantBitsPerParam(quant) / 8
+	} else if vramMiB > 0 {
+		m := int64(vramMiB)
+		if m > maxVRAMMiB {
+			m = maxVRAMMiB
 		}
-		total += b
-		if total > maxWeightsBytes {
-			total = maxWeightsBytes
-		}
+		total += m << 20
 	}
 	if context > maxContextTokens {
 		context = maxContextTokens
@@ -916,6 +816,27 @@ func tierNeedMiB(files []protocol.ModelFile, context int) int64 {
 		total += int64(context) * kvAllowanceBytesPerToken
 	}
 	return (total + (1 << 20) - 1) >> 20
+}
+
+// quantBitsPerParam maps a quant label's family to the bits one
+// parameter of its weights occupies. The q families name their own
+// width — the digit after the q ("q4_k_m", "iq3_xs") — and the
+// floating-point families store 16. Anything unrecognized reads as
+// the q4 family's 4, the label most drafts carry and the honest
+// floor for the unknown.
+func quantBitsPerParam(quant string) int64 {
+	q := strings.ToLower(quant)
+	for _, prefix := range []string{"fp", "bf", "f16", "float"} {
+		if strings.Contains(q, prefix) {
+			return 16
+		}
+	}
+	for i := 0; i+1 < len(q); i++ {
+		if q[i] == 'q' && q[i+1] >= '2' && q[i+1] <= '8' {
+			return int64(q[i+1] - '0')
+		}
+	}
+	return 4
 }
 
 func highPrecision(quant string) bool {

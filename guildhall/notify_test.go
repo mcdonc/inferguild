@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
@@ -160,14 +159,12 @@ func laneFixtures(t *testing.T) (identity.Store, *ledger.Store) {
 
 func laneFrame() *protocol.ModelPropose {
 	return &protocol.ModelPropose{
-		Model:     "qwen3-14b-q4",
-		Container: "gguf",
-		Quant:     "q4_k_m",
-		Context:   32768,
-		Engine:    "llama.cpp",
-		Files: []protocol.ModelFile{{
-			Name: "qwen3-14b-q4.gguf", SHA256: hexOf('c'), Bytes: 1000,
-		}},
+		Model:       "qwen3-14b-q4",
+		Quant:       "q4_k_m",
+		Context:     32768,
+		Engine:      "llama.cpp",
+		Params:      14072087040,
+		VRAMTotalMB: 24576,
 	}
 }
 
@@ -196,13 +193,11 @@ func TestFounderMailLane(t *testing.T) {
 		"member     daemon",
 		"node       n_daemon",
 		"model      qwen3-14b-q4",
-		"container  gguf",
 		"quant      q4_k_m",
 		"context    32768",
+		"params     14072087040",
+		"vram       24576 MiB",
 		"engine     llama.cpp",
-		"qwen3-14b-q4.gguf",
-		"sha256 " + hexOf('c'),
-		"bytes  1000",
 		"guild catalog approve daemon qwen3-14b-q4",
 		"guild catalog deny daemon qwen3-14b-q4 --reason",
 	} {
@@ -210,9 +205,13 @@ func TestFounderMailLane(t *testing.T) {
 			t.Errorf("mail lacks %q:\n%s", want, msg.data)
 		}
 	}
-	digest, ok := catalog.FilesDigest(laneFrame().Files)
-	if !ok || !strings.Contains(msg.data, digest) {
-		t.Errorf("mail lacks the set digest %q:\n%s", digest, msg.data)
+	for _, gone := range []string{
+		"container", "files", "sha256", "bytes ", "set digest",
+	} {
+		if strings.Contains(msg.data, gone) {
+			t.Errorf("the blessing mail still carries %q:\n%s",
+				gone, msg.data)
+		}
 	}
 
 	p, err := led.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
@@ -233,9 +232,10 @@ func TestFounderMailLane(t *testing.T) {
 
 // TestFounderMailResend pins #523: the doorbell rings once per
 // draft, not once per arrival. An identical re-send — the node
-// daemon restarting and re-sending the same bytes — refreshes the
-// pending row and stays silent. A re-send whose bytes changed
-// carries new information, so it rings again with the new set.
+// daemon restarting and re-sending the same facts — refreshes the
+// pending row and stays silent. A re-send whose declared facts
+// changed carries new information, so it rings again with the
+// new facts.
 func TestFounderMailResend(t *testing.T) {
 	s := serveScratch(t)
 	nodes, led := laneFixtures(t)
@@ -274,13 +274,13 @@ func TestFounderMailResend(t *testing.T) {
 	default:
 	}
 
-	// The re-measured set rings again, with the new bytes.
+	// The changed declared facts ring again, with the new numbers.
 	changed := laneFrame()
-	changed.Files[0].SHA256 = hexOf('d')
-	changed.Files[0].Bytes = 2000
+	changed.Params = 32000000000
+	changed.VRAMTotalMB = 49152
 	intake("n_daemon", changed)
 	msg = s.wait(t)
-	for _, want := range []string{hexOf('d'), "2000"} {
+	for _, want := range []string{"32000000000", "49152"} {
 		if !strings.Contains(msg.data, want) {
 			t.Errorf("the changed re-send's notice lacks %q:\n%s", want, msg.data)
 		}

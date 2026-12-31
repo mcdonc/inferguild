@@ -19,7 +19,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"strings"
 	"text/tabwriter"
 
 	"github.com/mcdonc/inferguild/protocol"
@@ -47,11 +46,11 @@ func New(version int, cat protocol.Catalog, signature string) View {
 }
 
 // Render writes the view: --json pretty-prints the whole signed
-// shape (files and artifacts included — an agent parses the full
-// manifest), the default renders one row per model with the fields
-// a member or operator reads a price list for. Models render in
-// document order: the founder's curation, the same order every
-// other surface keeps.
+// shape (a legacy entry's files and artifacts included — an agent
+// parses the full manifest), the default renders one row per model
+// with the fields a member or operator reads a price list for.
+// Models render in document order: the founder's curation, the
+// same order every other surface keeps.
 func Render(w io.Writer, v View, asJSON bool) error {
 	if v.Catalog.Models == nil {
 		// The zero Catalog carries no models slice; the JSON half
@@ -65,12 +64,12 @@ func Render(w io.Writer, v View, asJSON bool) error {
 		return enc.Encode(v)
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "MODEL\tQUANT\tCONTEXT\tPRICE\tTIER\tRUNG\tCONTAINERS")
+	fmt.Fprintln(tw, "MODEL\tQUANT\tCONTEXT\tPRICE\tTIER\tRUNG")
 	for _, e := range v.Catalog.Models {
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%d:%d\t%s\t%s\t%s\n",
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%d:%d\t%s\t%s\n",
 			e.ID, e.Quant, e.Context,
 			e.Price.InPer1k, e.Price.OutPer1k,
-			e.TierMin, rung(e), containers(e),
+			e.TierMin, rung(e),
 		)
 	}
 	return tw.Flush()
@@ -81,15 +80,4 @@ func rung(e protocol.ModelEntry) string {
 		return "-"
 	}
 	return e.AssuranceMin
-}
-
-func containers(e protocol.ModelEntry) string {
-	if len(e.Artifacts) == 0 {
-		return "-"
-	}
-	formats := make([]string, 0, len(e.Artifacts))
-	for _, a := range e.Artifacts {
-		formats = append(formats, a.Format)
-	}
-	return strings.Join(formats, ",")
 }

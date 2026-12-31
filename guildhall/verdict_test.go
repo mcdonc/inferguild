@@ -54,7 +54,7 @@ func TestVerdictApprovedLane(t *testing.T) {
 	surf := newVerdictSurface(t,
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
 	recordAddress(t, surf)
-	surf.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
+	surf.propose("daemon", "qwen3-14b-q4", "q4_k_m", 32768, 14000000000, 24576)
 
 	status, body := surf.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "qwen3-14b-q4",
@@ -97,7 +97,7 @@ func TestVerdictAlreadyBlessedMail(t *testing.T) {
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
 	recordAddress(t, surf)
 
-	surf.propose("daemon", "glm-4.7-flash", 'b', 131072, 200)
+	surf.propose("daemon", "glm-4.7-flash", "q3_k_xl", 131072, 0, 0)
 
 	status, body := surf.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "glm-4.7-flash",
@@ -132,7 +132,7 @@ func TestVerdictDeniedLane(t *testing.T) {
 	surf := newVerdictSurface(t,
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
 	recordAddress(t, surf)
-	surf.propose("daemon", "mistral-7b-q4", 'd', 32768, 1000)
+	surf.propose("daemon", "mistral-7b-q4", "q4_k_m", 32768, 7000000000, 16384)
 
 	const reason = "that id names a model the guild does not stand behind"
 	status, body := surf.post("/catalog/proposals/deny", map[string]any{
@@ -170,7 +170,7 @@ func TestVerdictConcurrentApproves(t *testing.T) {
 	surf := newVerdictSurface(t,
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
 	recordAddress(t, surf)
-	surf.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
+	surf.propose("daemon", "qwen3-14b-q4", "q4_k_m", 32768, 14000000000, 24576)
 
 	type outcome struct {
 		status int
@@ -209,7 +209,7 @@ func TestVerdictNamespacedID(t *testing.T) {
 	surf := newVerdictSurface(t,
 		&mail.SMTP{Addr: s.ln.Addr().String(), From: "hall@g.example"})
 	recordAddress(t, surf)
-	surf.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
+	surf.propose("daemon", "qwen3-14b-q4", "q4_k_m", 32768, 14000000000, 24576)
 
 	status, body := surf.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "qwen3-14b-q4",
@@ -235,7 +235,7 @@ func TestVerdictNoAddressSkips(t *testing.T) {
 	surf := newVerdictSurface(t, &fakeSender{})
 	var sink lockedBuffer
 	surf.q.vm.log = bufferLogger(&sink)
-	surf.propose("daemon", "mistral-7b-q4", 'd', 32768, 1000)
+	surf.propose("daemon", "mistral-7b-q4", "q4_k_m", 32768, 7000000000, 16384)
 
 	status, body := surf.post("/catalog/proposals/deny", map[string]any{
 		"member": "daemon", "model": "mistral-7b-q4",
@@ -275,7 +275,7 @@ func TestVerdictDeadRelay(t *testing.T) {
 	var sink lockedBuffer
 	surf.q.vm.log = bufferLogger(&sink)
 	recordAddress(t, surf)
-	surf.propose("daemon", "qwen3-14b-q4", 'c', 32768, 1000)
+	surf.propose("daemon", "qwen3-14b-q4", "q4_k_m", 32768, 14000000000, 24576)
 
 	status, body := surf.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "qwen3-14b-q4",

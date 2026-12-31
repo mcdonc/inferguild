@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -68,11 +67,9 @@ func TestProposalIntakeDropsWhenBackedUp(t *testing.T) {
 	block := &blockingStore{gate: make(chan struct{})}
 	intake := proposalIntakeOf(block, s.led, discardLogger(), nil)
 	p := &protocol.ModelPropose{
-		Model: "m-x", Container: "gguf", Quant: "q4_0",
+		Model: "m-x", Quant: "q4_0",
 		Context: 8192, Engine: "llama.cpp",
-		Files: []protocol.ModelFile{{
-			Name: "m-x.gguf", SHA256: strings.Repeat("ab", 32), Bytes: 1,
-		}},
+		Params: 7000000000, VRAMTotalMB: 8192,
 	}
 	for i := 0; i < intakeBuffer+4; i++ {
 		intake("n_blocked", p)
@@ -90,11 +87,8 @@ func TestProposalIntakeRefusesAtEachStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &protocol.ModelPropose{
-		Model: "m-y", Container: "gguf", Quant: "q4_0",
+		Model: "m-y", Quant: "q4_0",
 		Context: 8192, Engine: "llama.cpp",
-		Files: []protocol.ModelFile{{
-			Name: "m-y.gguf", SHA256: strings.Repeat("cd", 32), Bytes: 1,
-		}},
 	}
 
 	// A canceled context fails the node lookup.
@@ -163,7 +157,7 @@ func TestProposalRoutesGuardTheirMethods(t *testing.T) {
 
 func TestProposalApproveBodyRefusals(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "m-a1", 'a', 8192, 200)
+	s.propose("daemon", "m-a1", "q4_0", 8192, 7000000000, 0)
 	for _, tc := range []struct {
 		name string
 		body string
@@ -201,7 +195,7 @@ func TestProposalApproveBodyRefusals(t *testing.T) {
 
 func TestProposalDenyBodyRefusals(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "m-d1", 'd', 8192, 200)
+	s.propose("daemon", "m-d1", "q4_0", 8192, 0, 0)
 	for _, tc := range []struct {
 		name string
 		body string
@@ -232,7 +226,7 @@ func TestProposalDenyBodyRefusals(t *testing.T) {
 
 func TestProposalReadsSurviveFaults(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "m-f1", 'f', 8192, 200)
+	s.propose("daemon", "m-f1", "q4_0", 8192, 0, 0)
 	// The queue read fails.
 	if _, err := s.led.DB().Exec(
 		"PRAGMA foreign_keys=OFF; DROP TABLE model_proposals",
@@ -255,7 +249,7 @@ func TestProposalReadsSurviveFaults(t *testing.T) {
 
 func TestProposalListSurvivesACorruptCatalog(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "m-f2", 'e', 8192, 200)
+	s.propose("daemon", "m-f2", "q4_0", 8192, 0, 0)
 	if err := os.WriteFile(s.catPath, []byte("not json"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -276,20 +270,31 @@ func TestProposalListSurvivesACorruptCatalog(t *testing.T) {
 	}
 }
 
-func TestProposalApproveRefusesNonHexDrafts(t *testing.T) {
+// TestMergeRefusesAnUnvalidatedTier pins the merge's last guard:
+// the file is never written unvalidated. The HTTP surface cannot
+// reach the arm — the resolve gate admits only table classes — so
+// the test calls the merge directly with a tier the table does
+// not hold.
+func TestMergeRefusesAnUnvalidatedTier(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "m-w1", 'w', 8192, 200)
-	// A draft whose sha256 is not hex fails the merged catalog's
-	// validation: the file is never written unvalidated.
-	if code, _ := s.post("/catalog/proposals/approve",
-		map[string]any{"member": "daemon", "model": "m-w1"}); code != 500 {
-		t.Fatalf("approve status %d, want 500", code)
+	s.propose("daemon", "m-v1", "q4_0", 8192, 0, 0)
+	p, err := s.led.PendingProposal(context.Background(), "daemon", "m-v1")
+	if err != nil || p == nil {
+		t.Fatalf("pending: %v, %v", p, err)
+	}
+	rr := httptest.NewRecorder()
+	if _, ok := s.q.merge(rr, p, "m-v1", "t9", protocol.Price{}); ok {
+		t.Fatal("a tier off the table merged")
+	}
+	if rr.Code != http.StatusInternalServerError ||
+		!strings.Contains(rr.Body.String(), "does not validate") {
+		t.Fatalf("merge status %d: %s", rr.Code, rr.Body)
 	}
 }
 
 func TestProposalApproveSurvivesAFaultedWrite(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "m-w1", 'a', 8192, 200)
+	s.propose("daemon", "m-w1", "q4_0", 8192, 0, 0)
 	// The catalog file's directory refuses the atomic write.
 	dir := filepath.Dir(s.catPath)
 	old, err := os.Stat(dir)
@@ -306,19 +311,18 @@ func TestProposalApproveSurvivesAFaultedWrite(t *testing.T) {
 	}
 }
 
-func TestProposalApproveConflictNamesTheContainer(t *testing.T) {
+// TestProposalApproveConflictNamesTheFacts pins the merge's
+// refusal (#540): the cataloged entry's declared facts arbitrate,
+// and a draft stating different ones is refused with the
+// deny-or-namespace remedies named.
+func TestProposalApproveConflictNamesTheFacts(t *testing.T) {
 	s := newSurface(t)
-	// A standing catalog entry with no gguf artifact set: the
-	// conflict reply names the missing container.
+	// A standing catalog entry with declared facts the draft will
+	// not match.
 	entry := protocol.ModelEntry{
 		ID: "m-raw", Quant: "q4_0", Context: 8192,
-		Price:        protocol.Price{InPer1k: 1, OutPer1k: 2},
-		TierMin:      "t1",
-		AssuranceMin: protocol.AssuranceHashVerified,
-		Files: []protocol.ModelFile{{
-			Name: "m-raw.gguf", SHA256: strings.Repeat("ef", 32),
-			Bytes: 1, URL: "https://weights/m-raw.gguf",
-		}},
+		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+		TierMin: "t1",
 	}
 	doc, err := catalog.Load(s.catPath)
 	if err != nil {
@@ -332,69 +336,45 @@ func TestProposalApproveConflictNamesTheContainer(t *testing.T) {
 	if err := os.WriteFile(s.catPath, b, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s.propose("daemon", "m-raw", 'r', 8192, 200)
+	s.propose("daemon", "m-raw", "q8_0", 8192, 0, 0)
 	code, body := s.post("/catalog/proposals/approve",
 		map[string]any{"member": "daemon", "model": "m-raw"})
 	if code != 409 {
 		t.Fatalf("status %d, want 409", code)
 	}
-	if !bytes.Contains(body, []byte("no gguf artifact set")) {
+	if !bytes.Contains(body, []byte("declared facts differ")) {
 		t.Fatalf("reply %s", body)
 	}
 }
 
 func TestSuggestTierPriceClampsAbsurdClaims(t *testing.T) {
-	// A negative shard counts as zero; a petabyte of shards and a
-	// 2^45-token window saturate at the table's top.
-	files := []protocol.ModelFile{
-		{Name: "a", Bytes: -1},
-		{Name: "b", Bytes: int64(1) << 41},
-		{Name: "c", Bytes: int64(1) << 41},
+	// A negative parameter count reads as unstated: the stated VRAM
+	// would carry the weights, and absent both, the allowance alone.
+	if a, _ := SuggestTierPrice("q4_0", 8192, -5, 0); a != "t1" {
+		t.Fatalf("a negative param count tier = %s, want t1", a)
 	}
-	tier, price := SuggestTierPrice("q4_0", int(1)<<23, files)
-	if tier == "" || price.InPer1k < 0 {
-		t.Fatalf("tier %s price %+v", tier, price)
-	}
-	// The high-precision bump rides each band: a 12 GiB draft lifts
-	// t2 to t3, a 22 GiB draft t3 to t4, and the top stays put.
-	files = []protocol.ModelFile{{Name: "a", Bytes: 10 << 30}}
-	got, _ := SuggestTierPrice("q8_0", 8192, files)
+	// The high-precision bump rides each band: an 8 GiB box lifts
+	// t2 to t3, a 12 GiB box plus a 32k window lifts t3 to t4, and
+	// the top stays put.
+	got, _ := SuggestTierPrice("q8_0", 8192, 0, 8192)
 	if got != "t3" {
 		t.Fatalf("tier %s, want t3", got)
 	}
-	files = []protocol.ModelFile{{Name: "a", Bytes: 20 << 30}}
-	got, _ = SuggestTierPrice("fp16", 8192, files)
+	got, _ = SuggestTierPrice("fp16", 32768, 0, 12288)
 	if got != "t4" {
 		t.Fatalf("tier %s, want t4", got)
 	}
-	// A big claim lands at the top with no bump above it.
-	files = []protocol.ModelFile{{Name: "a", Bytes: int64(1) << 41}}
-	got, _ = SuggestTierPrice("q8_0", 8192, files)
-	if got != "t5" {
-		t.Fatalf("tier %s, want t5", got)
-	}
-	// A draft past the table's top stays at t5, bump and all.
-	files = []protocol.ModelFile{{Name: "a", Bytes: 1}}
-	got, _ = SuggestTierPrice("q8_0", 131072, files)
-	if got != "t5" {
-		t.Fatalf("tier %s, want t5", got)
-	}
-	// A petabyte of clamped shards caps the running total.
-	files = make([]protocol.ModelFile, 1100)
-	for i := range files {
-		files[i] = protocol.ModelFile{
-			Name: fmt.Sprintf("s%d", i), Bytes: int64(1) << 41,
-		}
-	}
-	got, _ = SuggestTierPrice("q4_0", 8192, files)
-	if got != "t5" {
-		t.Fatalf("tier %s, want t5", got)
+	// A claim past the table's top stays at t5, bump and all —
+	// and the price doubles with it.
+	tier, price := SuggestTierPrice("q8_0", 32768, 1<<40, 0)
+	if tier != "t5" || price.InPer1k != 12 || price.OutPer1k != 24 {
+		t.Fatalf("tier %s price %+v, want t5 12:24", tier, price)
 	}
 }
 
 func TestProposalDenySurvivesAFaultedDecide(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "m-d2", 'b', 8192, 200)
+	s.propose("daemon", "m-d2", "q4_0", 8192, 0, 0)
 	// The decision write fails: a trigger refuses the update.
 	if _, err := s.led.DB().Exec(
 		`CREATE TRIGGER no_decide BEFORE UPDATE ON model_proposals
@@ -435,12 +415,8 @@ func TestProposalIntakeSurvivesStoreFaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &protocol.ModelPropose{
-		Model: "m-z", Container: "gguf", Quant: "q4_0",
+		Model: "m-z", Quant: "q4_0",
 		Context: 8192, Engine: "llama.cpp",
-		Files: []protocol.ModelFile{{
-			Name: "m-z.gguf", SHA256: strings.Repeat("ef", 32),
-			Bytes: 1,
-		}},
 	}
 	// The queue write faults: a trigger refuses the insert.
 	if _, err := s.led.DB().Exec(`CREATE TRIGGER no_q
