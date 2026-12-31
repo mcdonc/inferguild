@@ -190,7 +190,7 @@ func daemonBoot(log *slog.Logger, opts *daemonOpts) daemonBootBits {
 		log.Error("guild: the node identity", "err", err)
 		return daemonBootBits{code: 1}
 	}
-	engCfg, err := loadEngineConfig(opts.enginePath)
+	engCfg, err := loadEngineConfig(opts.enginePath, log)
 	if err != nil {
 		log.Error("guild: the engine config", "err", err)
 		return daemonBootBits{code: 1}

@@ -134,6 +134,6 @@ func FuzzEngineConfig(f *testing.F) {
 		}
 		// The refusal is a sentence, not a crash: the daemon
 		// boots on this file.
-		_, _ = loadEngineConfig(path)
+		_, _ = loadEngineConfig(path, nil)
 	})
 }

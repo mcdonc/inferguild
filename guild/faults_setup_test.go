@@ -347,7 +347,7 @@ func TestEngineConfigValidationFaults(t *testing.T) {
 		if err := os.WriteFile(path, b, 0600); err != nil {
 			t.Fatal(err)
 		}
-		_, err = loadEngineConfig(path)
+		_, err = loadEngineConfig(path, nil)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("want %q: %v", want, err)
 		}
@@ -357,7 +357,7 @@ func TestEngineConfigValidationFaults(t *testing.T) {
 	if err := os.WriteFile(path, []byte("not json"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadEngineConfig(path); err == nil ||
+	if _, err := loadEngineConfig(path, nil); err == nil ||
 		!strings.Contains(err.Error(), "parse") {
 		t.Fatalf("corrupt: %v", err)
 	}
@@ -378,16 +378,6 @@ func TestEngineConfigValidationFaults(t *testing.T) {
 	f.URL = ""
 	f.Models[0].URL = ""
 	check(f, "no url")
-	// The hash lane's leftovers refuse with the fix named (#539).
-	f = good()
-	f.Models[0].Container = "gguf"
-	check(f, "no longer hashes")
-	f = good()
-	f.Models[0].Path = "/w"
-	check(f, "no longer hashes")
-	f = good()
-	f.Models[0].File = "x.gguf"
-	check(f, "no longer hashes")
 	// A negative context.
 	f = good()
 	f.Models[0].Context = -1

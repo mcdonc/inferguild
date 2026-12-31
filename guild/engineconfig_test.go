@@ -43,7 +43,7 @@ func TestHealthPathLoadAndRefusals(t *testing.T) {
 		return p
 	}
 
-	cfg, err := loadEngineConfig(write("ok.json", `"/healthz"`))
+	cfg, err := loadEngineConfig(write("ok.json", `"/healthz"`), nil)
 	if err != nil {
 		t.Fatalf("valid health_path: %v", err)
 	}
@@ -52,25 +52,25 @@ func TestHealthPathLoadAndRefusals(t *testing.T) {
 	}
 
 	if _, err := loadEngineConfig(
-		write("no-slash.json", `"healthz"`),
+		write("no-slash.json", `"healthz"`), nil,
 	); err == nil ||
 		!strings.Contains(err.Error(), "no leading slash") {
 		t.Fatalf("err = %v, want the no-leading-slash refusal", err)
 	}
 	if _, err := loadEngineConfig(
-		write("spaced.json", `"/health z"`),
+		write("spaced.json", `"/health z"`), nil,
 	); err == nil ||
 		!strings.Contains(err.Error(), "bare path") {
 		t.Fatalf("err = %v, want the bare-path refusal", err)
 	}
 	if _, err := loadEngineConfig(
-		write("query.json", `"/health?x=1"`),
+		write("query.json", `"/health?x=1"`), nil,
 	); err == nil ||
 		!strings.Contains(err.Error(), "bare path") {
 		t.Fatalf("err = %v, want the bare-path refusal", err)
 	}
 	if _, err := loadEngineConfig(
-		write("control.json", `"/health\u0001"`),
+		write("control.json", `"/health\u0001"`), nil,
 	); err == nil ||
 		!strings.Contains(err.Error(), "bare path") {
 		t.Fatalf("err = %v, want the bare-path refusal", err)

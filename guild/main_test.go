@@ -171,7 +171,7 @@ func TestLoadEngineConfig(t *testing.T) {
 	if err := os.WriteFile(valid, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := loadEngineConfig(valid)
+	cfg, err := loadEngineConfig(valid, nil)
 	if err != nil {
 		t.Fatalf("valid file: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestLoadEngineConfig(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	attachCfg, err := loadEngineConfig(attach)
+	attachCfg, err := loadEngineConfig(attach, nil)
 	if err != nil {
 		t.Fatalf("attach config: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestLoadEngineConfig(t *testing.T) {
 		"vllm shape":     vllm,
 		"id-only attach": idOnly,
 	} {
-		if _, err := loadEngineConfig(path); err != nil {
+		if _, err := loadEngineConfig(path, nil); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
@@ -271,12 +271,6 @@ func TestLoadEngineConfig(t *testing.T) {
 			`"models":[{"id":"m"},{"id":"m"}]}`,
 		"map hole": `{"identity":"x","models":[{"id":"a",` +
 			`"url":"http://a"},{"id":"b"}]}`,
-		"a container": `{"identity":"x","url":"http://x",` +
-			`"models":[{"id":"m","container":"safetensors"}]}`,
-		"a path": `{"identity":"x","url":"http://x",` +
-			`"models":[{"id":"m","path":"/w"}]}`,
-		"a file": `{"identity":"x","url":"http://x",` +
-			`"models":[{"id":"m","file":"m.gguf"}]}`,
 		"negative context": `{"identity":"x","url":"http://x",` +
 			`"models":[{"id":"m","context":-1}]}`,
 		"negative params": `{"identity":"x","url":"http://x",` +
@@ -287,7 +281,7 @@ func TestLoadEngineConfig(t *testing.T) {
 			if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			_, err := loadEngineConfig(path)
+			_, err := loadEngineConfig(path, nil)
 			if err == nil || !strings.Contains(err.Error(), "bad.json") {
 				t.Errorf("want an error naming the file, got %v", err)
 			}
@@ -295,7 +289,7 @@ func TestLoadEngineConfig(t *testing.T) {
 	}
 
 	missing := filepath.Join(dir, "missing.json")
-	if _, err := loadEngineConfig(missing); err == nil {
+	if _, err := loadEngineConfig(missing, nil); err == nil {
 		t.Error("missing file: want error, got nil")
 	}
 }
@@ -306,18 +300,55 @@ type fakeDrainer struct {
 
 func (f *fakeDrainer) Drain() { f.drained <- struct{}{} }
 
-func TestLoadEngineConfigRefusesFileField(t *testing.T) {
+// TestLoadEngineConfigStripsLanes pins the serve path's migration
+// (#566): a config that still names the hash lane's retired fields
+// loads, the fields are stripped, and one warning per field names
+// the strip. The write path's refusal is pinned separately
+// (TestCheckLanesRefusesTheHashLaneFields).
+func TestLoadEngineConfigStripsLanes(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "engine.json")
 	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081",` +
-		`"models":[{"id":"m","file":"model.gguf",` +
+		`"models":[{"id":"m","container":"rad","path":"/w","file":"m.gguf",` +
 		`"quant":"q4_0","context":8192}]}`
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err := loadEngineConfig(p)
-	if err == nil || !strings.Contains(err.Error(), "no longer hashes") {
-		t.Fatalf("a file field booted, want the merged-lane refusal: %v", err)
+	var logBuf bytes.Buffer
+	cfg, err := loadEngineConfig(
+		p, slog.New(slog.NewTextHandler(&logBuf, nil)),
+	)
+	if err != nil {
+		t.Fatalf("load refused the old-shape config: %v", err)
+	}
+	m := cfg.Models[0]
+	if m.Container != "" || m.Path != "" || m.File != "" {
+		t.Fatalf("the retired fields survived the load: %+v", m)
+	}
+	line := logBuf.String()
+	for _, want := range []string{
+		"names container", "names path", "names file", "no longer hashes",
+	} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("the warning log lacks %q:\n%s", want, line)
+		}
+	}
+
+	// A clean config warns nothing.
+	clean := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081",` +
+		`"models":[{"id":"m","quant":"q4_0","context":8192}]}`
+	cp := filepath.Join(dir, "clean.json")
+	if err := os.WriteFile(cp, []byte(clean), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var quiet bytes.Buffer
+	if _, err := loadEngineConfig(
+		cp, slog.New(slog.NewTextHandler(&quiet, nil)),
+	); err != nil {
+		t.Fatalf("load clean: %v", err)
+	}
+	if quiet.Len() != 0 {
+		t.Fatalf("a clean config warned:\n%s", quiet.String())
 	}
 }
 
@@ -414,7 +445,7 @@ func TestVerifierConfigWiring(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := loadEngineConfig(cfgPath)
+	cfg, err := loadEngineConfig(cfgPath, nil)
 	if err != nil {
 		t.Fatalf("map config: %v", err)
 	}

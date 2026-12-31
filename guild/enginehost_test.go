@@ -40,7 +40,7 @@ func TestEngineHostAnyHostAllowed(t *testing.T) {
 		"http://127.0.0.1:8098",
 	} {
 		path := writeHostConfig(t, dir, "any.json", hostConfig(u))
-		if _, err := loadEngineConfig(path); err != nil {
+		if _, err := loadEngineConfig(path, nil); err != nil {
 			t.Errorf("an honest engine url refused: %v", err)
 		}
 	}
@@ -51,14 +51,14 @@ func TestEngineHostNoHostRefusal(t *testing.T) {
 
 	// A url that names no host refuses, with the honest error.
 	path := writeHostConfig(t, dir, "nohost.json", hostConfig("http://"))
-	if _, err := loadEngineConfig(path); err == nil ||
+	if _, err := loadEngineConfig(path, nil); err == nil ||
 		!strings.Contains(err.Error(), "names no host") {
 		t.Fatalf("a hostless url loaded clean: %v", err)
 	}
 
 	// A url the parser cannot read refuses the same way.
 	path = writeHostConfig(t, dir, "broken.json", hostConfig("http://[::1"))
-	if _, err := loadEngineConfig(path); err == nil ||
+	if _, err := loadEngineConfig(path, nil); err == nil ||
 		!strings.Contains(err.Error(), "names no host") {
 		t.Fatalf("a broken url loaded clean: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestEngineHostNoHostRefusal(t *testing.T) {
 		`"models":[{"id":"m","quant":"q4_0","context":8192,` +
 		`"url":"http://"}]}`
 	path = writeHostConfig(t, dir, "permodel.json", perModel)
-	if _, err := loadEngineConfig(path); err == nil ||
+	if _, err := loadEngineConfig(path, nil); err == nil ||
 		!strings.Contains(err.Error(), "names no host") {
 		t.Fatalf("a hostless per-model url loaded clean: %v", err)
 	}

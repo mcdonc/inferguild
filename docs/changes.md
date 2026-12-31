@@ -71,6 +71,12 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
+- The guild daemon's engine-config load strips the hash lane's
+  retired `container`, `path`, and `file` fields with a warning
+  instead of refusing to boot (#566): a pre-#539 config no longer
+  crash-loops the daemon — and blocks the `nixos-rebuild switch`
+  that would fix it. `guild setup write`'s boot-path validation
+  still refuses them; the write path does not write dead fields.
 - The hall's catalog load strips the retired `files` and
   `artifacts` blocks with a warning instead of refusing to start
   (#563): a pre-collapse state file no longer crash-loops the

@@ -200,9 +200,11 @@ func TestValidateGPUArms(t *testing.T) {
 	}
 }
 
-// TestCheckLanesRefusesTheHashLaneFields pins the load refusal the
-// merged lane answers (#539): container, path, and file claim
-// nothing now, and the refusal names the fix.
+// TestCheckLanesRefusesTheHashLaneFields pins the write path's
+// refusal (#539, #566): container, path, and file claim nothing
+// now, and checkLanes — which setup write's boot-path validation
+// still routes through — refuses them with the fix named. The
+// serve path strips instead (TestLoadEngineConfigStripsLanes).
 func TestCheckLanesRefusesTheHashLaneFields(t *testing.T) {
 	cases := []struct {
 		name string
