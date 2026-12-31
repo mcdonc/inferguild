@@ -14,9 +14,11 @@ import (
 )
 
 // oldEntry is the pre-collapse manifest shape (#536): the fields the
-// new struct dropped — artifacts, assurance_min, rates.hash — beside
-// the ones it kept. Marshaling through it reproduces the canonical
-// bytes an old hall signed, in the old field order.
+// new struct dropped — assurance_min and rates.hash — beside the ones
+// it kept, artifacts included: the field stays on the wire struct,
+// never populated, so the canonical bytes do not move. Marshaling
+// through it reproduces the canonical bytes an old hall signed, in
+// the old field order.
 type oldEntry struct {
 	ID           string                 `json:"id"`
 	Quant        string                 `json:"quant"`
@@ -194,5 +196,8 @@ func TestStoreRefusesOldSignatureOverDroppedFields(t *testing.T) {
 	}
 	if _, ok := f.store.Cataloged("mock-8b-q4"); !ok {
 		t.Fatal("the refused catalog displaced the accepted entry")
+	}
+	if !f.store.Verified("mock-8b-q4") {
+		t.Fatal("the refused catalog unverified the accepted model")
 	}
 }

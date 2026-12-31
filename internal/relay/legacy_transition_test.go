@@ -157,18 +157,18 @@ func (n *fakeNode) advertiseLegacy(model string, slots int, digest string) {
 }
 
 // routeAndBill runs one chat end to end and returns the journal's
-// spend entry: the request routes, the node answers, the metered row
-// lands, and the entry posts.
+// spend entry beside the job's metered row: the request routes, the
+// node answers, the metered row lands, and the entry posts.
 func routeAndBill(
 	t *testing.T,
 	srv *httptest.Server,
 	n *fakeNode,
 	led *ledger.Store,
 	model string,
-) ledger.Entry {
+) (ledger.Entry, *ledger.Metered) {
 	t.Helper()
 	jobs := serveEvents(n, []string{"hello guild"}, protocol.UsageReport{})
-	resp := postChat(t, srv, chatBody(model, "hi", false))
+	resp := postChat(t, srv, chatBody(model, strings.Repeat("word ", 800), false))
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("dispatch: status %d, want 200", resp.StatusCode)
 	}
@@ -176,9 +176,17 @@ func routeAndBill(
 		t.Fatalf("drain: %v", err)
 	}
 	job := <-jobs
-	waitMetered(t, led, job.Job)
-	return waitEntries(t, led, 1)[0]
+	row := waitMetered(t, led, job.Job)
+	return waitEntries(t, led, 1)[0], row
 }
+
+// assertBasePrice pins the pricing half of the serving claim: the
+// spend must price the entry's base rate. The catalog carries a
+// challenge override ({3,6} against base {1,2}), so the guard
+// demands a payload the two rates cannot round onto one groat — at
+// this test's original 8-prompt/3-output magnitude both rates
+// billed 1 groat and the pin passed through the exact regression it
+// exists to catch.
 
 // TestLegacyDaemonServesOnNewHall pins the transition's serving half
 // (#536, #542): an old daemon's advertisement — the retired
@@ -207,19 +215,17 @@ func TestLegacyDaemonServesOnNewHall(t *testing.T) {
 		t.Fatal("the session died on a legacy ad")
 	}
 
-	e := routeAndBill(t, srv, n, led, "mock-8b-q4")
+	e, row := routeAndBill(t, srv, n, led, "mock-8b-q4")
 	if e.Kind != "spend" || e.Debit != "dev" || e.Credit != "op" {
 		t.Fatalf("entry = %+v, want the dev→op spend", e)
 	}
-	if e.Groats <= 0 {
-		t.Fatalf("the legacy job posted no spend: %+v", e)
-	}
-	row := waitMetered(t, led, e.Job)
-	if want := (row.Prompt*1 + row.Output*2 + 999) / 1000; e.Groats != want {
+	wantBase, wantOverride := baseAndOverride(t, row)
+	if e.Groats != wantBase {
 		t.Fatalf(
-			"legacy spend = %d groats, want %d at the base price — the "+
-				"override must not serve a degraded rung",
-			e.Groats, want,
+			"legacy spend = %d groats, want %d at the base price (the "+
+				"override's rate bills %d) — the override must not serve "+
+				"a degraded rung",
+			e.Groats, wantBase, wantOverride,
 		)
 	}
 	if node, ok := h.Get("n_a"); !ok || !node.Connected {
@@ -262,12 +268,31 @@ func TestAbsentAssuranceServesTheSame(t *testing.T) {
 		SlotsFree: 2,
 	}})
 
-	e := routeAndBill(t, srv, n, led, "mock-8b-q4")
-	row := waitMetered(t, led, e.Job)
-	if want := (row.Prompt*1 + row.Output*2 + 999) / 1000; e.Groats != want {
+	e, row := routeAndBill(t, srv, n, led, "mock-8b-q4")
+	wantBase, _ := baseAndOverride(t, row)
+	if e.Groats != wantBase {
 		t.Fatalf(
 			"absent-assurance spend = %d groats, want %d at the base price",
-			e.Groats, want,
+			e.Groats, wantBase,
 		)
 	}
+}
+
+// baseAndOverride prices the job's metered row at the entry's two
+// rates: the base {1,2} the founder's file carries, and the challenge
+// override {3,6} beside it. The two must resolve to different groats
+// for the pins above to mean anything — a payload too small to price
+// apart fails the test rather than passing vacuously.
+func baseAndOverride(t *testing.T, row *ledger.Metered) (base, override int64) {
+	t.Helper()
+	base = (row.Prompt*1 + row.Output*2 + 999) / 1000
+	override = (row.Prompt*3 + row.Output*6 + 999) / 1000
+	if base == override {
+		t.Fatalf(
+			"prompt %d, output %d: the base and override rates round to the "+
+				"same groat — the payload cannot price the rungs apart",
+			row.Prompt, row.Output,
+		)
+	}
+	return base, override
 }
