@@ -297,7 +297,7 @@ func TestMemberTabCarriesAFloorAndProposals(t *testing.T) {
 		}},
 	}
 	if _, _, err := led.ProposeModel(ctx, "ada", "n_ada",
-		prop, time.Now()); err != nil {
+		prop, 0, 0, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	sc, body := memberDo(t, srv, tok, "GET", "/account/tab", "")

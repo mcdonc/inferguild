@@ -120,7 +120,7 @@ func seedWide(t *testing.T) *Store {
 		Files: []protocol.ModelFile{{
 			Name: "wide-8b-q4.gguf", SHA256: seedSHA('w'), Bytes: 1000,
 		}},
-	}, wideNow); err != nil {
+	}, 0, 0, wideNow); err != nil {
 		t.Fatalf("ProposeModel: %v", err)
 	}
 	return s

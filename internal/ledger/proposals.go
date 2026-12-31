@@ -52,21 +52,25 @@ const (
 // quant, context, engine, the measured file set), and the
 // lifecycle. Files decodes to the proposal's own shape; the row
 // stores it as JSON. Reason is the deny's required word; empty on
-// approval.
+// approval. Params and VRAMTotalMB are the declared facts the
+// tier suggestion reads (#536): the member's word, zero when
+// unstated — the honest value, never a guess.
 type ModelProposal struct {
-	ID         int64
-	Member     string
-	Node       string
-	Model      string
-	Container  string
-	Quant      string
-	Context    int
-	Engine     string
-	Files      []protocol.ModelFile
-	Status     string
-	Reason     string
-	ProposedAt string
-	DecidedAt  string
+	ID          int64
+	Member      string
+	Node        string
+	Model       string
+	Container   string
+	Quant       string
+	Context     int
+	Engine      string
+	Files       []protocol.ModelFile
+	Status      string
+	Reason      string
+	ProposedAt  string
+	DecidedAt   string
+	Params      int
+	VRAMTotalMB int
 }
 
 func proposalOf(r queries.ModelProposal) (ModelProposal, error) {
@@ -78,19 +82,21 @@ func proposalOf(r queries.ModelProposal) (ModelProposal, error) {
 		)
 	}
 	return ModelProposal{
-		ID:         r.ID,
-		Member:     r.Member,
-		Node:       r.Node,
-		Model:      r.Model,
-		Container:  r.Container,
-		Quant:      r.Quant,
-		Context:    int(r.Context),
-		Engine:     r.Engine,
-		Files:      files,
-		Status:     r.Status,
-		Reason:     r.Reason,
-		ProposedAt: r.ProposedAt,
-		DecidedAt:  r.DecidedAt,
+		ID:          r.ID,
+		Member:      r.Member,
+		Node:        r.Node,
+		Model:       r.Model,
+		Container:   r.Container,
+		Quant:       r.Quant,
+		Context:     int(r.Context),
+		Engine:      r.Engine,
+		Files:       files,
+		Status:      r.Status,
+		Reason:      r.Reason,
+		ProposedAt:  r.ProposedAt,
+		DecidedAt:   r.DecidedAt,
+		Params:      int(r.Params),
+		VRAMTotalMB: int(r.VramTotalMb),
 	}, nil
 }
 
@@ -99,6 +105,12 @@ func proposalOf(r queries.ModelProposal) (ModelProposal, error) {
 // place — the corrected path, the re-measured set; a decided row is
 // never touched, and a second draft after a decision opens fresh.
 // now stamps the row.
+//
+// params and vramTotalMB are the declared facts (#536) the tier
+// suggestion reads at approve time: the parameter count and the
+// serving-box VRAM, the member's word. Zero is the honest unstated
+// value; the daemon lane (#539) puts them on the frame and the
+// hall's intake passes them through.
 //
 // It answers the row it wrote and the row it replaced: the open
 // draft this write overwrote, or nil when the write opened the
@@ -115,6 +127,7 @@ func (s *Store) ProposeModel(
 	ctx context.Context,
 	member, node string,
 	p *protocol.ModelPropose,
+	params, vramTotalMB int,
 	now time.Time,
 ) (ModelProposal, *ModelProposal, error) {
 	b, err := json.Marshal(p.Files)
@@ -143,15 +156,17 @@ func (s *Store) ProposeModel(
 	}
 	row, err := s.q.ProposeModel(ctx,
 		queries.ProposeModelParams{
-			Member:     member,
-			Node:       node,
-			Model:      p.Model,
-			Container:  p.Container,
-			Quant:      p.Quant,
-			Context:    int64(p.Context),
-			Engine:     p.Engine,
-			Files:      string(b),
-			ProposedAt: formatTS(now),
+			Member:      member,
+			Node:        node,
+			Model:       p.Model,
+			Container:   p.Container,
+			Quant:       p.Quant,
+			Context:     int64(p.Context),
+			Params:      int64(params),
+			VramTotalMb: int64(vramTotalMB),
+			Engine:      p.Engine,
+			Files:       string(b),
+			ProposedAt:  formatTS(now),
 		},
 	)
 	if err != nil {

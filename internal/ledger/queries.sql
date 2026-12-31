@@ -152,29 +152,32 @@ FROM invitations WHERE granted_at <> '' ORDER BY granted_at, id;
 
 -- name: ProposeModel :one
 INSERT INTO model_proposals
-    (member, node, model, container, quant, context, engine, files, proposed_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (member, node, model, container, quant, context, engine, files,
+     params, vram_total_mb, proposed_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (member, model) WHERE status = 'pending' DO UPDATE SET
     node = excluded.node, container = excluded.container,
     quant = excluded.quant, context = excluded.context,
     engine = excluded.engine, files = excluded.files,
+    params = excluded.params, vram_total_mb = excluded.vram_total_mb,
     proposed_at = excluded.proposed_at
 RETURNING id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at;
+    files, status, reason, proposed_at, decided_at, params,
+    vram_total_mb;
 
 -- name: GetPendingModelProposal :one
 SELECT id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at
+    files, status, reason, proposed_at, decided_at, params, vram_total_mb
 FROM model_proposals WHERE member = ? AND model = ? AND status = 'pending';
 
 -- name: ListPendingModelProposals :many
 SELECT id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at
+    files, status, reason, proposed_at, decided_at, params, vram_total_mb
 FROM model_proposals WHERE status = 'pending' ORDER BY proposed_at, id;
 
 -- name: ListPendingModelProposalsForModel :many
 SELECT id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at
+    files, status, reason, proposed_at, decided_at, params, vram_total_mb
 FROM model_proposals WHERE model = ? AND status = 'pending'
 ORDER BY proposed_at, id;
 
@@ -183,7 +186,7 @@ UPDATE model_proposals
 SET status = ?, reason = ?, decided_at = ?
 WHERE member = ? AND model = ? AND status = 'pending'
 RETURNING id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at;
+    files, status, reason, proposed_at, decided_at, params, vram_total_mb;
 
 -- name: ListJournalForMember :many
 SELECT entry, debit, credit, groats, kind, job, node, model, voided, note
@@ -192,7 +195,7 @@ ORDER BY entry DESC LIMIT ?;
 
 -- name: ListModelProposalsForMember :many
 SELECT id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at
+    files, status, reason, proposed_at, decided_at, params, vram_total_mb
 FROM model_proposals WHERE member = ?
 ORDER BY proposed_at DESC, id DESC;
 

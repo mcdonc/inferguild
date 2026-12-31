@@ -125,19 +125,21 @@ type MeteredJob struct {
 }
 
 type ModelProposal struct {
-	ID         int64
-	Member     string
-	Node       string
-	Model      string
-	Container  string
-	Quant      string
-	Context    int64
-	Engine     string
-	Files      string
-	Status     string
-	Reason     string
-	ProposedAt string
-	DecidedAt  string
+	ID          int64
+	Member      string
+	Node        string
+	Model       string
+	Container   string
+	Quant       string
+	Context     int64
+	Engine      string
+	Files       string
+	Status      string
+	Reason      string
+	ProposedAt  string
+	DecidedAt   string
+	Params      int64
+	VramTotalMb int64
 }
 
 type NodeReliability struct {

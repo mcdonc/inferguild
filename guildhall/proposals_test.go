@@ -147,7 +147,7 @@ func (s *surface) propose(
 		}},
 	}
 	if _, _, err := s.led.ProposeModel(ctx,
-		member, "n_"+member, p, time.Now(),
+		member, "n_"+member, p, 0, 0, time.Now(),
 	); err != nil {
 		s.t.Fatalf("propose %s: %v", model, err)
 	}
@@ -484,6 +484,30 @@ func TestIntakeAttributes(t *testing.T) {
 
 func giB(n int64) int64 { return n << 30 }
 
+// TestDraftChangedDeclaredFacts pins #538's doorbell half: a
+// re-send whose parameter count or serving-box VRAM changed is a
+// new draft, so the founder notice rings again. Identical facts
+// are the member's same word, and the notice stays silent — the
+// #523 gate extended to the declared facts the row now holds.
+func TestDraftChangedDeclaredFacts(t *testing.T) {
+	draft := func(params, vram int) *ledger.ModelProposal {
+		return &ledger.ModelProposal{
+			Node: "n_daemon", Container: "gguf", Quant: "q4_k_m",
+			Context: 32768, Engine: "llama.cpp", Params: params,
+			VRAMTotalMB: vram,
+		}
+	}
+	if draftChanged(draft(0, 0), draft(0, 0)) {
+		t.Fatal("identical drafts answered as changed")
+	}
+	if !draftChanged(draft(7000000000, 49152), draft(14000000000, 49152)) {
+		t.Fatal("a changed parameter count answered as the same word")
+	}
+	if !draftChanged(draft(7000000000, 24576), draft(7000000000, 49152)) {
+		t.Fatal("a changed VRAM answered as the same word")
+	}
+}
+
 func fileOf(name string, bytes int64) protocol.ModelFile {
 	return protocol.ModelFile{Name: name, SHA256: hexOf('e'), Bytes: bytes}
 }
@@ -626,7 +650,7 @@ func (s *surface) proposeDeclared(
 		Engine:  "olares-router",
 	}
 	if _, _, err := s.led.ProposeModel(ctx,
-		member, "n_"+member, p, time.Now(),
+		member, "n_"+member, p, 0, 0, time.Now(),
 	); err != nil {
 		s.t.Fatalf("propose %s: %v", model, err)
 	}
