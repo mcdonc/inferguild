@@ -207,7 +207,9 @@ END;
 -- place. The technical fields are the draft's body, so an UPDATE
 -- may rewrite them while the row is pending; once decided, the row
 -- is a record — approve and deny move it forward and nothing moves
--- it again.
+-- it again. The declared facts (#538) — params and vram_total_mb —
+-- carry the member's word, zero when unstated: the honest value,
+-- never a guess.
 
 CREATE TABLE IF NOT EXISTS model_proposals (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -223,7 +225,9 @@ CREATE TABLE IF NOT EXISTS model_proposals (
                 CHECK (status IN ('pending', 'approved', 'denied')),
     reason      TEXT NOT NULL DEFAULT '',
     proposed_at TEXT NOT NULL,
-    decided_at  TEXT NOT NULL DEFAULT ''
+    decided_at  TEXT NOT NULL DEFAULT '',
+    params      INTEGER NOT NULL DEFAULT 0,
+    vram_total_mb INTEGER NOT NULL DEFAULT 0
 );
 
 -- One open draft per member+model. Decided rows keep their own

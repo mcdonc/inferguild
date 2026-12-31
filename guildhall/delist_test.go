@@ -140,7 +140,7 @@ func (h *delistHall) bless(as string) {
 		}},
 	}
 	if _, _, err := h.led.ProposeModel(
-		ctx, member, "n_"+member, p, time.Now(),
+		ctx, member, "n_"+member, p, 0, 0, time.Now(),
 	); err != nil {
 		t.Fatalf("propose %s: %v", model, err)
 	}
@@ -328,7 +328,7 @@ func TestDelistPreProvenanceRefused(t *testing.T) {
 		}},
 	}
 	if _, _, err := h.led.ProposeModel(
-		ctx, "daemon", "n_daemon", p, time.Now(),
+		ctx, "daemon", "n_daemon", p, 0, 0, time.Now(),
 	); err != nil {
 		h.t.Fatalf("propose: %v", err)
 	}

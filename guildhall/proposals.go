@@ -181,7 +181,13 @@ func intakeOne(
 		log.Error("model proposal refused", "member", member, "err", err)
 		return
 	}
-	written, replaced, err := led.ProposeModel(ctx, member, nodeID, p, time.Now())
+	// The declared facts ride the frame from the daemon lane (#539);
+	// the hall reads them here when that lane lands (#540). Until
+	// then zero is the honest unstated value — the row holds the
+	// member's word, and the hall has none to write yet.
+	written, replaced, err := led.ProposeModel(
+		ctx, member, nodeID, p, 0, 0, time.Now(),
+	)
 	if err != nil {
 		log.Error(
 			"model proposal queue failed",
@@ -209,16 +215,19 @@ func intakeOne(
 
 // draftChanged reports whether the written draft differs from the
 // standing one it replaced in any content field: the node that sent
-// it, the container, the quant, the context window, the engine, or
-// the measured file set. proposed_at is the arrival stamp, not
-// content — a re-send that changes nothing else is the member's
-// same word, and the notice for it has already rung.
+// it, the container, the quant, the context window, the engine, the
+// measured file set, or the declared facts (#538) — params or
+// serving-box VRAM. proposed_at is the arrival stamp, not content —
+// a re-send that changes nothing else is the member's same word,
+// and the notice for it has already rung.
 func draftChanged(standing, written *ledger.ModelProposal) bool {
 	return standing.Node != written.Node ||
 		standing.Container != written.Container ||
 		standing.Quant != written.Quant ||
 		standing.Context != written.Context ||
 		standing.Engine != written.Engine ||
+		standing.Params != written.Params ||
+		standing.VRAMTotalMB != written.VRAMTotalMB ||
 		!slices.Equal(standing.Files, written.Files)
 }
 

@@ -259,7 +259,7 @@ UPDATE model_proposals
 SET status = ?, reason = ?, decided_at = ?
 WHERE member = ? AND model = ? AND status = 'pending'
 RETURNING id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at
+    files, status, reason, proposed_at, decided_at, params, vram_total_mb
 `
 
 type DecideModelProposalParams struct {
@@ -293,6 +293,8 @@ func (q *Queries) DecideModelProposal(ctx context.Context, arg DecideModelPropos
 		&i.Reason,
 		&i.ProposedAt,
 		&i.DecidedAt,
+		&i.Params,
+		&i.VramTotalMb,
 	)
 	return i, err
 }
@@ -817,7 +819,7 @@ func (q *Queries) GetMetered(ctx context.Context, job string) (GetMeteredRow, er
 
 const getPendingModelProposal = `-- name: GetPendingModelProposal :one
 SELECT id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at
+    files, status, reason, proposed_at, decided_at, params, vram_total_mb
 FROM model_proposals WHERE member = ? AND model = ? AND status = 'pending'
 `
 
@@ -843,6 +845,8 @@ func (q *Queries) GetPendingModelProposal(ctx context.Context, arg GetPendingMod
 		&i.Reason,
 		&i.ProposedAt,
 		&i.DecidedAt,
+		&i.Params,
+		&i.VramTotalMb,
 	)
 	return i, err
 }
@@ -1678,7 +1682,7 @@ func (q *Queries) ListMembers(ctx context.Context) ([]string, error) {
 
 const listModelProposalsForMember = `-- name: ListModelProposalsForMember :many
 SELECT id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at
+    files, status, reason, proposed_at, decided_at, params, vram_total_mb
 FROM model_proposals WHERE member = ?
 ORDER BY proposed_at DESC, id DESC
 `
@@ -1706,6 +1710,8 @@ func (q *Queries) ListModelProposalsForMember(ctx context.Context, member string
 			&i.Reason,
 			&i.ProposedAt,
 			&i.DecidedAt,
+			&i.Params,
+			&i.VramTotalMb,
 		); err != nil {
 			return nil, err
 		}
@@ -1798,7 +1804,7 @@ func (q *Queries) ListPendingInvitations(ctx context.Context) ([]Invitation, err
 
 const listPendingModelProposals = `-- name: ListPendingModelProposals :many
 SELECT id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at
+    files, status, reason, proposed_at, decided_at, params, vram_total_mb
 FROM model_proposals WHERE status = 'pending' ORDER BY proposed_at, id
 `
 
@@ -1825,6 +1831,8 @@ func (q *Queries) ListPendingModelProposals(ctx context.Context) ([]ModelProposa
 			&i.Reason,
 			&i.ProposedAt,
 			&i.DecidedAt,
+			&i.Params,
+			&i.VramTotalMb,
 		); err != nil {
 			return nil, err
 		}
@@ -1841,7 +1849,7 @@ func (q *Queries) ListPendingModelProposals(ctx context.Context) ([]ModelProposa
 
 const listPendingModelProposalsForModel = `-- name: ListPendingModelProposalsForModel :many
 SELECT id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at
+    files, status, reason, proposed_at, decided_at, params, vram_total_mb
 FROM model_proposals WHERE model = ? AND status = 'pending'
 ORDER BY proposed_at, id
 `
@@ -1869,6 +1877,8 @@ func (q *Queries) ListPendingModelProposalsForModel(ctx context.Context, model s
 			&i.Reason,
 			&i.ProposedAt,
 			&i.DecidedAt,
+			&i.Params,
+			&i.VramTotalMb,
 		); err != nil {
 			return nil, err
 		}
@@ -2134,27 +2144,32 @@ func (q *Queries) OldestSessionsForMember(ctx context.Context, arg OldestSession
 
 const proposeModel = `-- name: ProposeModel :one
 INSERT INTO model_proposals
-    (member, node, model, container, quant, context, engine, files, proposed_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (member, node, model, container, quant, context, engine, files,
+     params, vram_total_mb, proposed_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (member, model) WHERE status = 'pending' DO UPDATE SET
     node = excluded.node, container = excluded.container,
     quant = excluded.quant, context = excluded.context,
     engine = excluded.engine, files = excluded.files,
+    params = excluded.params, vram_total_mb = excluded.vram_total_mb,
     proposed_at = excluded.proposed_at
 RETURNING id, member, node, model, container, quant, context, engine,
-    files, status, reason, proposed_at, decided_at
+    files, status, reason, proposed_at, decided_at, params,
+    vram_total_mb
 `
 
 type ProposeModelParams struct {
-	Member     string
-	Node       string
-	Model      string
-	Container  string
-	Quant      string
-	Context    int64
-	Engine     string
-	Files      string
-	ProposedAt string
+	Member      string
+	Node        string
+	Model       string
+	Container   string
+	Quant       string
+	Context     int64
+	Engine      string
+	Files       string
+	Params      int64
+	VramTotalMb int64
+	ProposedAt  string
 }
 
 func (q *Queries) ProposeModel(ctx context.Context, arg ProposeModelParams) (ModelProposal, error) {
@@ -2167,6 +2182,8 @@ func (q *Queries) ProposeModel(ctx context.Context, arg ProposeModelParams) (Mod
 		arg.Context,
 		arg.Engine,
 		arg.Files,
+		arg.Params,
+		arg.VramTotalMb,
 		arg.ProposedAt,
 	)
 	var i ModelProposal
@@ -2184,6 +2201,8 @@ func (q *Queries) ProposeModel(ctx context.Context, arg ProposeModelParams) (Mod
 		&i.Reason,
 		&i.ProposedAt,
 		&i.DecidedAt,
+		&i.Params,
+		&i.VramTotalMb,
 	)
 	return i, err
 }

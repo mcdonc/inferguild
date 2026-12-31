@@ -397,6 +397,17 @@ var schemaV19SQL string
 //go:embed schema_v20.sql
 var schemaV20SQL string
 
+// schemaV21SQL is migration v21 (#538): the proposal's declared
+// facts — the parameter count and the serving-box VRAM the hall's
+// tier suggestion will read (#536, once the hall lands it). The
+// row holds the member's word, never a measurement the hall took:
+// an old row reads as zero, the honest unstated value. Frozen at
+// release like every migration text; schema.sql is the current
+// shape this composes into.
+//
+//go:embed schema_v21.sql
+var schemaV21SQL string
+
 // schemaV8SQL is migration v8 (#122): the absence doorbell's memory
 // — the sweep's observed last-seens, the open episodes, and the
 // owner-mail daily cap, persisted so a restart loses nothing.
@@ -440,7 +451,7 @@ var migrations = []string{
 	schemaV5SQL, schemaV6SQL, schemaV7SQL, schemaV8SQL, schemaV9SQL,
 	schemaV10SQL, schemaV11SQL, schemaV12SQL, schemaV13SQL,
 	schemaV14SQL, schemaV15SQL, schemaV16SQL, schemaV17SQL,
-	schemaV18SQL, schemaV19SQL, schemaV20SQL,
+	schemaV18SQL, schemaV19SQL, schemaV20SQL, schemaV21SQL,
 }
 
 func (s *Store) migrate(ctx context.Context) error {

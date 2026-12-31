@@ -33,7 +33,8 @@ func proposeInto(
 			{Name: model + ".gguf", SHA256: sha, Bytes: 1000},
 		},
 	}
-	row, _, err := s.ProposeModel(ctx, member, "n_"+member, p, time.Now())
+	row, _, err := s.ProposeModel(ctx, member, "n_"+member, p, 0, 0,
+		time.Now())
 	if err != nil {
 		t.Fatalf("propose %s/%s: %v", member, model, err)
 	}
@@ -93,6 +94,129 @@ func TestProposalLifecycle(t *testing.T) {
 		time.Now(),
 	); !errors.Is(err, ledger.ErrNotPending) {
 		t.Fatalf("deciding twice gave %v, want ErrNotPending", err)
+	}
+}
+
+// TestProposalDeclaredFacts pins #538: the row carries the two
+// declared facts the tier suggestion reads — parameter count and
+// serving-box VRAM. Every reader answers them, a re-send that
+// changes either answers the old facts beside the new (the
+// doorbell's changed-draft gate, #523), and the decision keeps
+// them on the record. Zero is the honest unstated value, never a
+// default the hall invented.
+func TestProposalDeclaredFacts(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	if err := s.EnsureMember(ctx, "daemon"); err != nil {
+		t.Fatalf("EnsureMember: %v", err)
+	}
+	frame := func() *protocol.ModelPropose {
+		return &protocol.ModelPropose{
+			Model: "qwen3-14b-q4", Container: "gguf", Quant: "q4_k_m",
+			Context: 32768, Engine: "llama.cpp",
+			Files: []protocol.ModelFile{{
+				Name: "qwen3-14b-q4.gguf", SHA256: shaOf('a'), Bytes: 1000,
+			}},
+		}
+	}
+
+	wrote, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
+		frame(), 14000000000, 49152, time.Now())
+	if err != nil {
+		t.Fatalf("propose: %v", err)
+	}
+	if replaced != nil {
+		t.Fatalf("a fresh draft replaced %v, want nil", replaced)
+	}
+	if wrote.Params != 14000000000 || wrote.VRAMTotalMB != 49152 {
+		t.Fatalf("the written row = %d params, %d MB; want 14e9 and 49152",
+			wrote.Params, wrote.VRAMTotalMB)
+	}
+
+	// Every queue reader answers the facts.
+	one, err := s.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
+	if err != nil || one == nil {
+		t.Fatalf("PendingProposal: %v (row %v)", err, one)
+	}
+	if one.Params != 14000000000 || one.VRAMTotalMB != 49152 {
+		t.Fatalf("the single read = %d params, %d MB", one.Params,
+			one.VRAMTotalMB)
+	}
+	list, err := s.PendingProposals(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("PendingProposals: %d rows, %v", len(list), err)
+	}
+	if list[0].Params != 14000000000 || list[0].VRAMTotalMB != 49152 {
+		t.Fatalf("the queue read = %d params, %d MB", list[0].Params,
+			list[0].VRAMTotalMB)
+	}
+	forModel, err := s.PendingProposalsForModel(ctx, "qwen3-14b-q4")
+	if err != nil || len(forModel) != 1 {
+		t.Fatalf("PendingProposalsForModel: %d rows, %v", len(forModel), err)
+	}
+	if forModel[0].Params != 14000000000 || forModel[0].VRAMTotalMB != 49152 {
+		t.Fatalf("the collision read = %d params, %d MB", forModel[0].Params,
+			forModel[0].VRAMTotalMB)
+	}
+
+	// An identical re-send — same facts — answers the standing row
+	// unchanged: the member's same word arriving again.
+	same, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
+		frame(), 14000000000, 49152, time.Now().Add(time.Second))
+	if err != nil {
+		t.Fatalf("re-send: %v", err)
+	}
+	if replaced == nil || replaced.Params != 14000000000 ||
+		replaced.VRAMTotalMB != 49152 || same.Params != 14000000000 ||
+		same.VRAMTotalMB != 49152 {
+		t.Fatalf("the identical re-send moved the facts:\nstanding %+v\nwritten  %+v",
+			replaced, same)
+	}
+
+	// A re-send with a new parameter count answers the old fact
+	// beside the new — a changed draft for the doorbell.
+	recounted, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
+		frame(), 7000000000, 49152, time.Now().Add(2*time.Second))
+	if err != nil {
+		t.Fatalf("re-proposed params: %v", err)
+	}
+	if recounted.Params != 7000000000 || replaced == nil ||
+		replaced.Params != 14000000000 {
+		t.Fatalf("the params change did not replace in place: %d vs %v",
+			recounted.Params, replaced.Params)
+	}
+
+	// A re-send with new VRAM does the same.
+	reboxed, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
+		frame(), 7000000000, 98304, time.Now().Add(3*time.Second))
+	if err != nil {
+		t.Fatalf("re-proposed vram: %v", err)
+	}
+	if reboxed.VRAMTotalMB != 98304 || replaced == nil ||
+		replaced.VRAMTotalMB != 49152 || replaced.Params != 7000000000 {
+		t.Fatalf("the vram change did not replace in place: %d vs %v",
+			reboxed.VRAMTotalMB, replaced.VRAMTotalMB)
+	}
+
+	// The decision keeps the newest facts on the record, and the
+	// member's tab read carries them too.
+	decided, err := s.DecideProposal(ctx, "daemon", "qwen3-14b-q4",
+		ledger.ProposalApproved, "", "", time.Now())
+	if err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if decided.Params != 7000000000 || decided.VRAMTotalMB != 98304 {
+		t.Fatalf("the decided record = %d params, %d MB; want the newest word",
+			decided.Params, decided.VRAMTotalMB)
+	}
+	forMember, err := s.ProposalsFor(ctx, "daemon")
+	if err != nil || len(forMember) != 1 {
+		t.Fatalf("ProposalsFor: %d rows, %v", len(forMember), err)
+	}
+	if forMember[0].Params != 7000000000 ||
+		forMember[0].VRAMTotalMB != 98304 {
+		t.Fatalf("the tab read = %d params, %d MB", forMember[0].Params,
+			forMember[0].VRAMTotalMB)
 	}
 }
 
@@ -156,7 +280,7 @@ func TestProposalReplacedRow(t *testing.T) {
 	}
 
 	written, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
-		frame(shaOf('a'), 1000), time.Now())
+		frame(shaOf('a'), 1000), 0, 0, time.Now())
 	if err != nil {
 		t.Fatalf("propose: %v", err)
 	}
@@ -170,7 +294,7 @@ func TestProposalReplacedRow(t *testing.T) {
 	// The identical re-send replaces the standing row with the
 	// same content — the same word arriving again.
 	again, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
-		frame(shaOf('a'), 1000), time.Now().Add(time.Second))
+		frame(shaOf('a'), 1000), 0, 0, time.Now().Add(time.Second))
 	if err != nil {
 		t.Fatalf("re-propose: %v", err)
 	}
@@ -190,7 +314,7 @@ func TestProposalReplacedRow(t *testing.T) {
 	// The re-measured set replaces the standing row and answers the
 	// old content beside the new.
 	changed, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
-		frame(shaOf('b'), 2000), time.Now().Add(2*time.Second))
+		frame(shaOf('b'), 2000), 0, 0, time.Now().Add(2*time.Second))
 	if err != nil {
 		t.Fatalf("re-measure: %v", err)
 	}
@@ -209,7 +333,7 @@ func TestProposalReplacedRow(t *testing.T) {
 		t.Fatalf("approve: %v", err)
 	}
 	if _, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
-		frame(shaOf('c'), 3000), time.Now().Add(3*time.Second)); err != nil {
+		frame(shaOf('c'), 3000), 0, 0, time.Now().Add(3*time.Second)); err != nil {
 		t.Fatalf("re-propose after decision: %v", err)
 	} else if replaced != nil {
 		t.Fatalf("the re-proposal after a decision replaced %v, want nil", replaced)
@@ -237,7 +361,7 @@ func TestProposalHealsAnUndecodableStandingRow(t *testing.T) {
 		},
 	}
 	if _, _, err := s.ProposeModel(ctx, "daemon", "n_daemon", p,
-		time.Now()); err != nil {
+		0, 0, time.Now()); err != nil {
 		t.Fatalf("propose: %v", err)
 	}
 	if _, err := s.DB().ExecContext(ctx,
@@ -246,7 +370,7 @@ func TestProposalHealsAnUndecodableStandingRow(t *testing.T) {
 	}
 
 	written, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon", p,
-		time.Now().Add(time.Second))
+		0, 0, time.Now().Add(time.Second))
 	if err != nil {
 		t.Fatalf("the re-send did not heal the standing row: %v", err)
 	}

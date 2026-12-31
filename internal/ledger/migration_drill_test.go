@@ -258,11 +258,18 @@ func seedDrillData(t *testing.T, db *sql.DB, v int) {
 	}
 
 	if v >= 5 {
-		exec(`INSERT INTO model_proposals
-			(member, node, model, container, quant, context, engine, files,
-			 proposed_at)
-			VALUES ('alice', 'n_1', 'drill-model', 'drill-container', 'q4',
-			 4096, 'drill-engine', '[]', ?)`, drillT0)
+		// The declared facts (#538) arrive at v21; every earlier row
+		// reads as zero, the honest unstated value.
+		cols := `(member, node, model, container, quant, context, engine,
+			files, proposed_at`
+		args := []any{"alice", "n_1", "drill-model", "drill-container", "q4",
+			4096, "drill-engine", "[]", drillT0}
+		if v >= 21 {
+			cols += ", params, vram_total_mb"
+			args = append(args, 14000000000, 49152)
+		}
+		exec(fmt.Sprintf(`INSERT INTO model_proposals %s)
+			VALUES (%s)`, cols, drillPlaceholders(len(args))), args...)
 	}
 
 	if v >= 8 {
@@ -540,6 +547,23 @@ func verifyDrill(t *testing.T, s *Store, v int) {
 			&files)
 		if files != "[]" {
 			t.Fatalf("proposal files = %q; want the seeded draft", files)
+		}
+		// The declared facts through the store's own surface: the v21
+		// seed carries them, and every earlier row migrated up reads
+		// as zero — the honest unstated value the column's default
+		// leaves on an old draft.
+		p, err := s.PendingProposal(ctx, "alice", "drill-model")
+		if err != nil || p == nil {
+			t.Fatalf("PendingProposal(drill-model) = %v, %v; want the draft",
+				p, err)
+		}
+		wantParams, wantVRAM := 0, 0
+		if v >= 21 {
+			wantParams, wantVRAM = 14000000000, 49152
+		}
+		if p.Params != wantParams || p.VRAMTotalMB != wantVRAM {
+			t.Fatalf("drill-model facts = %d params, %d MB; want %d and %d",
+				p.Params, p.VRAMTotalMB, wantParams, wantVRAM)
 		}
 	}
 	if v >= 8 {
