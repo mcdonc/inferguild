@@ -7,14 +7,14 @@ import (
 
 // The reject ratio (#276): job.reject is the node's own
 // confession that its capacity ad raced its own capacity — the ad
-// invited the job, then the node refused it. §5: "A node that
-// routinely rejects is deprioritized — routing policy, not
-// protocol." The protocol half shipped (the reject reroutes the
-// job). The routing half went with #537's simplified pick: the
-// scan reads the id order and nothing sinks anyone. What stays is
-// the measure — a rolling reject ratio per node, fed by the
-// JobReject frames the relay already sees, read by the log line
-// the job's terminal frame prints.
+// invited the job, then the node refused it. §5: "The reroute is
+// the protocol. Demoting a routine rejecter would be routing
+// policy, and no such policy exists." The protocol half shipped
+// (the reject reroutes the job). The routing half went with #537's
+// simplified pick: the scan reads the id order and nothing sinks
+// anyone. What stays is the measure — a rolling reject ratio per
+// node, fed by the JobReject frames the relay already sees, read by
+// the log line the job's terminal frame prints.
 //
 // Distinct from #270's commitment tracker, which measures broken
 // promises — capacity advertised that was not offered, jobs the

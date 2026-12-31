@@ -433,8 +433,9 @@ published ceiling clients offer, and no layer rewrites it (#236).
 
 If the daemon cannot take the job (race with its own capacity), it
 replies `job.reject` `{"job": "j_01H...", "reason": "overloaded"}`
-and the gateway reroutes that job. A node that routinely rejects is
-deprioritized — routing policy, not protocol.
+and the gateway reroutes that job. The reroute is the protocol.
+Demoting a routine rejecter would be routing policy, and no such
+policy exists.
 
 ### Stream events — daemon → guildhall
 
