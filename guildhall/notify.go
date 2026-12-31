@@ -245,10 +245,25 @@ func warnDoorbellWithoutQueue(
 	)
 }
 
-func notifyNote(c notifyCfg, smtpAddr string, mounted bool) string {
-	if c.email == "" || !mounted {
+// notifyNote is the boot line for the hall-mail flags (#121). The
+// claims split by what each rides: the blessing notices and the
+// verdict mail ride the proposal queue, the cosign mail (#517)
+// rides the invitation surface — a hall with one and not the
+// other claims only what stands.
+func notifyNote(
+	c notifyCfg, smtpAddr string, queue, surface bool,
+) string {
+	if c.email == "" || (!queue && !surface) {
 		return ""
 	}
-	return "founder mail: blessing notices to " + c.email +
-		", verdict and cosign mail to members via " + relayOf(smtpAddr)
+	if queue {
+		memberMail := "verdict mail"
+		if surface {
+			memberMail = "verdict and cosign mail"
+		}
+		return "founder mail: blessing notices to " + c.email +
+			", " + memberMail + " to members via " + relayOf(smtpAddr)
+	}
+	return "founder mail: cosign mail to members via " +
+		relayOf(smtpAddr)
 }

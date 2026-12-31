@@ -686,7 +686,8 @@ func bootBlock(
 		foyerNote(prefix, memberTokens != nil, rel != nil,
 			cfg.ledgerPath != ""),
 		proposalNote(proposals),
-		notifyNote(cfg.notify, cfg.inv.smtpAddr, proposals),
+		notifyNote(cfg.notify, cfg.inv.smtpAddr, proposals,
+			memberTokens != nil && cfg.ledgerPath != ""),
 		absenceNote(cfg.absence, cfg.notify),
 		sweepNote(cfg.sweep),
 	} {

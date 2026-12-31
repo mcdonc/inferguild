@@ -338,25 +338,41 @@ func TestNotifySenderOf(t *testing.T) {
 }
 
 func TestNotifyNote(t *testing.T) {
-	if got := notifyNote(notifyCfg{}, "", true); got != "" {
+	if got := notifyNote(notifyCfg{}, "", true, true); got != "" {
 		t.Errorf("an off doorbell claimed %q", got)
 	}
 	if got := notifyNote(
-		notifyCfg{email: "founder@g.example"}, "", false,
+		notifyCfg{email: "founder@g.example"}, "", false, false,
 	); got != "" {
 		t.Errorf("a queueless doorbell claimed %q", got)
 	}
 	want := "founder mail: blessing notices to founder@g.example" +
 		", verdict and cosign mail to members via 127.0.0.1:25"
 	if got := notifyNote(
-		notifyCfg{email: "founder@g.example"}, "", true,
+		notifyCfg{email: "founder@g.example"}, "", true, true,
+	); got != want {
+		t.Errorf("note = %q, want %q", got, want)
+	}
+	// The claims split by what they ride: the queue's blessing
+	// and verdict, the surface's cosign — a hall with one and not
+	// the other claims only what stands.
+	want = "founder mail: blessing notices to founder@g.example" +
+		", verdict mail to members via 127.0.0.1:25"
+	if got := notifyNote(
+		notifyCfg{email: "founder@g.example"}, "", true, false,
+	); got != want {
+		t.Errorf("note = %q, want %q", got, want)
+	}
+	want = "founder mail: cosign mail to members via 127.0.0.1:25"
+	if got := notifyNote(
+		notifyCfg{email: "founder@g.example"}, "", false, true,
 	); got != want {
 		t.Errorf("note = %q, want %q", got, want)
 	}
 	want = "founder mail: blessing notices to founder@g.example" +
 		", verdict and cosign mail to members via relay:2525"
 	if got := notifyNote(
-		notifyCfg{email: "founder@g.example"}, "relay:2525", true,
+		notifyCfg{email: "founder@g.example"}, "relay:2525", true, true,
 	); got != want {
 		t.Errorf("note = %q, want %q", got, want)
 	}

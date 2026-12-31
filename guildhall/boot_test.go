@@ -113,6 +113,27 @@ func TestBootBlock(t *testing.T) {
 		}
 	})
 
+	t.Run("the surface without the catalog", func(t *testing.T) {
+		cfg := serverCfg{
+			ledgerPath: "/var/lib/guildhall/ledger.db",
+			notify:     notifyCfg{email: "founder@g.example"},
+			sweep:      sweep,
+		}
+		got := bootBlock("test", testBootAddr, cfg, bootTestMemberStore{},
+			nil, "", false)
+		joined := strings.Join(got, "\n")
+		if !strings.Contains(joined,
+			"founder mail: cosign mail to members via 127.0.0.1:25",
+		) {
+			t.Errorf("the cosign claim is missing:\n%s", joined)
+		}
+		if strings.Contains(joined, "blessing notices") ||
+			strings.Contains(joined, "model proposals") {
+			t.Errorf("the queue's claims printed without the queue:\n%s",
+				joined)
+		}
+	})
+
 	t.Run("TLS flips the scheme and the websocket", func(t *testing.T) {
 		cfg := serverCfg{tlsCert: "/cert.pem", sweep: sweep}
 		got := bootBlock("test", testBootAddr, cfg, nil, nil, "", false)
