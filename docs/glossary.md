@@ -29,9 +29,8 @@
 | keep-back      | the balance a member holds exempt from the sweep           |
 | tier           | a model's performance class: a VRAM band and a speed band, with a price column |
 | quant          | a model's quantization, the last part of its id (`-q4`)    |
-| container      | the weight format an engine loads (gguf, safetensors, ...)  |
 | rung           | a model's assurance level: what the club stands behind when it routes to it |
-| hash-verified  | the rung where the daemon checked the weights byte by byte |
+| declared       | the rung every cataloged model starts at: the member's word for what their engine serves |
 | challenge-verified | the rung where the engine passes the club's test questions now |
 | founder        | the member who runs the hall and blesses the catalog; the first member |
 | founding cohort | the members who can invite and vouch from day one    |

@@ -68,13 +68,13 @@
   # per K), and the guildhall's --catalog/--catalog-key pair loads it,
   # signs it, and pushes it to the daemon as PROTOCOL.md §4's
   # catalog.update — and the daemon's verify-before-load (#43) gates
-  # on it: the signature against the pinned public half, then every
-  # file of the entry's gguf set hashed in place (dev/engine.json
-  # declares the container and the directory, dev/weights) before the
-  # model may load, advertise, or serve a job. No verified catalog, no
+  # on it: the signature against the pinned public half, then the
+  # declared words checked against the entry (#536: nothing hashes,
+  # the entry carries no files) before the model may load,
+  # advertise, or serve a job. No verified catalog, no
   # model — the guildhall routes nothing to an unverified node. The
   # key is minted on first run and gitignored: dev-only trust root,
-  # never committed. The catalog prices the loop: a manifest entry's
+  # never committed. The catalog prices the loop: the entry's
   # halves bill both legs of the spend entry, and its tier band — not
   # the flags — is mock-8b-q4's plausibility ceiling (see the
   # mock-engine's pacing note below).

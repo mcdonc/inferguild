@@ -38,9 +38,7 @@ real problem is reversed by hand. The conversation closes the flag.
 ## How to stay clear
 
 - Serve the model your config declares.
-- Declare the container your engine loads.
-- Keep the weights whole. The daemon checks every file against the
-  signed entry before the model serves.
+- State the quant and the context your engine truly serves.
 
 ## The assurance ladder
 
@@ -48,13 +46,11 @@ A model's **rung** is what the club stands behind when it routes to
 it.
 
 - **declared**: the catalog lists the model and the member stands
-  behind what their engine loaded, with nothing hashed. No attach
-  config produces this rung today.
+  behind what their engine serves. Every cataloged model starts
+  here.
 - **challenge-verified**: the engine passes the challenge right
   now. The hall mints this rung and takes it back when the set
   rotates.
-- **hash-verified**: the daemon checked the weights byte by byte.
-  Every attach config produces this rung.
 
 The rungs climb in that order. The hall routes a model only when
 its rung meets the hall's floor. The hall's default floor is

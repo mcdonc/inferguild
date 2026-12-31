@@ -51,22 +51,21 @@ above. The address is remembered, so you log in once.</li>
 {{if .Attach}}
 <p>Use the guild binary you fetched to attach the machine. The
 member token comes from the guild config you saved. Fill in the
-model
-facts: the container your engine loads, the folder holding the
-weights, the quant, the context window:</p>
+model facts: the id, the quant, the context window, and the
+parameter count where you know it:</p>
 <pre>{{.Attach}}</pre>
-<p>An appliance box (an Olares One) takes no installs and has no
-weights to hash. It attaches without the container and the path,
-with the box's gpu stated in their place. The agent recipe below
-carries that lane end to end.</p>
+<p>An appliance box (an Olares One) takes no installs. Run the
+daemon on another machine that can reach the box, and state the
+box's gpu with the attach. The agent recipe below carries that
+path end to end.</p>
 <p>When the command returns, the machine has joined your account.
 <code>guild attach</code> minted the machine's identity with your
 member token and wrote its config. Nothing about the machine needs
 approval. Start the daemon with the serve line the command
 prints.</p>
 <p>A model already in the Book of Rates serves right away. A new
-model needs the founder's approval. Your daemon measures the
-weights and sends the draft to the hall. The founder blesses it.
+model needs the founder's approval. Your daemon sends the
+declared facts as a draft to the hall. The founder blesses it.
 You get a mail, and your node starts serving on its own.</p>
 <p>Or let your agent do it. Point it at the hall's agent recipe:</p>
 <pre>{{.Origin}}/guild-recipe</pre>

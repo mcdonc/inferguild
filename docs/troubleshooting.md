@@ -43,14 +43,9 @@ it with `--engine-api-key-env <VAR>`. The daemon records `$VAR` in
 the attach config and stamps it on every engine call. An open
 engine needs nothing.
 
-**The model has no container.** Every model needs `--container`,
-`--path`, and `--quant`. `--context` is read from your engine when
-it states one. [Sharing your GPU](sharing-your-gpu.md) has the
-table.
-
-**The weights fail the check.** The daemon checks every file
-against the signed entry. A mismatched folder means the model never
-serves. The journal says which file.
+**The model is missing its facts.** A `--model` needs `--quant`
+and `--context`. The context is read from your engine when it
+states one. [Sharing your GPU](sharing-your-gpu.md) explains.
 
 **Ollama.** Ollama cannot attach today.
 
