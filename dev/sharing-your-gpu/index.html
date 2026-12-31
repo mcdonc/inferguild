@@ -1434,18 +1434,20 @@ looks like this:</p>
 <p>The state directory holds the identity, the engine config, and the
 pinned key. Run the daemon under systemd so it starts at boot.</p>
 <h2 id="how-much-the-daemon-takes">How much the daemon takes<a class="headerlink" href="#how-much-the-daemon-takes" title="Permanent link">&para;</a></h2>
-<p>The daemon takes at most as many jobs at once as your engine can
-truly run. The rest are turned away. The hall routes them to
-another machine when one serves the same model, and otherwise the
-client is told to retry later.</p>
+<p>The daemon takes at most as many jobs at once as your engine
+reports it can run. The rest are turned away. The hall routes
+them to another machine when one serves the same model, and
+otherwise the client is told to retry later.</p>
 <p>Your engine's running concurrency is the number. Radiance and
 vLLM call it <code>max-num-seqs</code>. llama-server calls it <code>--parallel</code>.
 The setup verbs write it into the engine config as <code>parallel</code>.
 When your engine reports its own slots, the daemon reads that
-instead. One engine process is the common shape. There the daemon
-never over-sends it. With several processes, each process gets
-its own limit. A burst on one model can spend only that
-process's count.</p>
+instead. When the engine reports none and the config sets no
+<code>parallel</code>, the daemon advertises two slots. An engine that runs
+one sequence can pin <code>parallel: 1</code>. One engine process is the
+common shape. There the daemon never over-sends it. With several
+processes, each process gets its own limit. A burst on one model
+can spend only that process's count.</p>
 <h2 id="pause-and-resume">Pause and resume<a class="headerlink" href="#pause-and-resume" title="Permanent link">&para;</a></h2>
 <p>Your machine is yours. Take it back whenever you need it.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>guild<span class="w"> </span>pause

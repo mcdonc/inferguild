@@ -1037,6 +1037,12 @@ tagged <code>vX.Y.Z</code>.</p>
   tag. The rest of the line is unchanged. The cohort was visible
   only in the ledger before this.</p>
 </li>
+<li>
+<p>An attach-mode engine config that omits <code>parallel</code> advertises two
+  slots instead of one (#526). The fallback reads the absent field
+  as 2, the number #382 settled on for engines that speak no
+  <code>/slots</code>. An explicit <code>parallel: 1</code> still advertises one slot.</p>
+</li>
 </ul>
 <h3 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h3>
 <ul>
