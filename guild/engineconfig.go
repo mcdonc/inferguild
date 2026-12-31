@@ -10,6 +10,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -101,7 +102,15 @@ func (f engineFile) PauseDrain() time.Duration {
 	return time.Duration(f.PauseDrainS * float64(time.Second))
 }
 
-func loadEngineConfig(path string) (engineFile, error) {
+// loadEngineConfig reads the engine config and validates it for the
+// serve path. A nil logger discards. The hash lane's retired intake
+// fields (#539) are stripped with a warning per field, not refused
+// (#566): the state file is the operator's, the fields are dead, and
+// a dead field must not block the boot — and with it the switch that
+// would fix it. The strict half stays: checkLanes still refuses a
+// populated field, and setup write's boot-path validation still
+// routes through it.
+func loadEngineConfig(path string, log *slog.Logger) (engineFile, error) {
 	var cfg engineFile
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -110,6 +119,10 @@ func loadEngineConfig(path string) (engineFile, error) {
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		return cfg, fmt.Errorf("parse engine config %s: %w", path, err)
 	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	stripLanes(&cfg, path, log)
 	if err := cfg.checkModes(path); err != nil {
 		return cfg, err
 	}
@@ -457,10 +470,12 @@ func (f engineFile) urlMode() bool {
 
 // checkLanes refuses the hash lane's leftover fields (#539): the
 // daemon never hashes again, so a config naming container, path, or
-// file claims nothing, and the fields refuse at load with the fix
-// named — the same remedy whatever the first named field was, so
-// one edit clears the refusal. The declared facts — quant, context,
-// params — are the whole claim.
+// file claims nothing. The serve path strips them with a warning,
+// and the delist write strips them too, before this runs (#566);
+// this refusal is setup write's hand — its boot-path validation
+// still routes through it, and a config it refuses is one the
+// operator edits by hand, the fix named in the refusal. The declared
+// facts — quant, context, params — are the whole claim.
 func checkLanes(m engine.ModelSpec, path string) error {
 	switch {
 	case m.Container != "":
@@ -493,16 +508,52 @@ func checkLanes(m engine.ModelSpec, path string) error {
 	return nil
 }
 
-func refuseLaneField(
+// laneFieldMsg names a hash lane's leftover field and the fix. One
+// text, two hands: checkLanes refuses it as an error, stripLanes
+// logs it as a warning while stripping.
+func laneFieldMsg(
 	path string, m engine.ModelSpec, field, value string,
-) error {
-	return fmt.Errorf(
+) string {
+	return fmt.Sprintf(
 		"engine config %s: model %q names %s %q — the daemon no longer "+
 			"hashes weights (#539): drop container, path, and file from "+
 			"the model entry; the proposal carries the declared facts "+
 			"only (id, quant, context, params)",
 		path, m.ID, field, value,
 	)
+}
+
+// stripLanes drops the hash lane's retired intake fields (#539) from
+// every model entry, warning once per stripped field. This is the
+// config's migration hand (#566): the fields claim nothing, nothing
+// reads them, and a dead field must not take the daemon down — a
+// crash loop here blocks the very switch that would fix it. The
+// strict half stays: checkLanes still refuses a populated field, so
+// setup write's boot-path validation keeps refusing a config that
+// names them. The declared facts — quant, context, params — are the
+// whole claim.
+func stripLanes(cfg *engineFile, path string, log *slog.Logger) {
+	for i := range cfg.Models {
+		m := &cfg.Models[i]
+		if m.Container != "" {
+			log.Warn(laneFieldMsg(path, *m, "container", m.Container))
+			m.Container = ""
+		}
+		if m.Path != "" {
+			log.Warn(laneFieldMsg(path, *m, "path", m.Path))
+			m.Path = ""
+		}
+		if m.File != "" {
+			log.Warn(laneFieldMsg(path, *m, "file", m.File))
+			m.File = ""
+		}
+	}
+}
+
+func refuseLaneField(
+	path string, m engine.ModelSpec, field, value string,
+) error {
+	return errors.New(laneFieldMsg(path, m, field, value))
 }
 
 func modelLocations(f engineFile) []verify.ModelLoc {
@@ -626,6 +677,14 @@ func proposalEngineFamily(identity string) string {
 // Rates, so the config loses it and a restart does not re-propose it.
 // It reports whether the model left, and when it did not, why.
 //
+// The hash lane's retired fields are stripped with a warning before
+// the write (#566): a delist is the hub's directive, and a dead field
+// on a surviving model must not fail it — the failure loop would
+// re-propose the model on the next restart. The file heals on this
+// write; a no-op delist (an absent model, or the config's last) warns
+// about the dead fields but writes nothing, since there is nothing to
+// drop. A nil logger discards.
+//
 // The config is never emptied: a zero-model config is a boot refusal
 // (the daemon's own validation), so a config whose last model is the
 // delisted one keeps it — the member re-attaches a model or removes
@@ -633,12 +692,16 @@ func proposalEngineFamily(identity string) string {
 // and the boot-path validators run before it, so the config is never
 // left unbootable.
 func removeModelFromEngineConfig(
-	enginePath, model string,
+	enginePath, model string, log *slog.Logger,
 ) (dropped bool, reason string, err error) {
 	cfg, err := readOrEmptyConfig(enginePath)
 	if err != nil {
 		return false, "", err
 	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	stripLanes(cfg, enginePath, log)
 	_, idx := specFor(cfg, model)
 	if idx < 0 {
 		return false, "the config holds no such model", nil

@@ -151,7 +151,7 @@ func TestSetupWriteParallelCLI(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("write: exit %d, stderr %s", code, errOut)
 	}
-	cfg, err := loadEngineConfig(filepath.Join(state, "engine.json"))
+	cfg, err := loadEngineConfig(filepath.Join(state, "engine.json"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestSetupWriteParallelCLI(t *testing.T) {
 		t.Fatalf("stderr = %q, want the less-than-one refusal", errOut)
 	}
 	// The refused run left the standing config alone.
-	cfg, err = loadEngineConfig(filepath.Join(state, "engine.json"))
+	cfg, err = loadEngineConfig(filepath.Join(state, "engine.json"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -123,10 +123,10 @@ type ModelSpec struct {
 	// Container, Path, and File were the hash lane's intake (#89):
 	// the catalog artifact set the engine loads and where it lies.
 	// The daemon never hashes again (#539), so the fields claim
-	// nothing, and a config that names any of them refuses at load
-	// (engineconfig.go's checkLanes). They stay in the struct only
-	// so the load refusal can name what the JSON carried; the wire
-	// sub-issue deletes them.
+	// nothing. The serve path strips them with a warning (#566);
+	// the write path's checkLanes still refuses them. They stay in
+	// the struct only so both hands can name what the JSON carried;
+	// the wire sub-issue deletes them.
 	Container string `json:"container"`
 	Path      string `json:"path"`
 	File      string `json:"file"`

@@ -74,7 +74,7 @@ func writeInputFor(
 
 func bootCheck(t *testing.T, path string) engineFile {
 	t.Helper()
-	cfg, err := loadEngineConfig(path)
+	cfg, err := loadEngineConfig(path, nil)
 	if err != nil {
 		t.Fatalf("the written config does not boot: %v", err)
 	}
@@ -569,7 +569,7 @@ func TestRepointSameURLIsANoOp(t *testing.T) {
 	if note != "" {
 		t.Fatalf("a no-op re-point noted %q", note)
 	}
-	cfg, err := loadEngineConfig(cfgPath)
+	cfg, err := loadEngineConfig(cfgPath, nil)
 	if err != nil {
 		t.Fatalf("the config does not boot: %v", err)
 	}
@@ -707,7 +707,7 @@ func readModelIDs(t *testing.T, cfgPath string) []string {
 // the model and keeps the rest, and the file still boots.
 func TestRemoveModelDropsIt(t *testing.T) {
 	cfgPath := removeModelFixture(t)
-	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "m1")
+	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "m1", nil)
 	if err != nil {
 		t.Fatalf("drop: %v", err)
 	}
@@ -719,7 +719,7 @@ func TestRemoveModelDropsIt(t *testing.T) {
 		t.Fatalf("the config holds %v, want [m2]", ids)
 	}
 	// The remaining config still validates.
-	cfg, err := loadEngineConfig(cfgPath)
+	cfg, err := loadEngineConfig(cfgPath, nil)
 	if err != nil {
 		t.Fatalf("the dropped config no longer loads: %v", err)
 	}
@@ -732,7 +732,7 @@ func TestRemoveModelDropsIt(t *testing.T) {
 // an error — the directive found nothing to drop.
 func TestRemoveModelAbsentIsANoOp(t *testing.T) {
 	cfgPath := removeModelFixture(t)
-	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "nope")
+	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "nope", nil)
 	if err != nil {
 		t.Fatalf("drop: %v", err)
 	}
@@ -762,7 +762,7 @@ func TestRemoveModelLastStays(t *testing.T) {
 }`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "only")
+	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "only", nil)
 	if err != nil {
 		t.Fatalf("drop: %v", err)
 	}
@@ -775,7 +775,7 @@ func TestRemoveModelLastStays(t *testing.T) {
 	if ids := readModelIDs(t, cfgPath); len(ids) != 1 || ids[0] != "only" {
 		t.Fatalf("the last-model config changed: %v", ids)
 	}
-	if _, err := loadEngineConfig(cfgPath); err != nil {
+	if _, err := loadEngineConfig(cfgPath, nil); err != nil {
 		t.Fatalf("the kept config no longer loads: %v", err)
 	}
 }

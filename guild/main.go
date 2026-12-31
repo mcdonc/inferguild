@@ -190,7 +190,7 @@ func daemonBoot(log *slog.Logger, opts *daemonOpts) daemonBootBits {
 		log.Error("guild: the node identity", "err", err)
 		return daemonBootBits{code: 1}
 	}
-	engCfg, err := loadEngineConfig(opts.enginePath)
+	engCfg, err := loadEngineConfig(opts.enginePath, log)
 	if err != nil {
 		log.Error("guild: the engine config", "err", err)
 		return daemonBootBits{code: 1}
@@ -346,7 +346,7 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		// outcome — dropped, kept, or failed — as one line.
 		DropModel: func(model string) (bool, string, error) {
 			return removeModelFromEngineConfig(
-				opts.enginePath, model,
+				opts.enginePath, model, log,
 			)
 		},
 		// The session consults the authority twice (#22): the

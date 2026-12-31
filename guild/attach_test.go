@@ -219,7 +219,7 @@ func TestAttachParallelFlagLands(t *testing.T) {
 	if code, errOut := e.run(t, "--parallel", "4"); code != 0 {
 		t.Fatalf("attach: exit %d: %s", code, errOut)
 	}
-	cfg, err := loadEngineConfig(filepath.Join(e.state, "engine.json"))
+	cfg, err := loadEngineConfig(filepath.Join(e.state, "engine.json"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
