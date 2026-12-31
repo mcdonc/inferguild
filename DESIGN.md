@@ -302,14 +302,14 @@ behind is the two-rung ladder (#536):
   sees it. The first design staked a byte guarantee here (#89: hash
   the weights in place, refuse a mismatch). #536 retired it: a
   determined adversary could hash the real weights and serve
-  something else, so the guarantee bought cost, not honesty, and
-  the ladder keeps the honest word instead.
+  something else. The guarantee bought cost, not honesty, and the
+  ladder keeps the honest word instead.
 - **The word check polices the claim (#147).** The founder blesses
   an entry with serving facts, and the daemon holds the signed
   entry: a config whose quant or context contradicts the entry
   refuses the model, the journal naming both words. Context is
-  exact match — the entry's number is the routing contract the
-  relay's token bands derive from, and a node serving a smaller
+  exact match. The entry's number is the routing contract the
+  relay's token bands derive from. A node serving a smaller
   window breaks the requests that number routes. A larger one
   contradicts the signed contract the same way. The honest paths
   are the entry's number in the config, or a corrected entry —
@@ -360,8 +360,8 @@ behind is the two-rung ladder (#536):
   reshaped by #540).** The founder's recurring act is the bless, not
   a hand edit of the Book of Rates, so the suggestion does the
   thinking. It reads the draft's declared parameter count times the
-  quant family's bits per parameter — or the stated serving-box VRAM
-  when the count is unstated — plus a cache allowance for the
+  quant family's bits per parameter, or the stated serving-box VRAM
+  when the count is unstated. It adds a cache allowance for the
   context window, and takes the smallest tier class whose VRAM band
   holds the total. A high-precision quant family climbs one class.
   The tier table carries each class's price column, so the
