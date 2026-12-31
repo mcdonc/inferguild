@@ -399,10 +399,11 @@ var schemaV20SQL string
 
 // schemaV21SQL is migration v21 (#538): the proposal's declared
 // facts — the parameter count and the serving-box VRAM the hall's
-// tier suggestion reads (#536). The row holds the member's word,
-// never a measurement the hall took: an old row reads as zero, the
-// honest unstated value. Frozen at release like every migration
-// text; schema.sql is the current shape this composes into.
+// tier suggestion will read (#536, once the hall lands it). The
+// row holds the member's word, never a measurement the hall took:
+// an old row reads as zero, the honest unstated value. Frozen at
+// release like every migration text; schema.sql is the current
+// shape this composes into.
 //
 //go:embed schema_v21.sql
 var schemaV21SQL string

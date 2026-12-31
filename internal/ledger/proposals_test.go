@@ -193,7 +193,7 @@ func TestProposalDeclaredFacts(t *testing.T) {
 		t.Fatalf("re-proposed vram: %v", err)
 	}
 	if reboxed.VRAMTotalMB != 98304 || replaced == nil ||
-		replaced.VRAMTotalMB != 49152 {
+		replaced.VRAMTotalMB != 49152 || replaced.Params != 7000000000 {
 		t.Fatalf("the vram change did not replace in place: %d vs %v",
 			reboxed.VRAMTotalMB, replaced.VRAMTotalMB)
 	}

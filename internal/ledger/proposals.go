@@ -53,8 +53,9 @@ const (
 // lifecycle. Files decodes to the proposal's own shape; the row
 // stores it as JSON. Reason is the deny's required word; empty on
 // approval. Params and VRAMTotalMB are the declared facts the
-// tier suggestion reads (#536): the member's word, zero when
-// unstated — the honest value, never a guess.
+// tier suggestion will read at approve time (#536, once the hall
+// lands it): the member's word, zero when unstated — the honest
+// value, never a guess.
 type ModelProposal struct {
 	ID          int64
 	Member      string
@@ -107,10 +108,11 @@ func proposalOf(r queries.ModelProposal) (ModelProposal, error) {
 // now stamps the row.
 //
 // params and vramTotalMB are the declared facts (#536) the tier
-// suggestion reads at approve time: the parameter count and the
-// serving-box VRAM, the member's word. Zero is the honest unstated
-// value; the daemon lane (#539) puts them on the frame and the
-// hall's intake passes them through.
+// suggestion will read at approve time, once the hall lands it:
+// the parameter count and the serving-box VRAM, the member's
+// word. Zero is the honest unstated value; the daemon lane (#539)
+// puts them on the frame and the hall's intake passes them
+// through.
 //
 // It answers the row it wrote and the row it replaced: the open
 // draft this write overwrote, or nil when the write opened the
@@ -162,10 +164,10 @@ func (s *Store) ProposeModel(
 			Container:   p.Container,
 			Quant:       p.Quant,
 			Context:     int64(p.Context),
-			Params:      int64(params),
-			VramTotalMb: int64(vramTotalMB),
 			Engine:      p.Engine,
 			Files:       string(b),
+			Params:      int64(params),
+			VramTotalMb: int64(vramTotalMB),
 			ProposedAt:  formatTS(now),
 		},
 	)
