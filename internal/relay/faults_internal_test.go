@@ -94,10 +94,7 @@ func TestPrettyModelSkipsEmptySegments(t *testing.T) {
 	}
 }
 
-func TestBenchOfNodeWithoutCapacity(t *testing.T) {
-	if got := benchOf(hub.Node{}, "m-q4"); got != 0 {
-		t.Fatalf("benchOf without capacity = %f, want 0", got)
-	}
+func TestNodeByIDFindsNothingInNil(t *testing.T) {
 	if _, ok := nodeByID(nil, "n_x"); ok {
 		t.Fatal("nodeByID found a node in nothing")
 	}

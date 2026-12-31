@@ -5,8 +5,8 @@
 // a node, and renders the node's stream.* events back to the client
 // as SSE — or one JSON body for stream:false (the same events,
 // buffered). job.cancel goes to the node when the client walks away;
-// job.reject reroutes once, and a node that routinely rejects sinks
-// behind the steady in the routing order (#276); a dead connection
+// job.reject reroutes once, and the log line prints the reject
+// ratio (the routine flag, #276); a dead connection
 // fails the client stream (§1.4: jobs in flight on a dead connection
 // are abandoned).
 //
@@ -96,20 +96,6 @@ type Reliability interface {
 	// session, so a reconnect's churn counts. The tracker closes
 	// the node's advertisement era and banks its elapsed time.
 	Disconnected(nodeID string)
-}
-
-// PlacementWeigher is #269's read of the commitment tracker
-// (#270): the per-node weights interactive placement weighs
-// alongside the ad's bench. *reliability.Tracker satisfies it;
-// tests hand a fake. The weights are in [0,1]: 1.0 for a node
-// that keeps its promises, and 1.0 for a node with no evidence
-// either way — unproven is neutral, not untrustworthy. The
-// returned map is a snapshot: callers must not mutate it, and
-// implementations must not mutate a returned map in place.
-type PlacementWeigher interface {
-	// PlacementWeights returns one weight per node id, keyed by
-	// node id. A node missing from the map weighs neutral.
-	PlacementWeights() map[string]float64
 }
 
 // eventBuffer bounds one job's relay queue. Deltas pile up when the
@@ -218,16 +204,6 @@ type Config struct {
 	// no tracker wired, nothing recorded — the measure's other
 	// feeds (the hub's ads and session ends) run regardless.
 	Reliability Reliability
-
-	// Placement is the commitment tracker's placement read
-	// (#269): the per-node weights the fresh pick applies to the
-	// ad's bench, so a flappy node's advertised capacity counts
-	// at a discount. The tracker that feeds Reliability satisfies
-	// this too, and the guildhall wires the same object to both;
-	// tests hand a fake. nil means no tracker is wired and every
-	// node weighs neutral — the bench orders alone, the pre-#269
-	// shape.
-	Placement PlacementWeigher
 
 	// Count is the gateway's token counter (#33) — the metering
 	// authority's measure. Default: ApproxCounter (one token per

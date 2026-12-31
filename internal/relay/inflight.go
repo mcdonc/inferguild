@@ -154,7 +154,7 @@ func (r *Relay) onFrame(nodeID string, m protocol.Message) {
 	// #276's confession: a reject for a job the node had not
 	// finished is the node's own word that its ad raced its
 	// capacity — the cheapest signal in the system, filed into the
-	// rolling ratio the fresh pick weighs. A reject after a done is
+	// rolling ratio this log line prints. A reject after a done is
 	// late garbage: the job is served, and a receipt is a receipt.
 	if rej, ok := m.(*protocol.JobReject); ok && !j.served.Load() {
 		ratio, concluded, routine := r.rej.reject(nodeID)

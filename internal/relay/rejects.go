@@ -5,23 +5,25 @@ import (
 	"time"
 )
 
-// The reject deprioritizer (#276): job.reject is the node's own
+// The reject ratio (#276): job.reject is the node's own
 // confession that its capacity ad raced its own capacity — the ad
 // invited the job, then the node refused it. §5: "A node that
 // routinely rejects is deprioritized — routing policy, not
 // protocol." The protocol half shipped (the reject reroutes the
-// job); this is the routing half: a rolling reject ratio per node,
-// fed by the JobReject frames the relay already sees, weighed into
-// the fresh-pick scan's candidate order.
+// job). The routing half went with #537's simplified pick: the
+// scan reads the id order and nothing sinks anyone. What stays is
+// the measure — a rolling reject ratio per node, fed by the
+// JobReject frames the relay already sees, read by the log line
+// the job's terminal frame prints.
 //
 // Distinct from #270's commitment tracker, which measures broken
 // promises — capacity advertised that was not offered, jobs the
 // node's session end cut. This measures the node volunteering that
 // it overstated: job.reject is the honest confession the ad raced
-// its own capacity, the cheapest signal in the system, and the
-// router used to ignore it — a reject rerouted the request once,
-// and the rejecting node kept its place at the front of the scan,
-// so the next request raced it again.
+// its own capacity, the cheapest signal in the system. It is an
+// operator's signal now, not a routing input: a low-id rejecter
+// still leads every fresh pick, the reroute carries each refused
+// job, and the ratio's log line is where the pattern shows.
 //
 // The measure, per node, over a rolling window:
 //
@@ -33,18 +35,17 @@ import (
 //   - The reject ratio: the share of the concluded jobs that were
 //     rejects.
 //
-// The ratio orders, it never excludes (§5's deprioritize): a node
-// whose concluded jobs reject at half or more, with enough of them
-// to judge, sinks behind the steady ones in the fresh-pick scan —
-// the bench still orders within each group — and never leaves the
-// registry. The signal fades on the window, the reliability
-// measure's own posture: a node that fixed its parallel or
-// finished loading serves its way back, and a node left idle ages
-// its confessions out and returns unjudged.
+// The ratio reports, it never excludes: a node whose concluded
+// jobs reject at half or more, with enough of them to judge,
+// reads routine in the log line, and its place in the scan is the
+// id order like every node's. The signal fades on the window, the
+// reliability measure's own posture: a node that fixed its parallel
+// or finished loading serves its way back, and a node left idle
+// ages its confessions out and returns unjudged.
 //
-// Hysteresis before deprioritizing, the admission gate's own
-// posture (#62): fewer concluded jobs than the floor, whatever the
-// ratio, is not a verdict — a cold node that races its first job
+// Hysteresis before the routine flag reads, the admission gate's
+// own posture (#62): fewer concluded jobs than the floor, whatever
+// the ratio, is not a verdict — a cold node that races its first job
 // is not a routine rejecter yet.
 //
 // Constants, not config — the same posture as the admission
@@ -65,11 +66,11 @@ const (
 	// jobs than this, whatever the ratio, is not a verdict.
 	rejectMinSamples = 3
 
-	// rejectRoutineRatio is the deprioritizing share: a node whose
+	// rejectRoutineRatio is the routine share: a node whose
 	// concluded jobs reject at this share or more, with enough of
-	// them to judge, is a routine rejecter and sinks behind the
-	// steady ones. Half is routine: a node that refuses half of
-	// what it takes is not serving its ad.
+	// them to judge, reads routine in the log line. Half is
+	// routine: a node that refuses half of what it takes is not
+	// serving its ad.
 	rejectRoutineRatio = 0.5
 )
 
@@ -81,10 +82,9 @@ type rejectVerdict struct {
 	rejected bool
 }
 
-// rejects is the rolling reject record the scan reads (#276): per
-// node, a small recent ring of concluded-job verdicts. Record
-// happens at the job's terminal frame in onFrame; routineSet is
-// read inside pickNode, where the scan orders its candidates.
+// rejects is the rolling reject record the log line reads (#276):
+// per node, a small recent ring of concluded-job verdicts. Record
+// and read both happen at the job's terminal frame in onFrame.
 type rejects struct {
 	mu       sync.Mutex
 	now      func() time.Time
@@ -111,8 +111,10 @@ func (t *rejects) served(
 // and reports the node's verdict shape. One clock reading stamps
 // the verdict and cuts the prune, so the fresh verdict's own feed
 // can never empty the ring — the stamp is never before the cut it
-// is judged against. The map's dead cells go away on the next
-// routineSet.
+// is judged against. The ring's stale verdicts go away on the
+// node's next verdict, the same prune. A node that never verdicts
+// again keeps its last ring: the cap bounds it, and a restart
+// starts the map over.
 func (t *rejects) file(
 	nodeID string,
 	rejected bool,
@@ -128,41 +130,17 @@ func (t *rejects) file(
 	return t.shapeAtLocked(nodeID, now)
 }
 
-func (t *rejects) routineSet() map[string]bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	out := make(map[string]bool)
-	for id := range t.verdicts {
-		if _, _, routine := t.shapeLocked(id); routine {
-			out[id] = true
-		}
-	}
-	return out
-}
-
-// shapeLocked reports one node's verdict shape, taking its own
-// clock reading — the fade's cut. routineSet's path; file judges
-// against the reading it stamped with, via shapeAtLocked.
-func (t *rejects) shapeLocked(
-	nodeID string,
-) (ratio float64, concluded int, routine bool) {
-	return t.shapeAtLocked(nodeID, t.now())
-}
-
 // shapeAtLocked reports one node's verdict shape against a given
 // clock reading: the reject ratio over its recent ring, the
 // concluded count, and whether the node is a routine rejecter.
 // Under the hysteresis floor the ratio reads zero — not judged is
-// not rejecting. t.mu must be held.
+// not rejecting. The ring always holds the verdict that stamped
+// the reading, so it is never empty here. t.mu must be held.
 func (t *rejects) shapeAtLocked(
 	nodeID string,
 	now time.Time,
 ) (ratio float64, concluded int, routine bool) {
 	v := pruneRejects(t.verdicts[nodeID], now)
-	if len(v) == 0 {
-		delete(t.verdicts, nodeID)
-		return 0, 0, false
-	}
 	t.verdicts[nodeID] = v
 	if len(v) < rejectMinSamples {
 		return 0, len(v), false
