@@ -62,7 +62,7 @@ echo '{}' > "$tmp/member-tokens.json"
 echo '{}' > "$tmp/api-keys.json"
 "$tmp/guildhall" --addr "$addr" --node-tokens "$tmp/node-tokens.json" \
   --member-tokens "$tmp/member-tokens.json" --api-keys "$tmp/api-keys.json" \
-  --ledger "$tmp/ledger.db" \
+  --ledger "$tmp/ledger.db" --founder demo \
   --release-dir "$rel" &> "$tmp/guildhall.log" &
 gh=$!
 up=""
@@ -199,9 +199,9 @@ echo "release-lane: docs/getting-an-invite.md's fences run as written (#404)" >&
 # one-liner in a scratch dir (it unpacks into the cwd), the
 # checked fence pass and tamper with a planted binary, the same
 # paste-safety properties JOINING's block carries. The one-liner
-# is also pinned char-for-char against the front page's served
-# line (origin substituted): signup_test.go pins the joined
-# page's line, and nothing else holds the docs copy to it.
+# is also pinned char-for-char against the joined page's served
+# line (#519 — 4811fbe moved the line off the front door), and
+# the lane is the only thing that holds the docs copy to it.
 awk '/^```/{if(f&&buf~/tar -xz guild/&&!done){printf "%s",buf; done=1} f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
   docs/getting-an-invite.md > "$tmp/docs-oneliner"
 grep -q "release/guild-" "$tmp/docs-oneliner" \
@@ -213,9 +213,29 @@ dod="$tmp/docs-one-dir"; rm -rf "$dod"; mkdir -p "$dod"
   || fail "the docs one-liner failed on a good set: $(cat "$tmp/docs-oneliner")"
 test -x "$dod/guild" \
   || fail "the docs one-liner extracted no binary"
-curl -fsSL "http://$addr/" | sed 's/<[^>]*>//g' | grep '^curl -fsSL' \
+# The fetch line rides the joined page now (#519): the lane runs
+# the join itself — the founder's token drafts an invitation, the
+# form POST answers with the outcome page, and the line is pulled
+# from its <pre>. The template stamps the shell metacharacters
+# with HTML entities, so the extraction unescapes them before the
+# char-for-char diff against the docs one-liner (origin
+# substituted).
+demo_mtok=$("$tmp/guildhall" token issue --member demo --ledger "$tmp/ledger.db")
+GUILD_TOKEN="$demo_mtok" "$tmp/daemon" invite draft \
+  --to cy@example.com --name cy --reason "release-channel lane" \
+  --hall "http://$addr" >"$tmp/invite.out" 2>"$tmp/invite.err" \
+  || fail "the founder's draft refused: $(cat "$tmp/invite.err")"
+code=$(grep -o 'inv_[A-Z2-9]\{10\}' "$tmp/invite.out" | head -1) \
+  || fail "the minted invitation carried no code"
+joined=$(curl -fsSL -H 'Accept: text/html' -X POST \
+  "http://$addr/signup/$code" --data 'name=cy&agree=yes') \
+  || fail "the signup POST refused: $joined"
+sed 's/<[^>]*>//g' <<<"$joined" \
+  | grep '^curl -fsSL' \
+  | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e "s/&#39;/'/g" \
+        -e 's/&#34;/"/g' -e 's/&amp;/\&/g' \
   > "$tmp/served-oneliner" \
-  || fail "the front page serves no fetch line"
+  || fail "the joined page serves no fetch line"
 sed "s|http://$addr|https://guildhall.example|" "$tmp/served-oneliner" \
   > "$tmp/served-oneliner-docs"
 diff -u "$tmp/served-oneliner-docs" "$tmp/docs-oneliner" \
@@ -265,7 +285,6 @@ curl -fsSL "http://$addr/release/guild-linux-amd64.tar.gz" \
 test -x "$inst/usr/local/bin/guild" || fail "the fetched binary did not land"
 ( cd "$dl" && sha256sum -c SHA256SUMS > /dev/null ) \
   || fail "the fetched set does not match the sums"
-demo_mtok=$("$tmp/guildhall" token issue --member demo --ledger "$tmp/ledger.db")
 GUILD_TOKEN="$demo_mtok" "$inst/usr/local/bin/guild" attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --container gguf --path dev/weights \
