@@ -210,7 +210,7 @@ func intakeOne(
 	// once per arrival (#523): a re-send that replaced an identical
 	// standing draft is the member's same word arriving again, and
 	// the founder hears it once. A fresh draft, or a re-send whose
-	// bytes changed, rings it.
+	// declared facts changed, rings it.
 	if replaced == nil || draftChanged(replaced, &written) {
 		fm.proposed(member, nodeID, p)
 	}
@@ -774,8 +774,11 @@ func SuggestTierPrice(
 // tier table keeps — not every 14B is GQA, and the allowance must
 // hold the fat-KV shapes a parameter count cannot see. At the
 // DESIGN anchor's shape, a 14B-q4 at a 32k window, it adds 8 GiB
-// of cache to the 7 GiB the declared params read; the founder's
-// override stays the fine placement.
+// of cache to the 7 GiB the declared params read; that 15 GiB
+// need lands at t2's ceiling, one class under the anchor's old
+// t3 — the measured-file weights read carried more than the
+// params read does, and the founder's override stays the fine
+// placement.
 const kvAllowanceBytesPerToken = 262144 // 0.25 MiB per context token
 
 // The derivation's input bounds. The wire's validation asks only
@@ -820,19 +823,26 @@ func tierNeedMiB(quant string, context, params, vramMiB int) int64 {
 
 // quantBitsPerParam maps a quant label's family to the bits one
 // parameter of its weights occupies. The q families name their own
-// width — the digit after the q ("q4_k_m", "iq3_xs") — and the
-// floating-point families store 16. Anything unrecognized reads as
-// the q4 family's 4, the label most drafts carry and the honest
-// floor for the unknown.
+// width — the digit after the q ("q4_k_m", "iq3_xs", "iq1_s") —
+// the fp4 and fp8 families store 4 and 8, and the 16-bit
+// floating-point families (fp16, bf16, float) store 16. Anything
+// unrecognized reads as the q4 family's 4, the label most drafts
+// carry and the honest floor for the unknown.
 func quantBitsPerParam(quant string) int64 {
 	q := strings.ToLower(quant)
+	if strings.Contains(q, "fp4") {
+		return 4
+	}
+	if strings.Contains(q, "fp8") {
+		return 8
+	}
 	for _, prefix := range []string{"fp", "bf", "f16", "float"} {
 		if strings.Contains(q, prefix) {
 			return 16
 		}
 	}
 	for i := 0; i+1 < len(q); i++ {
-		if q[i] == 'q' && q[i+1] >= '2' && q[i+1] <= '8' {
+		if q[i] == 'q' && q[i+1] >= '1' && q[i+1] <= '8' {
 			return int64(q[i+1] - '0')
 		}
 	}

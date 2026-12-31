@@ -123,7 +123,10 @@ type Config struct {
 	// never this frame's. nil: the frame is touched and dropped (a
 	// guildhall holding no proposal queue). Read straight from
 	// Config, set once at New, and called on the session's read
-	// goroutine: it must not block.
+	// goroutine: it must not block. The frame is the callback's
+	// once dispatched — each frame decodes into a fresh value and
+	// the session never reads it again, so the callee may keep or
+	// mutate it.
 	OnProposal func(nodeID string, msg *protocol.ModelPropose)
 
 	// OnNodeDown is called once for every session that ended after

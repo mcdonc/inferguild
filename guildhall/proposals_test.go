@@ -405,7 +405,7 @@ func TestQueueShowsCollision(t *testing.T) {
 		t.Fatalf("queue holds %d drafts, want 2", len(views))
 	}
 	for i := range views {
-		if len(views[i].Conflicts) < 2 {
+		if len(views[i].Conflicts) != 2 {
 			t.Fatalf("draft %s does not see both conflicts: %+v",
 				views[i].Member, views[i])
 		}
@@ -596,8 +596,12 @@ func TestQuantBitsPerParam(t *testing.T) {
 		quant string
 		want  int64
 	}{
-		{"q4_k_m", 4}, {"q8_0", 8}, {"iq3_xs", 3},
+		{"q4_k_m", 4}, {"q8_0", 8}, {"iq3_xs", 3}, {"iq1_s", 1},
 		{"fp16", 16}, {"bf16", 16},
+		// The fp4 and fp8 families store their own width — nvfp4
+		// is a blessed container format, mxfp4 and fp8 real labels
+		// a member's --quant can carry (#546 review).
+		{"nvfp4", 4}, {"mxfp4", 4}, {"fp8", 8},
 		{"exl3-v3", 4}, // unrecognized: the q4 floor
 	} {
 		if got := quantBitsPerParam(tc.quant); got != tc.want {
@@ -655,6 +659,14 @@ func TestSuggestTierPrice(t *testing.T) {
 				tc.quant, tc.context/1024, tier, price,
 				tc.wantTier, tc.wantIn, tc.wantOut)
 		}
+	}
+
+	// A 20B-mxfp4 at 32k: the fp4 family reads 4 bits, so the
+	// weights are 10 GiB and the 16 GiB total lands in t3 — the
+	// high-precision climb lifts it to t4 at t3's column doubled.
+	tier, price = SuggestTierPrice("mxfp4", 32768, 20000000000, 0)
+	if tier != "t4" || price.InPer1k != 6 || price.OutPer1k != 12 {
+		t.Fatalf("20B-mxfp4 suggests %s %+v, want t4 6:12", tier, price)
 	}
 
 	// A 120B-q4 and its q8 sibling at a 128k window: the top of
