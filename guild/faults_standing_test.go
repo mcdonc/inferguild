@@ -26,21 +26,12 @@ func TestStandingNodeIDFaults(t *testing.T) {
 	}
 }
 
-// A root that cannot be walked: WalkDir answers the error and the
-// walk stops with what it had.
-func TestWalkDirsUnwalkableRoot(t *testing.T) {
-	dirs, truncated := walkDirs("/nonexistent-walk-root", 2, 10)
-	if len(dirs) != 0 || truncated {
-		t.Errorf("dirs = %v, truncated = %v", dirs, truncated)
-	}
-}
-
 // A config whose pause drain is negative: the boot path's own
 // validation refuses it before the write.
 func TestRepointEngineURLRefusesBadDrain(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "engine.json")
 	cfg := `{"identity":"llama","url":"http://127.0.0.1:9099",` +
-		`"models":[{"id":"m","container":"gguf","path":"/models",` +
+		`"models":[{"id":"m","quant":"q4","context":8,` +
 		`"url":"http://127.0.0.1:9099"}],"pause_drain_s":-1}`
 	if err := os.WriteFile(path, []byte(cfg), 0644); err != nil {
 		t.Fatal(err)

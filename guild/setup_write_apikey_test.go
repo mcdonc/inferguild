@@ -14,9 +14,7 @@ import (
 func TestSetupWriteRecordsAPIKeyEnv(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.apiKeyEnv = "LLAMA_KEY"
 	}))
 	cfg := bootCheck(t, cfgPath)
@@ -26,9 +24,7 @@ func TestSetupWriteRecordsAPIKeyEnv(t *testing.T) {
 
 	// A later write that names no key leaves the standing one in
 	// place: the flag is an act of setting, not of clearing.
-	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
-	}))
+	mustWrite(t, writeInputFor(state, cfgPath, nil))
 	cfg = bootCheck(t, cfgPath)
 	if cfg.APIKey != "$LLAMA_KEY" {
 		t.Fatalf("api_key after a keyless write = %q, want it kept", cfg.APIKey)
@@ -42,9 +38,7 @@ func TestSetupWriteRecordsAPIKeyEnv(t *testing.T) {
 func TestSetupWriteWarnsWhenKeyVarUnset(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.apiKeyEnv = "GUILD_TEST_NEVER_SET"
 	}))
 	var warned bool
@@ -65,7 +59,6 @@ func TestSetupWriteWarnsWhenKeyVarUnset(t *testing.T) {
 	// The variable set in this shell: no warning.
 	t.Setenv("GUILD_TEST_KEY_HERE", "sk-here")
 	res = mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.apiKeyEnv = "GUILD_TEST_KEY_HERE"
 	}))
 	for _, w := range res.Warnings {
@@ -77,7 +70,6 @@ func TestSetupWriteWarnsWhenKeyVarUnset(t *testing.T) {
 	// The variable set but empty: the warning says which.
 	t.Setenv("GUILD_TEST_KEY_EMPTY", "")
 	res = mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.apiKeyEnv = "GUILD_TEST_KEY_EMPTY"
 	}))
 	var warnedEmpty bool
@@ -104,7 +96,6 @@ func TestRepointRecordsAPIKeyEnv(t *testing.T) {
   "url": "http://old:8000",
   "models": [
     {"id": "m1", "url": "http://own:8500",
-     "container": "gguf", "path": "/w",
      "quant": "q4", "context": 8}
   ]
 }`), 0o644); err != nil {
@@ -131,13 +122,11 @@ func TestSetupWriteRefusesKeyConflictOnOneURL(t *testing.T) {
 	t.Setenv("GUILD_TEST_NEWKEY", "sk-new")
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	if err := os.WriteFile(cfgPath, []byte(`{
   "identity": "llama.cpp b6322",
   "url": "http://127.0.0.1:8000",
   "models": [
     {"id": "old-model", "api_key": "sk-old",
-     "container": "gguf", "path": "/w",
      "quant": "q4", "context": 8}
   ]
 }`), 0o644); err != nil {
@@ -145,7 +134,6 @@ func TestSetupWriteRefusesKeyConflictOnOneURL(t *testing.T) {
 	}
 	_, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.id = "new-model"
-		in.path = dir
 		in.apiKeyEnv = "GUILD_TEST_NEWKEY"
 	}))
 	if err == nil || !strings.Contains(err.Error(), "one url, one key") {
@@ -165,16 +153,13 @@ func TestSetupWriteKeyConflictNotMaskedByUnresolvableKey(t *testing.T) {
 	t.Setenv("GUILD_TEST_NEWKEY", "sk-new")
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	if err := os.WriteFile(cfgPath, []byte(`{
   "identity": "llama.cpp b6322",
   "url": "http://127.0.0.1:8000",
   "models": [
     {"id": "old-model", "api_key": "sk-old",
-     "container": "gguf", "path": "/w",
      "quant": "q4", "context": 8},
     {"id": "mask-model", "api_key": "$GUILD_TEST_MASK_NEVER_SET",
-     "container": "gguf", "path": "/w2",
      "quant": "q4", "context": 8}
   ]
 }`), 0o644); err != nil {
@@ -182,7 +167,6 @@ func TestSetupWriteKeyConflictNotMaskedByUnresolvableKey(t *testing.T) {
 	}
 	_, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.id = "new-model"
-		in.path = dir
 		in.apiKeyEnv = "GUILD_TEST_NEWKEY"
 	}))
 	if err == nil ||
@@ -201,13 +185,11 @@ func TestSetupWriteKeyConflictNotMaskedByUnresolvableKey(t *testing.T) {
 func TestSetupWriteKeyConflictSkippedWhenVarUnset(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	if err := os.WriteFile(cfgPath, []byte(`{
   "identity": "llama.cpp b6322",
   "url": "http://127.0.0.1:8000",
   "models": [
     {"id": "old-model", "api_key": "sk-old",
-     "container": "gguf", "path": "/w",
      "quant": "q4", "context": 8}
   ]
 }`), 0o644); err != nil {
@@ -215,7 +197,6 @@ func TestSetupWriteKeyConflictSkippedWhenVarUnset(t *testing.T) {
 	}
 	res, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.id = "new-model"
-		in.path = dir
 		in.apiKeyEnv = "GUILD_TEST_WRITE_NEVER_SET"
 	}))
 	if err != nil {
@@ -242,13 +223,11 @@ func TestSetupWriteKeyConflictSkippedWhenVarUnset(t *testing.T) {
 func TestSetupWriteRefusesHostlessURL(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	if err := os.WriteFile(cfgPath, []byte(`{
   "identity": "llama.cpp b6322",
   "url": "http://127.0.0.1:8000",
   "models": [
     {"id": "hostless-model", "url": "/",
-     "container": "gguf", "path": "/w",
      "quant": "q4", "context": 8}
   ]
 }`), 0o644); err != nil {
@@ -256,7 +235,6 @@ func TestSetupWriteRefusesHostlessURL(t *testing.T) {
 	}
 	_, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.id = "new-model"
-		in.path = dir
 	}))
 	if err == nil || !strings.Contains(err.Error(), "names no host") {
 		t.Fatalf("err = %v, want the no-host refusal", err)

@@ -5,12 +5,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/pem"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"os"
@@ -170,8 +167,7 @@ func TestLoadEngineConfig(t *testing.T) {
 	dir := t.TempDir()
 	valid := filepath.Join(dir, "engine.json")
 	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081",` +
-		`"parallel":2,"models":[{"id":"m","container":"gguf",` +
-		`"path":"/srv/models/m","quant":"q4_0","context":8192}]}`
+		`"parallel":2,"models":[{"id":"m","quant":"q4_0","context":8192}]}`
 	if err := os.WriteFile(valid, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -190,8 +186,8 @@ func TestLoadEngineConfig(t *testing.T) {
 	if err := os.WriteFile(
 		attach,
 		[]byte(`{"identity":"attached engine","url":"http://127.0.0.1:8000",`+
-			`"parallel":4,"models":[{"id":"qwen3-32b","container":"gguf",`+
-			`"path":"/srv/models/qwen3-32b","quant":"q4_k_m","context":32768}]}`),
+			`"parallel":4,"models":[{"id":"qwen3-32b","quant":"q4_k_m",`+
+			`"context":32768,"params":32}]}`),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
@@ -205,14 +201,19 @@ func TestLoadEngineConfig(t *testing.T) {
 	}
 	locs := modelLocations(attachCfg)
 	if len(locs) != 1 ||
-		locs[0].Container != "gguf" ||
-		locs[0].Base != "/srv/models/qwen3-32b" ||
+		locs[0].ID != "qwen3-32b" ||
 		locs[0].Quant != "q4_k_m" ||
 		locs[0].Context != 32768 {
 		t.Errorf(
-			"modelLocations(attach) = %+v, want the container, the directory, "+
-				"and the claimed words carried to the gates",
+			"modelLocations(attach) = %+v, want the id and the claimed words "+
+				"carried to the gates",
 			locs,
+		)
+	}
+	if attachCfg.Models[0].Params != 32 {
+		t.Errorf(
+			"params = %d, want the declared fact carried to the proposal lane",
+			attachCfg.Models[0].Params,
 		)
 	}
 
@@ -220,9 +221,8 @@ func TestLoadEngineConfig(t *testing.T) {
 	if err := os.WriteFile(
 		radiance,
 		[]byte(`{"identity":"radiance 1.4","url":"http://127.0.0.1:8000",`+
-			`"models":[{"id":"qwen3-32b","container":"rad",`+
-			`"path":"/srv/models/qwen3-32b"},{"id":"gpt-oss-20b",`+
-			`"container":"rad","path":"/srv/models/gpt-oss-20b"}]}`),
+			`"models":[{"id":"qwen3-32b","quant":"q4_k_m","context":32768},`+
+			`{"id":"gpt-oss-20b","quant":"q4_k_m","context":32768}]}`),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
@@ -231,10 +231,17 @@ func TestLoadEngineConfig(t *testing.T) {
 	if err := os.WriteFile(
 		vllm,
 		[]byte(`{"identity":"vllm 0.8","models":[{"id":"qwen3-32b",`+
-			`"url":"http://127.0.0.1:8000","container":"safetensors",`+
-			`"path":"/srv/models/qwen3-32b"},{"id":"llama-3.3-70b",`+
-			`"url":"http://127.0.0.1:8001","container":"safetensors",`+
-			`"path":"/srv/models/llama-3.3-70b"}]}`),
+			`"url":"http://127.0.0.1:8000","quant":"q4_k_m","context":32768},`+
+			`{"id":"llama-3.3-70b","url":"http://127.0.0.1:8001",`+
+			`"quant":"q4_k_m","context":32768}]}`),
+		0o644,
+	); err != nil {
+		t.Fatal(err)
+	}
+	idOnly := filepath.Join(dir, "idonly.json")
+	if err := os.WriteFile(
+		idOnly,
+		[]byte(`{"identity":"x","url":"http://x","models":[{"id":"m"}]}`),
 		0o644,
 	); err != nil {
 		t.Fatal(err)
@@ -242,34 +249,11 @@ func TestLoadEngineConfig(t *testing.T) {
 	for name, path := range map[string]string{
 		"radiance shape": radiance,
 		"vllm shape":     vllm,
+		"id-only attach": idOnly,
 	} {
 		if _, err := loadEngineConfig(path); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-	}
-
-	container := filepath.Join(dir, "container.json")
-	if err := os.WriteFile(
-		container,
-		[]byte(`{"identity":"vllm 0.8","models":[{"id":"qwen3-32b",`+
-			`"url":"http://127.0.0.1:8000","container":"safetensors",`+
-			`"path":"/home/m/.cache/hf/snapshots/8dcd"}]}`),
-		0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
-	containerCfg, err := loadEngineConfig(container)
-	if err != nil {
-		t.Fatalf("container config: %v", err)
-	}
-	locs = modelLocations(containerCfg)
-	if len(locs) != 1 || locs[0].Container != "safetensors" ||
-		locs[0].Base != "/home/m/.cache/hf/snapshots/8dcd" {
-		t.Errorf(
-			"modelLocations(container) = %+v, want the container and directory "+
-				"carried to the hash lane",
-			locs,
-		)
 	}
 
 	for name, body := range map[string]string{
@@ -287,17 +271,16 @@ func TestLoadEngineConfig(t *testing.T) {
 			`"models":[{"id":"m"},{"id":"m"}]}`,
 		"map hole": `{"identity":"x","models":[{"id":"a",` +
 			`"url":"http://a"},{"id":"b"}]}`,
-		"id-only attach": `{"identity":"x","url":"http://x",` +
-			`"models":[{"id":"m"}]}`,
-		"path without container": `{"identity":"x","url":"http://x",` +
-			`"models":[{"id":"m","path":"/w"}]}`,
-		"container without path": `{"identity":"x","url":"http://x",` +
+		"a container": `{"identity":"x","url":"http://x",` +
 			`"models":[{"id":"m","container":"safetensors"}]}`,
-		"unknown container": `{"identity":"x","url":"http://x",` +
-			`"models":[{"id":"m","path":"/w","container":"onnx"}]}`,
+		"a path": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m","path":"/w"}]}`,
+		"a file": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m","file":"m.gguf"}]}`,
 		"negative context": `{"identity":"x","url":"http://x",` +
-			`"models":[{"id":"m","container":"gguf","path":"/w",` +
-			`"context":-1}]}`,
+			`"models":[{"id":"m","context":-1}]}`,
+		"negative params": `{"identity":"x","url":"http://x",` +
+			`"models":[{"id":"m","params":-1}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(dir, "bad.json")
@@ -323,32 +306,18 @@ type fakeDrainer struct {
 
 func (f *fakeDrainer) Drain() { f.drained <- struct{}{} }
 
-func TestLoadEngineConfigFileFact(t *testing.T) {
+func TestLoadEngineConfigRefusesFileField(t *testing.T) {
 	dir := t.TempDir()
-	write := func(file string) string {
-		p := filepath.Join(dir, "engine.json")
-		body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081",` +
-			`"models":[{"id":"m","container":"gguf",` +
-			`"path":"/srv/models/m","file":"` + file +
-			`","quant":"q4_0","context":8192}]}`
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return p
+	p := filepath.Join(dir, "engine.json")
+	body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081",` +
+		`"models":[{"id":"m","file":"model.gguf",` +
+		`"quant":"q4_0","context":8192}]}`
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	cfg, err := loadEngineConfig(write("model.gguf"))
-	if err != nil {
-		t.Fatalf("a bare file name refused: %v", err)
-	}
-	if cfg.Models[0].File != "model.gguf" {
-		t.Fatalf("file fact lost: %+v", cfg.Models[0])
-	}
-	for _, bad := range []string{
-		"sub/model.gguf", "../model.gguf", "..", ".", `a\\b.gguf`,
-	} {
-		if _, err := loadEngineConfig(write(bad)); err == nil {
-			t.Errorf("file %q booted, want a refusal", bad)
-		}
+	_, err := loadEngineConfig(p)
+	if err == nil || !strings.Contains(err.Error(), "no longer hashes") {
+		t.Fatalf("a file field booted, want the merged-lane refusal: %v", err)
 	}
 }
 
@@ -435,36 +404,13 @@ func TestVerifierConfigWiring(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap := filepath.Join(dir, "snapshot")
-	if err := os.Mkdir(snap, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	weights := []byte("the member's own weights — the hash is the verdict")
-	file := filepath.Join(snap, "model.gguf")
-	if err := os.WriteFile(file, weights, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(weights)
-	sha := hex.EncodeToString(sum[:])
 	entry := protocol.ModelEntry{
 		ID: "m", Quant: "q4_0", Context: 8192, TierMin: "t1",
-		Files: []protocol.ModelFile{{
-			Name: "model.gguf", SHA256: sha, Bytes: int64(len(weights)),
-			URL: "https://guildhall.example/w/model.gguf",
-		}},
-		Artifacts: []protocol.ArtifactSet{
-			{Format: "gguf", Files: []protocol.ModelFile{
-				{Name: "model.gguf", SHA256: sha, Bytes: int64(len(weights))},
-			}},
-		},
 	}
 
 	cfgPath := filepath.Join(dir, "engine.json")
-	body := fmt.Sprintf(
-		`{"identity":"vllm 0.8","models":[{"id":"m",`+
-			`"url":"http://127.0.0.1:8000","container":"gguf","path":%q}]}`,
-		snap,
-	)
+	body := `{"identity":"vllm 0.8","models":[{"id":"m",` +
+		`"url":"http://127.0.0.1:8000","quant":"q4_0","context":8192}]}`
 	if err := os.WriteFile(cfgPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -475,69 +421,53 @@ func TestVerifierConfigWiring(t *testing.T) {
 	vcfg := verifierConfig(
 		cfg,
 		keyPath,
-		filepath.Join(dir, "verify-stamps.json"),
 		slog.New(slog.DiscardHandler),
 	)
 
-	accept := func(t *testing.T, store *verify.Store) {
-		t.Helper()
-		signed, err := catalog.Sign(
-			catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},
-			priv,
-		)
-		if err != nil {
-			t.Fatalf("catalog.Sign: %v", err)
-		}
-		passes := store.Passes()
-		if err := store.SetCatalog(
-			signed.Version,
-			signed.Catalog,
-			signed.Signature,
-		); err != nil {
-			t.Fatalf("SetCatalog: %v", err)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		if !store.WaitPass(ctx, passes) {
-			t.Fatal("the verification pass never landed")
-		}
+	signed, err := catalog.Sign(
+		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},
+		priv,
+	)
+	if err != nil {
+		t.Fatalf("catalog.Sign: %v", err)
 	}
 
 	store, err := verify.New(vcfg)
 	if err != nil {
 		t.Fatalf("verify.New: %v", err)
 	}
-	accept(t, store)
+	if err := store.SetCatalog(
+		signed.Version, signed.Catalog, signed.Signature,
+	); err != nil {
+		t.Fatalf("SetCatalog: %v", err)
+	}
 	digest, assurance, ok := store.Verified("m")
-	if !ok || assurance != protocol.AssuranceHashVerified {
+	if !ok || assurance != protocol.AssuranceDeclared || digest != "" {
 		t.Fatalf(
-			"the map-shaped attach store did not verify hash-verified (ok=%v "+
-				"assurance=%q)",
-			ok,
-			assurance,
+			"the map-shaped attach store verified (%q, %q, %v), want "+
+				"(\"\", declared, true)",
+			digest, assurance, ok,
 		)
 	}
-	if want, _ := catalog.FilesDigest(entry.Artifacts[0].Files); digest != want {
-		t.Errorf("digest = %q, want the container set's %q", digest, want)
-	}
 
-	if err := os.Remove(file); err != nil {
-		t.Fatal(err)
-	}
-	store, err = verify.New(
-		verifierConfig(
-			cfg,
-			keyPath,
-			filepath.Join(dir, "verify-stamps.json"),
-			slog.New(slog.DiscardHandler),
-		),
+	// A word contradiction refuses: the model does not serve.
+	contradicting := []protocol.ModelEntry{{
+		ID: "m", Quant: "q8_0", Context: 8192, TierMin: "t1",
+	}}
+	resigned, err := catalog.Sign(
+		catalog.Document{Version: 2, Models: contradicting},
+		priv,
 	)
 	if err != nil {
-		t.Fatalf("verify.New: %v", err)
+		t.Fatalf("catalog.Sign: %v", err)
 	}
-	accept(t, store)
+	if err := store.SetCatalog(
+		resigned.Version, resigned.Catalog, resigned.Signature,
+	); err != nil {
+		t.Fatalf("SetCatalog: %v", err)
+	}
 	if _, _, ok := store.Verified("m"); ok {
-		t.Fatal("a missing weights file verified on a map-shaped attach store")
+		t.Fatal("a model whose words contradict the entry verified")
 	}
 }
 
@@ -792,8 +722,7 @@ func TestDaemonBootRefusesUnsetAPIKeyVar(t *testing.T) {
   "url": "http://127.0.0.1:8000",
   "api_key": "$GUILD_TEST_DAEMON_NEVER_SET",
   "models": [
-    {"id": "mock-8b-q4", "container": "gguf", "path": "/w",
-     "quant": "q4", "context": 8}
+    {"id": "mock-8b-q4", "quant": "q4", "context": 8}
   ]
 }`
 	if err := os.WriteFile(enginePath, []byte(body), 0o644); err != nil {

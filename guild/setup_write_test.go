@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mcdonc/inferguild/guild/internal/engine"
 	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -60,8 +59,6 @@ func writeInputFor(
 ) writeInput {
 	in := writeInput{
 		id:         "mock-8b-q4",
-		container:  "gguf",
-		path:       "",
 		quant:      "q4_k_m",
 		context:    32768,
 		engineURL:  "http://127.0.0.1:8000",
@@ -87,10 +84,8 @@ func bootCheck(t *testing.T, path string) engineFile {
 func TestSetupWriteFreshConfigBoots(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
-	res := mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	if !res.HashLane || res.CatalogCheck != checkNone {
+	res := mustWrite(t, writeInputFor(state, cfgPath, nil))
+	if res.CatalogCheck != checkNone {
 		t.Fatalf("result: %+v", res)
 	}
 	cfg := bootCheck(t, cfgPath)
@@ -101,12 +96,36 @@ func TestSetupWriteFreshConfigBoots(t *testing.T) {
 		t.Fatalf("identity/url: %+v", cfg)
 	}
 
-	res2 := mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
+	res2 := mustWrite(t, writeInputFor(state, cfgPath, nil))
 	for _, w := range res2.Warnings {
 		if strings.Contains(w, "changed") || strings.Contains(w, "diverge") {
 			t.Fatalf("a no-op write warned: %+v", res2.Warnings)
 		}
+	}
+}
+
+func TestSetupWriteCarriesParams(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	res := mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.params = 14 }))
+	cfg := bootCheck(t, cfgPath)
+	if cfg.Models[0].Params != 14 {
+		t.Fatalf("params lost: %+v", cfg.Models[0])
+	}
+	_ = res
+}
+
+func TestSetupWriteParamsZeroKeepsStanding(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	mustWrite(t, writeInputFor(state, cfgPath,
+		func(in *writeInput) { in.params = 14 }))
+	mustWrite(t, writeInputFor(state, cfgPath, nil))
+	cfg := bootCheck(t, cfgPath)
+	if cfg.Models[0].Params != 14 {
+		t.Fatalf("the unstated run reset the standing params: %+v",
+			cfg.Models[0])
 	}
 }
 
@@ -118,15 +137,11 @@ func TestSetupWriteFreshConfigBoots(t *testing.T) {
 func TestSetupWriteDifferentURLIsTheModelsOwn(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
-	mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	res := mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) {
-			in.path = dir
-			in.id = "mock-14b-q4"
-			in.engineURL = "http://127.0.0.1:8001"
-		}))
+	mustWrite(t, writeInputFor(state, cfgPath, nil))
+	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.id = "mock-14b-q4"
+		in.engineURL = "http://127.0.0.1:8001"
+	}))
 	warned := false
 	for _, w := range res.Warnings {
 		if strings.Contains(w, "model url set") {
@@ -155,19 +170,13 @@ func TestSetupWriteDifferentURLIsTheModelsOwn(t *testing.T) {
 func TestSetupWriteReattachMovesTheModelsOwnURL(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
-	mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) {
-			in.path = dir
-			in.engineURL = "http://127.0.0.1:8001"
-		}))
-	res := mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) {
-			in.path = dir
-			in.engineURL = "http://127.0.0.1:8002"
-		}))
+	mustWrite(t, writeInputFor(state, cfgPath, nil))
+	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.engineURL = "http://127.0.0.1:8001"
+	}))
+	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.engineURL = "http://127.0.0.1:8002"
+	}))
 	warned := false
 	for _, w := range res.Warnings {
 		if strings.Contains(w, "model url changed") {
@@ -189,16 +198,11 @@ func TestSetupWriteReattachMovesTheModelsOwnURL(t *testing.T) {
 func TestSetupWriteReattachAtSharedClearsOwnURL(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
-	mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) {
-			in.path = dir
-			in.engineURL = "http://127.0.0.1:8001"
-		}))
-	res := mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
+	mustWrite(t, writeInputFor(state, cfgPath, nil))
+	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.engineURL = "http://127.0.0.1:8001"
+	}))
+	res := mustWrite(t, writeInputFor(state, cfgPath, nil))
 	noted := false
 	for _, w := range res.Warnings {
 		if strings.Contains(w, "model url cleared") {
@@ -218,13 +222,22 @@ func TestSetupWriteReattachAtSharedClearsOwnURL(t *testing.T) {
 	}
 }
 
+func TestSetupWriteRefusesNegativeContextFlag(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.context = -1
+	}))
+	if err == nil || !strings.Contains(err.Error(), "negative") {
+		t.Fatalf("err: %v", err)
+	}
+}
+
 func TestSetupWriteRefusesMissingServingFacts(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 
 	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.quant = ""
 		in.context = 0
 	}))
@@ -233,105 +246,10 @@ func TestSetupWriteRefusesMissingServingFacts(t *testing.T) {
 	}
 }
 
-func TestSetupWriteRefusesHalfHashLane(t *testing.T) {
-	t.Run("a container without a path", func(t *testing.T) {
-		state := t.TempDir()
-		cfgPath := filepath.Join(state, "engine.json")
-		// The default intake: container named, path left out.
-		_, err := writeInto(t, writeInputFor(state, cfgPath, nil))
-		if err == nil ||
-			!strings.Contains(err.Error(), "trust floor") ||
-			!strings.Contains(err.Error(),
-				"not a container without a path") {
-			t.Fatalf("err: %v", err)
-		}
-	})
-	t.Run("a path without a container", func(t *testing.T) {
-		state := t.TempDir()
-		cfgPath := filepath.Join(state, "engine.json")
-		_, err := writeInto(t, writeInputFor(state, cfgPath,
-			func(in *writeInput) {
-				in.container = ""
-				in.path = "/w/weights"
-			}))
-		if err == nil ||
-			!strings.Contains(err.Error(), "trust floor") ||
-			!strings.Contains(err.Error(),
-				"not a path without a container") {
-			t.Fatalf("err: %v", err)
-		}
-	})
-}
-
-func TestSetupWriteRefusesAmbiguousContainerDir(t *testing.T) {
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	dir := t.TempDir()
-	for _, name := range []string{"old.gguf", "new.gguf"} {
-		if err := os.WriteFile(
-			filepath.Join(dir, name), []byte("weights"), 0o644,
-		); err != nil {
-			t.Fatal(err)
-		}
-	}
-	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
-		in.measure = true
-	}))
-	if err == nil || !strings.Contains(err.Error(), "--file") {
-		t.Fatalf("err: %v", err)
-	}
-	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
-		in.file = "new.gguf"
-		in.measure = true
-	}))
-	if res.HashLane != true {
-		t.Fatalf("named-file write lost the hash lane: %+v", res)
-	}
-	if cfg := bootCheck(t, cfgPath); cfg.Models[0].File != "new.gguf" {
-		t.Fatalf("written file fact: %+v", cfg.Models[0])
-	}
-}
-
-func TestCompareSetArbitratesFile(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(
-		filepath.Join(dir, "model.gguf"), []byte("weights"), 0o644,
-	); err != nil {
-		t.Fatal(err)
-	}
-	set := protocol.ArtifactSet{Format: "gguf", Files: []protocol.ModelFile{
-		{Name: "model.gguf", Bytes: 7},
-	}}
-	if err := compareSet(set, engine.ModelSpec{
-		Path: dir, File: "other.gguf",
-	}); err == nil || !strings.Contains(err.Error(), "not a file of") {
-		t.Fatalf("a file outside the blessed set passed: %v", err)
-	}
-	if err := compareSet(set, engine.ModelSpec{
-		Path: dir, File: "model.gguf",
-	}); err != nil {
-		t.Fatalf("a blessed file refused: %v", err)
-	}
-	idxSet := protocol.ArtifactSet{Format: "safetensors",
-		Files: []protocol.ModelFile{
-			{Name: "model.safetensors.index.json", Bytes: 1},
-			{Name: "model-00001-of-00001.safetensors", Bytes: 1},
-		}}
-	if err := compareSet(idxSet, engine.ModelSpec{
-		Path: dir, File: "model-00001-of-00001.safetensors",
-	}); err == nil || !strings.Contains(err.Error(), "index set") {
-		t.Fatalf("--file on an index set passed: %v", err)
-	}
-}
-
 func TestSetupWriteRefusesIdentitylessFreshConfig(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.identity = ""
 	}))
 	if err == nil || !strings.Contains(err.Error(), "identity") {
@@ -354,10 +272,8 @@ func TestSetupWriteNeverOverwritesUnreadableConfig(t *testing.T) {
 func TestSetupWriteMatchesAcceptedEntry(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, n := ggufDir(t, "mock-8b-q4")
-	persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", n))
-	res := mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
+	persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", 8))
+	res := mustWrite(t, writeInputFor(state, cfgPath, nil))
 	if res.CatalogCheck != checkMatched {
 		t.Fatalf("result: %+v", res)
 	}
@@ -367,11 +283,9 @@ func TestSetupWriteMatchesAcceptedEntry(t *testing.T) {
 func TestSetupWritePrefillsFromAcceptedEntry(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, n := ggufDir(t, "mock-8b-q4")
-	persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", n))
+	persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", 8))
 
 	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.quant = ""
 		in.context = 0
 	}))
@@ -387,63 +301,28 @@ func TestSetupWritePrefillsFromAcceptedEntry(t *testing.T) {
 	}
 }
 
-func TestSetupWriteRefusesBytesDivergence(t *testing.T) {
+func TestSetupWriteRefusesQuantDivergence(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, n := ggufDir(t, "mock-8b-q4")
-	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", n+1)
+	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", 8)
+	entry.Quant = "q8_0"
 	persistEntry(t, state, entry)
 
-	_, err := writeInto(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	if err == nil || !strings.Contains(err.Error(), "hash lane") {
+	_, err := writeInto(t, writeInputFor(state, cfgPath, nil))
+	if err == nil || !strings.Contains(err.Error(), "contradicts") {
 		t.Fatalf("err: %v", err)
 	}
 }
 
-func TestSetupWriteRefusesUnblessedContainer(t *testing.T) {
-
+func TestSetupWriteRefusesContextDivergence(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
-	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", 1)
-	entry.Artifacts[0].Format = "rad"
-	persistEntry(t, state, entry)
-	_, err := writeInto(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	if err == nil || !strings.Contains(err.Error(), "blesses: rad") {
-		t.Fatalf("err: %v", err)
-	}
-
-	entry.Artifacts = nil
-	persistEntry(t, state, entry)
-	_, err = writeInto(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	if err == nil || !strings.Contains(err.Error(), "no artifact sets") {
-		t.Fatalf("err: %v", err)
-	}
-}
-
-func TestSetupWriteRefusesMultiFormatEntryWithoutContainer(t *testing.T) {
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	dir, n := ggufDir(t, "mock-8b-q4")
-	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", n)
-	entry.Artifacts = append(entry.Artifacts, protocol.ArtifactSet{
-		Format: "rad",
-		Files: []protocol.ModelFile{{
-			Name: "mock-8b-q4.rad", Bytes: n,
-		}},
-	})
+	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", 8)
+	entry.Context = 16384
 	persistEntry(t, state, entry)
 
-	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
-		in.container = "safetensors"
-		in.quant = "q4_k_m"
-		in.context = 32768
-	}))
-	if err == nil || !strings.Contains(err.Error(), "blesses: gguf, rad") {
+	_, err := writeInto(t, writeInputFor(state, cfgPath, nil))
+	if err == nil || !strings.Contains(err.Error(), "contradicts") {
 		t.Fatalf("err: %v", err)
 	}
 }
@@ -451,10 +330,8 @@ func TestSetupWriteRefusesMultiFormatEntryWithoutContainer(t *testing.T) {
 func TestSetupWriteUncatalogedIdNotesTheProposalLane(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "other-model")
 	persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", 1))
 	in := writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.id = "other-model"
 		in.quant = "q4_k_m"
 	})
@@ -474,12 +351,9 @@ func TestSetupWriteUncatalogedIdNotesTheProposalLane(t *testing.T) {
 }
 
 func TestSetupWriteUnlinkedSkipsComparison(t *testing.T) {
-
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
-	res := mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
+	res := mustWrite(t, writeInputFor(state, cfgPath, nil))
 	if res.CatalogCheck != checkNone {
 		t.Fatalf("result: %+v", res)
 	}
@@ -497,13 +371,11 @@ func TestSetupWriteUnlinkedSkipsComparison(t *testing.T) {
 func TestSetupWriteCLIShape(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	code, out, _ := execGuild(t, "setup", "write",
 		"--id", "mock-8b-q4",
-		"--container", "gguf",
-		"--path", dir,
 		"--quant", "q4_k_m",
 		"--context", "32768",
+		"--params", "14",
 		"--engine-url", "http://127.0.0.1:8000",
 		"--engine-identity", "llama.cpp b6322",
 		"--state", state,
@@ -513,16 +385,38 @@ func TestSetupWriteCLIShape(t *testing.T) {
 	}
 	var res setupWriteResult
 	decodeInto(t, out, &res)
-	if res.Written != cfgPath || !res.HashLane {
+	if res.Written != cfgPath {
 		t.Fatalf("answer: %+v", res)
 	}
-	bootCheck(t, cfgPath)
+	cfg := bootCheck(t, cfgPath)
+	if cfg.Models[0].Params != 14 {
+		t.Fatalf("the CLI's params landed wrong: %+v", cfg.Models[0])
+	}
+}
+
+func TestSetupWriteRefusesLegacyHashLaneConfig(t *testing.T) {
+	state := t.TempDir()
+	cfgPath := filepath.Join(state, "engine.json")
+	legacy := `{"identity": "eng", "url": "http://127.0.0.1:8000", "models": [
+    {"id": "m1", "container": "gguf", "path": "/w",
+     "quant": "q4", "context": 8}
+  ]}`
+	if err := os.WriteFile(cfgPath, []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
+		in.id = "m2"
+		in.quant = "q4"
+		in.context = 8
+	}))
+	if err == nil || !strings.Contains(err.Error(), "no longer hashes") {
+		t.Fatalf("a legacy hash-lane config wrote clean: %v", err)
+	}
 }
 
 func TestPersistedCatalogRoundTrip(t *testing.T) {
 	state := t.TempDir()
-	_, n := ggufDir(t, "m")
-	entry := ggufEntry("m", "m", n)
+	entry := ggufEntry("m", "m", 8)
 	persistEntry(t, state, entry)
 	pc, ok, err := readPersistedCatalog(state)
 	if err != nil || !ok {
@@ -533,9 +427,6 @@ func TestPersistedCatalogRoundTrip(t *testing.T) {
 	}
 	if _, ok := pc.entryByID("m"); !ok {
 		t.Fatal("entryByID lost the model")
-	}
-	if _, ok := artifactSet(pc.Catalog.Models[0], "gguf"); !ok {
-		t.Fatal("artifactSet lost the set")
 	}
 }
 
@@ -566,14 +457,12 @@ func TestPersistedCatalogCorruptIsAnError(t *testing.T) {
 }
 
 func TestPersistCatalogSkipsEmptyStateDir(t *testing.T) {
-
 	if err := persistCatalog("", 1, protocol.Catalog{}, "sig"); err != nil {
 		t.Fatalf("err: %v", err)
 	}
 }
 
 func TestCatalogGatePersistsAcceptedSnapshot(t *testing.T) {
-
 	cl := newCatalogLoop(t)
 	state := t.TempDir()
 	var proposer *propose.Proposer
@@ -607,104 +496,6 @@ func TestCatalogGateWithoutStateDirPersistsNothing(t *testing.T) {
 	// path to check. The verbs read "not linked" here.
 }
 
-func TestSetupWriteContextIsExactMatchBothDirections(t *testing.T) {
-
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	dir, n := ggufDir(t, "mock-8b-q4")
-	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", n)
-	entry.Context = 32768
-	persistEntry(t, state, entry)
-	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
-		in.context = 8192
-	}))
-	if err == nil || !strings.Contains(err.Error(), "exact at every rung") {
-		t.Fatalf("narrower window: %v", err)
-	}
-	_, err = writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
-		in.context = 65536
-	}))
-	if err == nil || !strings.Contains(err.Error(), "exact at every rung") {
-		t.Fatalf("wider window: %v", err)
-	}
-
-	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
-		in.context = 32768
-	}))
-}
-
-func TestSetupWriteQuantWordDivergenceWarnsAtHashRung(t *testing.T) {
-
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	dir, n := ggufDir(t, "mock-8b-q4")
-	entry := ggufEntry("mock-8b-q4", "mock-8b-q4", n)
-	entry.Quant = "q8_0"
-	persistEntry(t, state, entry)
-	res := mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	if res.CatalogCheck != checkMatched {
-		t.Fatalf("a stale entry word refused the write: %+v", res)
-	}
-	named := false
-	for _, w := range res.Warnings {
-		if strings.Contains(w, "bytes arbitrate") {
-			named = true
-		}
-	}
-	if !named {
-		t.Fatalf("the divergence went unannounced: %+v", res.Warnings)
-	}
-}
-
-func TestSetupWriteIgnoresStrayFilesBesideTheSet(t *testing.T) {
-
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	dir, n := ggufDir(t, "mock-8b-q4")
-	stray := filepath.Join(dir, "stray.gguf")
-	if err := os.WriteFile(stray, []byte("unrelated"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", n))
-	res := mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	if res.CatalogCheck != checkMatched {
-		t.Fatalf("a stray file refused the write: %+v", res)
-	}
-
-	if err := os.Remove(stray); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Truncate(
-		filepath.Join(dir, "mock-8b-q4.gguf"), n-1,
-	); err != nil {
-		t.Fatal(err)
-	}
-	_, err := writeInto(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	if err == nil || !strings.Contains(err.Error(), "hash lane") {
-		t.Fatalf("a resized weight wrote clean: %v", err)
-	}
-}
-
-func TestSetupWriteRefusesNegativeContextFlag(t *testing.T) {
-
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
-	_, err := writeInto(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
-		in.context = -1
-	}))
-	if err == nil || !strings.Contains(err.Error(), "negative") {
-		t.Fatalf("err: %v", err)
-	}
-}
-
 func TestRepointNoModel(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "engine.json")
@@ -712,10 +503,8 @@ func TestRepointNoModel(t *testing.T) {
   "identity": "eng",
   "url": "http://old:8000",
   "models": [
-    {"id": "m1", "container": "gguf", "path": "/w",
-     "quant": "q4", "context": 8},
-    {"id": "m2", "url": "http://own:8500",
-     "container": "gguf", "path": "/w2", "quant": "q4", "context": 8}
+    {"id": "m1", "quant": "q4", "context": 8},
+    {"id": "m2", "url": "http://own:8500", "quant": "q4", "context": 8}
   ]
 }`), 0o644); err != nil {
 		t.Fatal(err)
@@ -768,7 +557,7 @@ func TestRepointSameURLIsANoOp(t *testing.T) {
   "identity": "eng",
   "url": "http://127.0.0.1:8000",
   "models": [
-    {"id": "m1", "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
+    {"id": "m1", "quant": "q4", "context": 8}
   ]
 }`), 0o644); err != nil {
 		t.Fatal(err)
@@ -793,7 +582,7 @@ func TestRepointRefusesWhenItWouldDropEverything(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "engine.json")
 	before := `{"identity": "eng", "url": "http://old:8000", "models": [
-    {"id": "m1", "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
+    {"id": "m1", "quant": "q4", "context": 8}
   ]}`
 	if err := os.WriteFile(cfgPath, []byte(before), 0o644); err != nil {
 		t.Fatal(err)
@@ -822,7 +611,7 @@ func TestRepointWithNothingOnTheSharedLaneNotesNoDrop(t *testing.T) {
   "url": "http://old:8000",
   "models": [
     {"id": "m1", "url": "http://127.0.0.1:8501",
-     "container": "gguf", "path": "/w", "quant": "q4", "context": 8}
+     "quant": "q4", "context": 8}
   ]
 }`), 0o644); err != nil {
 		t.Fatal(err)
@@ -850,14 +639,12 @@ func TestSetupWritePromotingASharedURLNotesTheMove(t *testing.T) {
   "identity": "eng",
   "models": [
     {"id": "mock-8b-q4", "url": "http://127.0.0.1:8501",
-     "container": "gguf", "path": "/w", "quant": "q4_k_m", "context": 8}
+     "quant": "q4_k_m", "context": 8}
   ]
 }`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	dir, _ := ggufDir(t, "mock-8b-q4")
-	res := mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
+	res := mustWrite(t, writeInputFor(state, cfgPath, nil))
 	noted := false
 	for _, w := range res.Warnings {
 		if strings.Contains(w, "model url changed") {
@@ -886,10 +673,8 @@ func removeModelFixture(t *testing.T) string {
   "identity": "eng",
   "url": "http://127.0.0.1:8000",
   "models": [
-    {"id": "m1", "container": "gguf", "path": "/w",
-     "quant": "q4", "context": 8},
-    {"id": "m2", "container": "gguf", "path": "/w2",
-     "quant": "q4", "context": 8}
+    {"id": "m1", "quant": "q4", "context": 8},
+    {"id": "m2", "quant": "q4", "context": 8}
   ]
 }`), 0o644); err != nil {
 		t.Fatal(err)
@@ -972,8 +757,7 @@ func TestRemoveModelLastStays(t *testing.T) {
   "identity": "eng",
   "url": "http://127.0.0.1:8000",
   "models": [
-    {"id": "only", "container": "gguf", "path": "/w",
-     "quant": "q4", "context": 8}
+    {"id": "only", "quant": "q4", "context": 8}
   ]
 }`), 0o644); err != nil {
 		t.Fatal(err)

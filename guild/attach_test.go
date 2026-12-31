@@ -146,8 +146,8 @@ func (e *attachEnv) run(t *testing.T, extra ...string) (int, string) {
 	args := append([]string{
 		"--hall", e.hall.srv.URL,
 		"--engine-url", e.engineStub(t),
-		"--model", "mock-8b-q4", "--container", "gguf",
-		"--path", "dev/weights", "--quant", "q4_0",
+		"--model", "mock-8b-q4",
+		"--quant", "q4_0",
 		"--context", "8192",
 		"--state", e.state,
 		"--engine", filepath.Join(e.state, "engine.json"),
@@ -359,18 +359,21 @@ func TestAttachRefusesParallelLessThanOne(t *testing.T) {
 	}
 }
 
-func TestAttachFileFlagLands(t *testing.T) {
+func TestAttachRefusesContainerFlags(t *testing.T) {
 	e := newAttachEnv(t)
-	code, errOut := e.run(t, "--file", "new-model.gguf")
-	if code != 0 {
-		t.Fatalf("attach --file: exit %d, stderr %s", code, errOut)
-	}
-	cfg, err := loadEngineConfig(filepath.Join(e.state, "engine.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(cfg.Models) != 1 || cfg.Models[0].File != "new-model.gguf" {
-		t.Fatalf("written models: %+v", cfg.Models)
+	for _, pair := range [][]string{
+		{"--container", "gguf"}, {"--path", "dev/weights"},
+		{"--file", "new-model.gguf"},
+	} {
+		code, errOut := e.run(t, pair...)
+		if code == 0 {
+			t.Errorf("attach %s: exit 0, want an unknown-flag refusal",
+				pair[0])
+		}
+		if !strings.Contains(errOut, "unknown flag: "+pair[0]) {
+			t.Errorf("attach %s: stderr %q, want the unknown-flag error",
+				pair[0], errOut)
+		}
 	}
 }
 
@@ -620,8 +623,8 @@ func (e *attachEnv) runNoContext(
 	args := []string{
 		"--hall", e.hall.srv.URL,
 		"--engine-url", engineURL,
-		"--model", "mock-8b-q4", "--container", "gguf",
-		"--path", "dev/weights", "--quant", "q4_0",
+		"--model", "mock-8b-q4",
+		"--quant", "q4_0",
 		"--state", e.state,
 		"--engine", filepath.Join(e.state, "engine.json"),
 	}
@@ -683,11 +686,9 @@ func TestAttachContextRefusesWhenEngineSaysNothing(t *testing.T) {
 	}
 
 	line, _, _ := strings.Cut(out, "\n")
-	for _, flag := range []string{"--container", "--path", "--quant"} {
-		if strings.Contains(line, flag) {
-			t.Errorf("the refusal asks for %s though it was given: %q",
-				flag, line)
-		}
+	if strings.Contains(line, "--quant") {
+		t.Errorf("the refusal asks for --quant though it was given: %q",
+			line)
 	}
 }
 
@@ -776,8 +777,8 @@ func (e *attachEnv) attachRun(
 	args := []string{
 		"--hall", e.hall.srv.URL,
 		"--engine-url", engineURL,
-		"--model", model, "--container", "gguf",
-		"--path", "dev/weights", "--quant", "q4_0",
+		"--model", model,
+		"--quant", "q4_0",
 		"--context", "8192",
 		"--state", e.state,
 		"--engine", filepath.Join(e.state, "engine.json"),

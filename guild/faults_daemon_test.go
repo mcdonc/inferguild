@@ -4,9 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -42,8 +40,8 @@ type serveStack struct {
 // writeServeState lays down the identity, the engine config, and
 // the pinned catalog key, all pointing at a mock engine and a
 // signed catalog entry for one model.
-func writeServeState(t *testing.T, state, mockURL, weightsDir string,
-	pub ed25519.PublicKey,
+func writeServeState(
+	t *testing.T, state, mockURL string, pub ed25519.PublicKey,
 ) {
 	t.Helper()
 	if err := creds.SaveNew(filepath.Join(state, "node.json"),
@@ -54,8 +52,7 @@ func writeServeState(t *testing.T, state, mockURL, weightsDir string,
 		"identity": "mock-engine b0",
 		"url":      mockURL,
 		"models": []map[string]any{{
-			"id": "mock-8b-q4", "container": "gguf",
-			"path": weightsDir, "quant": "q4_0", "context": 8192,
+			"id": "mock-8b-q4", "quant": "q4_0", "context": 8192,
 		}},
 	}
 	b, err := json.Marshal(eng)
@@ -79,28 +76,14 @@ func writeServeState(t *testing.T, state, mockURL, weightsDir string,
 }
 
 // signedEntry builds the one-model catalog the hub serves and the
-// daemon's store verifies, with the weights file on disk.
-func signedEntry(t *testing.T, priv ed25519.PrivateKey) (
-	catalog.Signed, string,
-) {
+// daemon's store verifies at the declared rung (#539): the words
+// are the whole claim, nothing is hashed.
+func signedEntry(t *testing.T, priv ed25519.PrivateKey) catalog.Signed {
 	t.Helper()
-	dir := t.TempDir()
-	weights := []byte("serve weights — the hash is the verdict")
-	if err := os.WriteFile(filepath.Join(dir, "mock-8b-q4.gguf"),
-		weights, 0644); err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(weights)
 	entry := protocol.ModelEntry{
 		ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
 		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 		TierMin: "t1",
-		Files: []protocol.ModelFile{{
-			Name:   "mock-8b-q4.gguf",
-			SHA256: hex.EncodeToString(sum[:]),
-			Bytes:  int64(len(weights)),
-			URL:    "https://guildhall.example/w/mock-8b-q4.gguf",
-		}},
 	}
 	signed, err := catalog.Sign(
 		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},
@@ -108,7 +91,7 @@ func signedEntry(t *testing.T, priv ed25519.PrivateKey) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	return signed, dir
+	return signed
 }
 
 // startServeDaemon boots `guild serve` against a live hall and
@@ -120,7 +103,7 @@ func startServeDaemon(t *testing.T, extraArgs ...string) *serveStack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed, weightsDir := signedEntry(t, priv)
+	signed := signedEntry(t, priv)
 
 	e, err := mockengine.New(mockengine.Config{
 		Models: []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}},
@@ -132,7 +115,7 @@ func startServeDaemon(t *testing.T, extraArgs ...string) *serveStack {
 	t.Cleanup(mockSrv.Close)
 
 	state := t.TempDir()
-	writeServeState(t, state, mockSrv.URL, weightsDir, pub)
+	writeServeState(t, state, mockSrv.URL, pub)
 
 	h := hub.New(hub.Config{
 		Tokens:  map[string]string{"n_serve": "ntok_serve"},
@@ -229,7 +212,7 @@ func TestServeBootFaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed, weightsDir := signedEntry(t, priv)
+	signed := signedEntry(t, priv)
 	e, err := mockengine.New(mockengine.Config{
 		Models: []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}},
 	})
@@ -269,7 +252,7 @@ func TestServeBootFaults(t *testing.T) {
 
 	// The engine config does not parse.
 	state := t.TempDir()
-	writeServeState(t, state, mockSrv.URL, weightsDir, pub)
+	writeServeState(t, state, mockSrv.URL, pub)
 	if err := os.WriteFile(filepath.Join(state, "engine.json"),
 		[]byte("not json"), 0600); err != nil {
 		t.Fatal(err)
@@ -280,7 +263,7 @@ func TestServeBootFaults(t *testing.T) {
 	}
 
 	// The pinned catalog key is not a key.
-	writeServeState(t, state, mockSrv.URL, weightsDir, pub)
+	writeServeState(t, state, mockSrv.URL, pub)
 	if err := os.WriteFile(filepath.Join(state, "catalog.pub"),
 		[]byte("not a pem"), 0644); err != nil {
 		t.Fatal(err)

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -9,15 +8,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
-	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/mcdonc/inferguild/guild/internal/engine"
 	"github.com/mcdonc/inferguild/guild/internal/propose"
@@ -43,11 +39,10 @@ func TestSetupWriteCLIFaults(t *testing.T) {
 	}
 	// A full write through the CLI: the engine path defaults to
 	// the state dir's engine.json.
-	dir, n := ggufDir(t, "mock-8b-q4")
 	state := t.TempDir()
 	code, out, errOut := execGuild(t, "setup", "write",
-		"--id", "mock-8b-q4", "--container", "gguf",
-		"--path", dir, "--quant", "q4_k_m", "--context", "32768",
+		"--id", "mock-8b-q4",
+		"--quant", "q4_k_m", "--context", "32768",
 		"--engine-url", "http://127.0.0.1:8000",
 		"--engine-identity", "llama.cpp b6322",
 		"--state", state)
@@ -64,8 +59,8 @@ func TestSetupWriteCLIFaults(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(ro, 0700) })
 	code, out, errOut = execGuild(t, "setup", "write",
-		"--id", "mock-8b-q4", "--container", "gguf",
-		"--path", dir, "--quant", "q4_k_m", "--context", "32768",
+		"--id", "mock-8b-q4",
+		"--quant", "q4_k_m", "--context", "32768",
 		"--engine-url", "http://127.0.0.1:8000",
 		"--engine-identity", "llama.cpp b6322",
 		"--engine", filepath.Join(ro, "engine.json"))
@@ -73,7 +68,6 @@ func TestSetupWriteCLIFaults(t *testing.T) {
 		t.Fatalf("unwritable engine: exit %d out %q err %q",
 			code, out, errOut)
 	}
-	_ = n
 }
 
 func TestWriteConfigFaults(t *testing.T) {
@@ -98,58 +92,17 @@ func TestWriteConfigFaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(ro, 0700) })
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	_, err = writeConfig(writeInputFor(ro,
-		filepath.Join(ro, "engine.json"),
-		func(in *writeInput) { in.path = dir }))
+		filepath.Join(ro, "engine.json"), nil))
 	if err == nil || !strings.Contains(err.Error(), "service user") {
 		t.Fatalf("read-only dir: %v", err)
 	}
 	// An unlinked write: no accepted catalog to compare against.
 	state = t.TempDir()
 	res := mustWrite(t, writeInputFor(state,
-		filepath.Join(state, "engine.json"),
-		func(in *writeInput) { in.path = dir }))
+		filepath.Join(state, "engine.json"), nil))
 	if res.CatalogCheck != checkNone {
 		t.Fatalf("unlinked: %+v", res)
-	}
-}
-
-// The container prefilled from a sole artifact set: the write
-// without --container against a one-set entry.
-func TestSetupWritePrefillsContainer(t *testing.T) {
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	dir, n := ggufDir(t, "mock-8b-q4")
-	persistEntry(t, state, ggufEntry("mock-8b-q4", "mock-8b-q4", n))
-	res := mustWrite(t, writeInputFor(state, cfgPath,
-		func(in *writeInput) {
-			in.path = dir
-			in.container = ""
-		}))
-	found := false
-	for _, w := range res.Warnings {
-		if strings.Contains(w, "container prefilled") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("no container prefill note: %+v", res.Warnings)
-	}
-}
-
-func TestSoleArtifactSetArms(t *testing.T) {
-	one := protocol.ModelEntry{Artifacts: []protocol.ArtifactSet{{
-		Format: "gguf",
-	}}}
-	if set, ok := soleArtifactSet(one); !ok || set.Format != "gguf" {
-		t.Fatalf("one set: %v %v", set, ok)
-	}
-	two := protocol.ModelEntry{Artifacts: []protocol.ArtifactSet{
-		{Format: "gguf"}, {Format: "rad"},
-	}}
-	if _, ok := soleArtifactSet(two); ok {
-		t.Fatal("two sets answered as one")
 	}
 }
 
@@ -168,9 +121,7 @@ func TestRepointEngineURLFaults(t *testing.T) {
 	// A re-point that would drop every model.
 	state2 := t.TempDir()
 	cfg2 := filepath.Join(state2, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
-	mustWrite(t, writeInputFor(state2, cfg2,
-		func(in *writeInput) { in.path = dir }))
+	mustWrite(t, writeInputFor(state2, cfg2, nil))
 	if _, err := repointEngineURL(cfg2,
 		"http://127.0.0.1:9001", "", "", 0); err == nil ||
 		!strings.Contains(err.Error(), "drop every model") {
@@ -180,11 +131,9 @@ func TestRepointEngineURLFaults(t *testing.T) {
 	// model carries its own URL, so the re-point keeps it.
 	ro := t.TempDir()
 	roCfg := filepath.Join(ro, "engine.json")
-	mustWrite(t, writeInputFor(ro, roCfg,
-		func(in *writeInput) {
-			in.path = dir
-			in.engineURL = "http://127.0.0.1:9001"
-		}))
+	mustWrite(t, writeInputFor(ro, roCfg, func(in *writeInput) {
+		in.engineURL = "http://127.0.0.1:9001"
+	}))
 	if err := os.Chmod(ro, 0500); err != nil {
 		t.Fatal(err)
 	}
@@ -216,54 +165,8 @@ func TestReadOrEmptyConfigFault(t *testing.T) {
 	}
 }
 
-// The compare's file arms: a bad shard name and a missing file.
-func TestCompareEntryFileFaults(t *testing.T) {
-	state := t.TempDir()
-	cfgPath := filepath.Join(state, "engine.json")
-	dir, n := ggufDir(t, "mock-8b-q4")
-
-	bad := ggufEntry("mock-8b-q4", "mock-8b-q4", n)
-	bad.Artifacts[0].Files[0].Name = "../evil.gguf"
-	persistEntry(t, state, bad)
-	_, err := writeConfig(writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	if err == nil || !strings.Contains(err.Error(), "entry file") {
-		t.Fatalf("bad shard name: %v", err)
-	}
-	// The entry names a file the directory does not hold.
-	missing := ggufEntry("mock-8b-q4", "mock-8b-q4", n)
-	missing.Artifacts[0].Files[0].Name = "elsewhere.gguf"
-	persistEntry(t, state, missing)
-	_, err = writeConfig(writeInputFor(state, cfgPath,
-		func(in *writeInput) { in.path = dir }))
-	if err == nil || !strings.Contains(err.Error(), "does not hold it") {
-		t.Fatalf("missing file: %v", err)
-	}
-}
-
-func TestSetupLocateCLIFaults(t *testing.T) {
+func TestSetupCLIFaults(t *testing.T) {
 	clearBareEnv(t)
-	// Neither --id nor --path.
-	if code, _, errOut := execGuild(t, "setup", "locate"); code != 2 {
-		t.Fatalf("bare locate: exit %d (%s)", code, errOut)
-	}
-	// A --path that holds no set.
-	if code, _, errOut := execGuild(t, "setup", "locate",
-		"--path", t.TempDir()); code != 1 {
-		t.Fatalf("empty path: exit %d (%s)", code, errOut)
-	}
-	// setup check without --container.
-	if code, _, errOut := execGuild(t, "setup", "check",
-		"--path", t.TempDir()); code != 2 {
-		t.Fatalf("check without container: exit %d (%s)", code, errOut)
-	}
-	// setup check's error print: an empty directory holds no set.
-	dir := t.TempDir()
-	code, out, errOut := execGuild(t, "setup", "check",
-		"--container", "gguf", "--path", dir)
-	if code != 1 || !strings.Contains(out, "no gguf file") {
-		t.Fatalf("no set: exit %d out %q err %q", code, out, errOut)
-	}
 	// The schema verb takes no flags.
 	if code, _, errOut := execGuild(t, "setup", "schema",
 		"stray"); code != 2 {
@@ -273,167 +176,13 @@ func TestSetupLocateCLIFaults(t *testing.T) {
 	if code, _, errOut := execGuild(t, "setup", "probe"); code != 2 {
 		t.Fatalf("probe bare: exit %d (%s)", code, errOut)
 	}
-}
-
-func TestCheckSetFaults(t *testing.T) {
-	// A set whose named file is a broken symlink: the set must
-	// measure whole.
-	dir := t.TempDir()
-	if err := os.Symlink(filepath.Join(dir, "missing.gguf"),
-		filepath.Join(dir, "a.gguf")); err != nil {
-		t.Fatal(err)
+	// The locate and check verbs are gone (#539): the tree carries
+	// no such command.
+	if code, _, _ := execGuild(t, "setup", "locate"); code == 0 {
+		t.Fatal("setup locate still answers")
 	}
-	_, err := checkSet("gguf", dir, "")
-	if err == nil || !strings.Contains(err.Error(), "measure whole") {
-		t.Fatalf("broken symlink: %v", err)
-	}
-	// The snapshots directory cannot be read.
-	root := t.TempDir()
-	snapRoot := filepath.Join(root, "snapshots")
-	if err := os.MkdirAll(snapRoot, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(snapRoot, 0000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(snapRoot, 0755) })
-	_, err = checkSet("gguf", root, "")
-	if err == nil || !strings.Contains(err.Error(), "read") {
-		t.Fatalf("unreadable snapshots: %v", err)
-	}
-	// A non-directory entry among the revisions: skipped.
-	root = t.TempDir()
-	snap := filepath.Join(root, "snapshots")
-	if err := os.MkdirAll(snap, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(snap, "README"),
-		[]byte("x"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	rev := filepath.Join(snap, "rev1")
-	if err := os.MkdirAll(rev, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(rev, "a.gguf"),
-		[]byte("w"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	res, err := checkSet("gguf", root, "")
-	if err != nil || res == nil || res.Total != 1 {
-		t.Fatalf("non-dir rev: %v %v", res, err)
-	}
-}
-
-// detectAll resets a set that names a file the directory no longer
-// holds.
-func TestDetectAllBrokenSymlink(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Symlink(filepath.Join(dir, "missing.gguf"),
-		filepath.Join(dir, "a.gguf")); err != nil {
-		t.Fatal(err)
-	}
-	if sets := detectAll(dir); len(sets) != 0 {
-		t.Fatalf("broken symlink detected: %+v", sets)
-	}
-}
-
-func TestIDMatchesUnreadableDir(t *testing.T) {
-	dir := t.TempDir()
-	inner := filepath.Join(dir, "sub")
-	if err := os.MkdirAll(inner, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(inner, 0000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(inner, 0755) })
-	if idMatches(inner, "x") {
-		t.Fatal("unreadable dir matched")
-	}
-}
-
-func TestLocateRootsNoHome(t *testing.T) {
-	t.Setenv("HOME", "")
-	t.Setenv("USERPROFILE", "")
-	t.Setenv("HF_HOME", "")
-	roots := locateRoots()
-	if len(roots) < 2 {
-		t.Fatalf("rootless: %v", roots)
-	}
-	for _, r := range roots {
-		if strings.Contains(r, ".local") || strings.Contains(r, ".cache") {
-			t.Fatalf("home root without a home: %v", r)
-		}
-	}
-}
-
-func TestScanRootsDuplicateAndTruncation(t *testing.T) {
-	// A duplicate root is walked once: the sandbox glob and the
-	// home root name the same directory, and the scan counts it
-	// one time.
-	sandbox := t.TempDir()
-	shared := filepath.Join(sandbox, "x", "models")
-	if err := os.MkdirAll(shared, 0755); err != nil {
-		t.Fatal(err)
-	}
-	oldGlob := libModelsGlob
-	libModelsGlob = filepath.Join(sandbox, "*", "models")
-	t.Cleanup(func() { libModelsGlob = oldGlob })
-	t.Setenv("HOME", filepath.Join(sandbox, "x"))
-	t.Setenv("HF_HOME", "")
-	dirs, roots, _ := scanRoots()
-	if roots < 1 {
-		t.Fatalf("scan: %d %v", roots, dirs)
-	}
-	// The shared root appears once even though two candidates
-	// name it — the walk deduplicates by path.
-	count := 0
-	for _, d := range dirs {
-		if d == shared {
-			count++
-		}
-	}
-	if count != 1 {
-		t.Fatalf("shared root walked %d times: %v", count, dirs)
-	}
-	// The walk truncates past the dirs bound and skips an
-	// unreadable dir and a too-deep chain.
-	home := t.TempDir()
-	models := filepath.Join(home, "models")
-	if err := os.MkdirAll(models, 0755); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 2500; i++ {
-		if err := os.Mkdir(
-			filepath.Join(models, fmt.Sprintf("d%04d", i)), 0755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	locked := filepath.Join(models, "locked")
-	if err := os.Mkdir(locked, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(locked, 0000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0755) })
-	deep := models
-	for i := 0; i < 10; i++ {
-		deep = filepath.Join(deep, "down")
-		if err := os.Mkdir(deep, 0755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("HF_HOME", "")
-	dirs, _, truncated := scanRoots()
-	if !truncated {
-		t.Fatal("the 2500-dir root did not report truncation")
-	}
-	if len(dirs) > maxScanDirs+10 {
-		t.Fatalf("dirs past the bound: %d", len(dirs))
+	if code, _, _ := execGuild(t, "setup", "check"); code == 0 {
+		t.Fatal("setup check still answers")
 	}
 }
 
@@ -586,8 +335,7 @@ func TestEngineConfigValidationFaults(t *testing.T) {
 			Identity: "llama.cpp b0",
 			URL:      "http://127.0.0.1:8000",
 			Models: []engine.ModelSpec{{
-				ID: "m", Container: "gguf",
-				Path: t.TempDir(), Quant: "q4_0", Context: 8,
+				ID: "m", Quant: "q4_0", Context: 8, Params: 14,
 			}},
 		}
 	}
@@ -632,26 +380,24 @@ func TestEngineConfigValidationFaults(t *testing.T) {
 	f.URL = ""
 	f.Models[0].URL = ""
 	check(f, "no url")
-	// No container, but a path: the hash lane needs both.
+	// The hash lane's leftovers refuse with the fix named (#539).
 	f = good()
-	f.Models[0].Container = ""
-	check(f, "without a container")
-	// No path.
+	f.Models[0].Container = "gguf"
+	check(f, "no longer hashes")
 	f = good()
-	f.Models[0].Path = ""
-	check(f, "without a path")
+	f.Models[0].Path = "/w"
+	check(f, "no longer hashes")
+	f = good()
+	f.Models[0].File = "x.gguf"
+	check(f, "no longer hashes")
 	// A negative context.
 	f = good()
 	f.Models[0].Context = -1
 	check(f, "negative context")
-	// A file that is a path.
+	// A negative params.
 	f = good()
-	f.Models[0].File = "../x.gguf"
-	check(f, "not a path")
-	// An unknown container.
-	f = good()
-	f.Models[0].Container = "zip"
-	check(f, "containers the catalog blesses")
+	f.Models[0].Params = -1
+	check(f, "negative params")
 	// A negative pause drain.
 	f = good()
 	f.PauseDrainS = -1
@@ -664,6 +410,16 @@ func TestEngineConfigValidationFaults(t *testing.T) {
 	f = good()
 	f.Command = []string{"x"}
 	check(f, "command is refused")
+	// A declared gpu that names nothing.
+	f = good()
+	f.GPU = &gpuOverride{}
+	check(f, "names no name")
+	// A gpu with a bad memory model.
+	f = good()
+	f.GPU = &gpuOverride{
+		Name: "g", Backend: "vulkan", MemoryModel: "shared",
+	}
+	check(f, "memory_model")
 }
 
 // The catalog gate: a refused signature, a failed persist, and the
@@ -697,7 +453,6 @@ func TestCatalogGateFaults(t *testing.T) {
 		t.Fatal("bad signature accepted")
 	}
 	// A good signature whose persist fails: the acceptance stands.
-	_, n := ggufDir(t, "mock-8b-q4")
 	sum := sha256.Sum256([]byte("weights for mock-8b-q4"))
 	entry := protocol.ModelEntry{
 		ID: "mock-8b-q4", Quant: "q4_k_m", Context: 32768,
@@ -707,7 +462,7 @@ func TestCatalogGateFaults(t *testing.T) {
 			Files: []protocol.ModelFile{{
 				Name:   "mock-8b-q4.gguf",
 				SHA256: hex.EncodeToString(sum[:]),
-				Bytes:  n,
+				Bytes:  8,
 			}},
 		}},
 	}
@@ -726,58 +481,5 @@ func TestCatalogGateFaults(t *testing.T) {
 	if err := gate(signed.Version, signed.Catalog,
 		signed.Signature); err != nil {
 		t.Fatalf("gate with a failed persist: %v", err)
-	}
-}
-
-var _ = errors.New
-var _ = context.Background
-var _ = time.Second
-
-// TestSetupLocateTranslatesEnginePath: the translate branch needs
-// a container runtime holding a matching mount — the CI runner has
-// neither docker nor podman, and a dev machine's runtime holds no
-// matching container. A stand-in on PATH makes the branch
-// deterministic on both.
-func TestSetupLocateTranslatesEnginePath(t *testing.T) {
-	host := t.TempDir()
-	// A gguf in the host directory: the translated path has a
-	// candidate to show.
-	if err := os.WriteFile(
-		filepath.Join(host, "m.gguf"), []byte("weights"), 0644,
-	); err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	mounts := filepath.Join(bin, "mounts.json")
-	body := `[{"Name":"/lanegate","Mounts":[{"Type":"bind",` +
-		`"Source":"` + host + `","Destination":"/models"}]}]`
-	if err := os.WriteFile(mounts, []byte(body), 0600); err != nil {
-		t.Fatal(err)
-	}
-	script := "#!/bin/sh\nif [ \"$1\" = \"ps\" ]; then echo fake1; " +
-		"else cat '" + mounts + "'; fi\n"
-	if err := os.WriteFile(
-		filepath.Join(bin, "docker"), []byte(script), 0755,
-	); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-
-	code, out, errOut := execGuild(
-		t, "setup", "locate", "--path", "/models",
-	)
-	if code != 0 {
-		t.Fatalf("exit %d: %s", code, errOut)
-	}
-	var res setupLocateResult
-	decodeInto(t, out, &res)
-	if res.TranslatedFrom != "/models" {
-		t.Fatalf("translated from %q", res.TranslatedFrom)
-	}
-	if !strings.Contains(errOut, "lanegate") {
-		t.Fatalf("note: %q", errOut)
-	}
-	if len(res.Candidates) != 1 {
-		t.Fatalf("candidates: %+v", res.Candidates)
 	}
 }

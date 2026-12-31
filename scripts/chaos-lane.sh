@@ -53,7 +53,7 @@ founder_mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/founder-mtok.out") \
 cp dev/catalog.json "$tmp/catalog.json"
 
 cat > "$tmp/engine.json" <<EOF
-{"identity": "mock-engine b0", "url": "http://$engaddr", "parallel": 2, "models": [{"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights", "quant": "q4_0", "context": 8192}]}
+{"identity": "mock-engine b0", "url": "http://$engaddr", "parallel": 2, "models": [{"id": "mock-8b-q4", "quant": "q4_0", "context": 8192}]}
 EOF
 
 start_engine() {
@@ -115,7 +115,7 @@ cp "$tmp/engine.json" "$tmp/state/engine.json"
 cp "$tmp/pub.pem" "$tmp/state/catalog.pub"
 GUILD_TOKEN="$cy_mtok" "$tmp/guild" attach \
   --engine-url "http://$engaddr" \
-  --model mock-8b-q4 --container gguf --path dev/weights \
+  --model mock-8b-q4 \
   --quant q4_0 --context 8192 \
   --state "$tmp/state" \
   --hall "http://$addr" 2>"$tmp/attach.log" \

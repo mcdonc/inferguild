@@ -482,6 +482,62 @@ func TestIntakeAttributes(t *testing.T) {
 	}
 }
 
+// TestIntakeCarriesTheDeclaredFacts pins #539's hall half: the
+// declared facts ride the frame from the daemon lane, and the row
+// the queue holds is the member's word — params and VRAM, zero
+// when the frame does not state them (an old daemon's shape).
+func TestIntakeCarriesTheDeclaredFacts(t *testing.T) {
+	ctx := context.Background()
+	s := newSurface(t)
+	waitFor := func(want int) []ledger.ModelProposal {
+		t.Helper()
+		var pending []ledger.ModelProposal
+		testutil.Poll(
+			t,
+			fmt.Sprintf("%d pending proposals", want),
+			2*time.Second,
+			func() bool {
+				pending, _ = s.led.PendingProposals(ctx)
+				return len(pending) == want
+			},
+		)
+		return pending
+	}
+
+	stated := &protocol.ModelPropose{
+		Model:       "qwen3-14b-q4",
+		Quant:       "q4_k_m",
+		Context:     32768,
+		Engine:      "llama.cpp",
+		Params:      14,
+		VRAMTotalMB: 24576,
+	}
+	s.intake("n_daemon", stated)
+	pending := waitFor(1)
+	if pending[0].Params != 14 || pending[0].VRAMTotalMB != 24576 {
+		t.Fatalf("the row lost the declared facts: %+v", pending[0])
+	}
+
+	// An old daemon's frame carries neither field; the row holds
+	// zero, the honest unstated value.
+	legacy := &protocol.ModelPropose{
+		Model:   "qwen3-32b-q4",
+		Quant:   "q4_k_m",
+		Context: 32768,
+		Engine:  "llama.cpp",
+	}
+	s.intake("n_daemon", legacy)
+	pending = waitFor(2)
+	byModel := map[string]ledger.ModelProposal{}
+	for _, row := range pending {
+		byModel[row.Model] = row
+	}
+	if row := byModel["qwen3-32b-q4"]; row.Params != 0 ||
+		row.VRAMTotalMB != 0 {
+		t.Fatalf("the legacy frame's row invented facts: %+v", row)
+	}
+}
+
 func giB(n int64) int64 { return n << 30 }
 
 // TestDraftChangedDeclaredFacts pins #538's doorbell half: a

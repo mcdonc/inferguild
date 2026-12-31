@@ -219,7 +219,7 @@ func startServeDaemonWithSocketBlocker(t *testing.T) *serveStack {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed, weightsDir := signedEntry(t, priv)
+	signed := signedEntry(t, priv)
 
 	e, err := mockengine.New(mockengine.Config{
 		Models: []mockengine.Model{{ID: "mock-8b-q4", Parallel: 2}},
@@ -231,7 +231,7 @@ func startServeDaemonWithSocketBlocker(t *testing.T) *serveStack {
 	t.Cleanup(mockSrv.Close)
 
 	state := t.TempDir()
-	writeServeState(t, state, mockSrv.URL, weightsDir, pub)
+	writeServeState(t, state, mockSrv.URL, pub)
 	// The socket's name, taken by a directory: Listen's stale-socket
 	// sweep refuses to remove it, and the bind never happens.
 	if err := os.Mkdir(socketPath(state), 0755); err != nil {

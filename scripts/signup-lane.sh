@@ -46,7 +46,7 @@ cat > "$tmp/engine.json" <<ENGINE
   "url": "http://$engaddr",
   "parallel": 2,
   "models": [
-    {"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights",
+    {"id": "mock-8b-q4",
      "quant": "q4_0", "context": 8192}
   ]
 }
@@ -164,7 +164,7 @@ cp "$tmp/engine.json" "$tmp/guild-state/engine.json"
 cp "$tmp/pub.pem" "$tmp/guild-state/catalog.pub"
 GUILD_TOKEN="$cy_mtok" "$tmp/guild" attach \
   --engine-url "http://$engaddr" \
-  --model mock-8b-q4 --container gguf --path dev/weights \
+  --model mock-8b-q4 \
   --quant q4_0 --context 8192 \
   --state "$tmp/guild-state" \
   --hall "http://$addr" 2>"$tmp/attach.log" \

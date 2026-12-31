@@ -147,8 +147,8 @@ func proposalIntakeOf(
 		default:
 			log.Error(
 				"model proposal dropped; the intake is backed up — the hall "+
-					"never queued it, and the daemon re-sends identical bytes "+
-					"only at its next restart or byte change (PROTOCOL §11)",
+					"never queued it, and the daemon re-sends identical facts "+
+					"only at its next restart or fact change (PROTOCOL §11)",
 				"node_id", nodeID, "model", p.Model,
 			)
 		}
@@ -182,11 +182,10 @@ func intakeOne(
 		return
 	}
 	// The declared facts ride the frame from the daemon lane (#539);
-	// the hall reads them here when that lane lands (#540). Until
-	// then zero is the honest unstated value — the row holds the
-	// member's word, and the hall has none to write yet.
+	// the row holds the member's word, never a measurement the hall
+	// took. Zero is the honest unstated value.
 	written, replaced, err := led.ProposeModel(
-		ctx, member, nodeID, p, 0, 0, time.Now(),
+		ctx, member, nodeID, p, p.Params, p.VRAMTotalMB, time.Now(),
 	)
 	if err != nil {
 		log.Error(

@@ -29,7 +29,7 @@ me=$!
 # manifest-URL download — the fixture weights, hashed against the
 # catalog, before the model may load or advertise.
 cat >"$tmp/engine.json" <<EOF
-{"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "parallel": 2, "models": [{"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights", "quant": "q4_0", "context": 8192}]}
+{"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "parallel": 2, "models": [{"id": "mock-8b-q4", "quant": "q4_0", "context": 8192}]}
 EOF
 "$tmp/guildhall" --addr 127.0.0.1:8099 --auth=false --node-tokens dev/node-tokens.json \
   --ledger "$tmp/ledger.db" --catalog "$tmp/catalog.json" --catalog-key "$tmp/key.pem" &>"$tmp/guildhall.log" &
@@ -95,9 +95,9 @@ echo "smoke: version 2 republished to the connected node"
 # entry and serves it.
 cat >"$tmp/engine2.json" <<EOF
 {"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "parallel": 2, "models": [
-  {"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights",
+  {"id": "mock-8b-q4",
    "quant": "q4_0", "context": 8192},
-  {"id": "member-new-model", "container": "gguf", "path": "$tmp/weights",
+  {"id": "member-new-model",
    "quant": "q4_k_m", "context": 32768}
 ]}
 EOF

@@ -895,48 +895,41 @@ the route.
 
 ## 11. Model proposals — daemon → guildhall
 
-A new member rarely runs a model the Book of Rates already carries,
-and the guild cannot (and should not) force them onto the cataloged
-artifacts. The facts an entry needs — container, weights path,
-bytes, digest — live on the member's machine. This section carries
-them over the protocol instead of through a conversation: the node
-proposes its entry, the founder blesses it, the catalog flows back.
-After the invite, the member and the founder exchange exactly one
-artifact: the member token. Model onboarding is in-band.
+A new member rarely runs a model the Book of Rates already
+carries. The facts an entry needs are the member's declared
+serving facts (#539): id, quant, context, parameter count, and the
+serving box's VRAM. This section carries them over the protocol
+instead of through a conversation: the node proposes its entry,
+the founder blesses it, the catalog flows back. After the invite,
+the member and the founder exchange exactly one artifact: the
+member token. Model onboarding is in-band.
 
 ### model.propose — daemon → guildhall
 
 The daemon sends model.propose when a configured model is absent
 from the accepted catalog: after every accepted hello, and again
-whenever a catalog.update lands. A model with local weights is
-hashed in place; a declared (appliance) model (#481) drafts from
-its stated quant and context and sends no files. The frame is
+whenever a catalog.update lands. The lane is one lane (#539): the
+draft is the declared facts, and nothing is measured. The frame is
 member-authenticated — the guildhall accepts it only on a session
 that hello'd (§1), because the queue attributes the draft to the
 member the node belongs to. A daemon whose draft is already sent
-does not re-send identical bytes: the guard is the daemon's own
+does not re-send identical facts: the guard is the daemon's own
 process lifetime, so a hall that loses its queue (a restored
 ledger backup) sees the draft again at the daemon's next restart,
-or when what it sent changes: bytes for a measured set, the
-stated quant and context for a declared one.
-
-```json
-{"v": 1, "type": "model.propose", "mid": "m_30H...",
- "model": "qwen3-14b-q4", "container": "gguf",
- "quant": "q4_k_m", "context": 32768,
- "engine": "llama.cpp",
- "files": [{"name": "qwen3-14b-q4.gguf",
-            "sha256": "9f2c...", "bytes": 10485760000}]}
-```
-
-The declared lane sends the same frame with no container and no
-files:
+or when a stated fact changes.
 
 ```json
 {"v": 1, "type": "model.propose", "mid": "m_30H...",
  "model": "qwen3-32b-q4", "quant": "q4_k_m", "context": 32768,
+ "params": 32, "vram_total_mb": 24576,
  "engine": "olares-router"}
 ```
+
+The frame is one lane (#539): the declared facts are the whole
+draft. Older daemons (pre-#539) send a measured shape — the same
+frame with `container` and `files` and no `params` or
+`vram_total_mb` — and the guildhall accepts it by the same rules
+until the wire sub-issue removes the byte contract.
 
 - `model`: the proposed catalog id. This id is the SKU. The
   catalog keys entries by it. Routing matches on it. /v1/models
@@ -952,6 +945,13 @@ files:
   verbatim into the drafted entry. Lies need no trust: the runtime
   gates police them (§6's plausibility ceiling, the admission
   floor).
+- `params`: the model's parameter count, the tier suggestion's
+  declared fact (#536). Optional; zero is the honest unstated
+  value, never negative.
+- `vram_total_mb`: the serving box's VRAM in MB — the declared
+  gpu's value (#481) for an appliance member, the OS probe's
+  measurement for a local one. Optional; zero is the honest
+  unstated value, never negative.
 - `engine`: the engine family that serves the id.
 - `files`: the measured set — name, sha256, and size per file,
   hashed in place, never fetched. The same manifest discipline a
@@ -981,8 +981,8 @@ queue ignores the type by the forward-compatibility rule.
 ### The queue, the blessing, the honest no
 
 The hall holds proposals in a ledger queue, one open draft per
-member and model. A re-proposal (a corrected path, a re-measured
-set, a changed declared fact) replaces the draft in place. The queue is untrusted input
+member and model. A re-proposal (a changed declared fact) replaces
+the draft in place. The queue is untrusted input
 rendered for a human decision: the signature stays founder-side,
 and the approval line shows exactly what is being blessed —
 member, id, container, digests, engine family; a declared draft
@@ -993,12 +993,15 @@ size, the context window adds a cache allowance on top, and a
 high-precision quant family climbs one class. The tier is the
 smallest class whose VRAM band holds the total. A declared draft
 totals no bytes; its suggestion reads the allowance and the quant
-family alone. The price is that
+family alone. A legacy pre-#539 frame's measured
+set sizes the weights the same way. The price is that
 class's column in the tier table, with the out half at twice the
 in half and a doubling for the high-precision families. No
 technical field is founder-typed. The `--tier` and `--price`
 flags stay as the override, and the founder reaches for them only
-when a suggestion looks wrong. The surface is
+when a suggestion looks wrong. (A legacy pre-#539 frame's measured
+set sizes the weights the same way; the declared facts are the
+draft's input now.) The surface is
 the founder's CLI over HTTP: `guild catalog proposals`, `guild
 catalog approve <member> <model>`, `guild catalog deny <member>
 <model> --reason "..."` — the founder's member token on every call
@@ -1009,8 +1012,8 @@ required: the honest no says why.
 Approval merges the draft into the founder's catalog file as a new
 version. The hall already holds `--catalog-key`: the existing watch
 re-signs and republishes catalog.update (§4), and the proposing
-daemon re-hashes its weights against the now-signed entry and
-starts serving. No founder-machine step, and no restart on the
+daemon verifies the now-signed entry's words against its config
+and starts serving. No founder-machine step, and no restart on the
 node. Both outcomes mail the member (§4's verdict mail, #126):
 the approval at the blessed id, tier, and price, the deny with
 its reason. A deny's node model stays unrouted, and the member
@@ -1069,28 +1072,23 @@ catalog.update.
 
 ### The collision rule
 
-The digest is self-fulfilling for the proposing node and
-disqualifying for others: any other node serving the same id must
-hash the same bytes or fail hash-in-place. Id collisions surface
-at approval, never as a silent production surprise. Two proposals
-for one id with divergent digests is a founder-visible conflict —
-the queue names it. A proposal against a cataloged id whose entry
-holds no identical set for that container refuses the approval too,
-whatever the difference: different bytes, or a container the entry
-does not carry. The founder resolves by deny or by blessing under a
-fresh namespaced id. The same id with the same bytes needs no
+The id is the SKU (§11's model field): two nodes serving one id at
+different serving configs are distinct products and need distinct
+ids. An id collision surfaces at approval, never as a silent
+production surprise: a draft for an id the catalog already carries
+is the collapse guard's business on the node (the lane skips it
+and says why in the journal), and the founder resolves the rest by
+deny or by blessing under a
+fresh namespaced id. The same id with the same declared shape needs no
 second blessing: the queue row resolves, the catalog stands.
 
-The digest rule cannot see a context change. The same bytes at a
-different window hash identical. A member serving those bytes under
-the blessed id is never proposed. The hall never sees the
-collision. The daemon catches it on the member's side instead. When
-a lane's id is already cataloged, the guard compares the lane's
-stated quant and context against the blessed entry's. When a stated
-word differs, the journal reports the collision and both sets of
-facts. The member renames the lane to a fresh namespaced id that
-carries their context. The guard and the approval-time rule point
-at the same resolution.
+The serving facts are the variant's identity. When a lane's id is
+already cataloged, the guard compares the lane's stated quant and
+context against the blessed entry's. When a stated word differs,
+the journal reports the collision and both sets of facts. The
+member renames the lane to a fresh namespaced id that carries
+their variant's serving facts. The guard and the approval-time
+rule point at the same resolution.
 
 ### What the blessing is not
 

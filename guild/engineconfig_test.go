@@ -32,8 +32,7 @@ func TestRemoveModelCorruptConfig(t *testing.T) {
 // loads (every other config test in the tree proves that half).
 func TestHealthPathLoadAndRefusals(t *testing.T) {
 	dir := t.TempDir()
-	model := `"models":[{"id":"m","container":"gguf",` +
-		`"path":"/srv/models/m","quant":"q4_0","context":8192}]`
+	model := `"models":[{"id":"m","quant":"q4_0","context":8192}]`
 	write := func(name, healthPath string) string {
 		body := `{"identity":"mock-engine b0","url":"http://127.0.0.1:8081",` +
 			`"health_path":` + healthPath + `,` + model + `}`

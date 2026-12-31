@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/guild/internal/engine"
+	"github.com/mcdonc/inferguild/guild/internal/gpu"
 	"github.com/mcdonc/inferguild/guild/internal/propose"
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/protocol"
@@ -71,22 +72,22 @@ type engineFile struct {
 	// operator writes "30", not "30000000000".
 	PauseDrainS float64 `json:"pause_drain_s"`
 
-	// GPU is the appliance lane's gpu override (#481): the member's
-	// declaration of the serving box's hardware, used for the
-	// advertisement's gpu object instead of the OS probe. It is
-	// required when any model is declared (no container and no path),
-	// and optional for a local hash-lane attach, where the OS-probed
-	// gpu object is accurate.
+	// GPU is the member's declared gpu (#481): the serving box's
+	// hardware, used for the advertisement's gpu object instead of
+	// the OS probe. Optional for every config (#539): when absent
+	// the OS probe labels the node; an appliance member declares it,
+	// so the ad never carries the proxy box's classification. When
+	// present, its vram_total_mb also rides the proposal frame.
 	GPU *gpuOverride `json:"gpu,omitempty"`
 }
 
-// gpuOverride is the appliance lane's declared gpu (#481). The
-// member names the serving box's hardware so the ad never carries the
-// proxy box's OS-probed classification. Name, Backend, and
-// MemoryModel always go out. VRAMTotalMB is zero unless the member
-// states it: the field serializes unconditionally, and zero is the
-// honest unstated value — the same rule the probe holds, that a
-// VRAM field carries a measurement and never a guess.
+// gpuOverride is the member's declared gpu (#481). The member names
+// the serving box's hardware so the ad never carries the proxy
+// box's OS-probed classification. Name, Backend, and MemoryModel
+// always go out. VRAMTotalMB is zero unless the member states it:
+// the field serializes unconditionally, and zero is the honest
+// unstated value — the same rule the probe holds, that a VRAM field
+// carries a measurement and never a guess.
 type gpuOverride struct {
 	Name        string `json:"name"`
 	Backend     string `json:"backend"`
@@ -388,44 +389,22 @@ func (f engineFile) validateModels(path string) error {
 				m.ID,
 			)
 		}
-		if err := f.checkLanes(m, path); err != nil {
+		if err := checkLanes(m, path); err != nil {
 			return err
 		}
 	}
 	return f.validateGPU(path)
 }
 
-// hasDeclaredModel reports whether any model rides the declared
-// (appliance) lane: no container and no path (#481). A declared model
-// has no local artifact, so the advertisement's gpu object must come
-// from the member's declaration, never the OS probe over the proxy
-// box.
-func (f engineFile) hasDeclaredModel() bool {
-	for _, m := range f.Models {
-		if m.Container == "" && m.Path == "" {
-			return true
-		}
-	}
-	return false
-}
-
-// validateGPU judges the appliance lane's gpu override (#481). It is
-// required when any model is declared, and otherwise optional. When
-// present it must be whole: a name, a backend, and a memory model the
-// hub accepts (discrete or unified, internal/hub/session.go). VRAM is
-// optional — a member who states none sends zero, the honest
-// unstated value.
+// validateGPU judges the member's declared gpu (#481). It is
+// optional for every config (#539): absent, the OS probe labels the
+// node; present, it must be whole — a name, a backend, and a memory
+// model the hub accepts (discrete or unified,
+// internal/hub/session.go). VRAM is optional — a member who states
+// none sends zero, the honest unstated value.
 func (f engineFile) validateGPU(path string) error {
 	g := f.GPU
 	if g == nil {
-		if f.hasDeclaredModel() {
-			return fmt.Errorf(
-				"engine config %s: an appliance (declared) model needs a gpu "+
-					"override — name the serving box's gpu (name, backend, "+
-					"memory_model) so the ad never carries the proxy box's hardware",
-				path,
-			)
-		}
 		return nil
 	}
 	if g.Name == "" {
@@ -476,52 +455,20 @@ func (f engineFile) urlMode() bool {
 	return false
 }
 
-func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
-	if m.Container == "" && m.Path == "" {
-		// The declared/appliance lane (#481): no local artifact exists,
-		// so nothing is fetched or hashed and the model advertises at
-		// the declared rung. Omission is the signal — a model entry with
-		// no container and no path is an appliance model. The declared
-		// facts (quant, context) are the claim; the gpu override carries
-		// the hardware (validateGPU).
-		if m.File != "" {
-			return fmt.Errorf(
-				"engine config %s: model %q names file %q with no path — file names "+
-					"one container inside the directory, and this entry names no "+
-					"directory",
-				path, m.ID, m.File,
-			)
-		}
-		if m.Context < 0 {
-			return fmt.Errorf(
-				"engine config %s: model %q names a negative context %d — the window "+
-					"is a token count: zero claims nothing and the entry's governs, "+
-					"a stated one is positive",
-				path,
-				m.ID,
-				m.Context,
-			)
-		}
-		return nil
-	}
-	if m.Container == "" {
-		return fmt.Errorf(
-			"engine config %s: model %q names a path without a container — the "+
-				"hash lane needs the container the engine loads (gguf, rad, "+
-				"safetensors, exl2, exl3, nvfp4); an entry with neither a container "+
-				"nor a path is the declared lane, not this one",
-			path,
-			m.ID,
-		)
-	}
-	if m.Path == "" {
-		return fmt.Errorf(
-			"engine config %s: model %q names container %q without a path — name "+
-				"the directory the container lies in",
-			path,
-			m.ID,
-			m.Container,
-		)
+// checkLanes refuses the hash lane's leftover fields (#539): the
+// daemon never hashes again, so a config naming container, path, or
+// file claims nothing, and the fields refuse at load with the fix
+// named — the same remedy whatever the first named field was, so
+// one edit clears the refusal. The declared facts — quant, context,
+// params — are the whole claim.
+func checkLanes(m engine.ModelSpec, path string) error {
+	switch {
+	case m.Container != "":
+		return refuseLaneField(path, m, "container", m.Container)
+	case m.Path != "":
+		return refuseLaneField(path, m, "path", m.Path)
+	case m.File != "":
+		return refuseLaneField(path, m, "file", m.File)
 	}
 	if m.Context < 0 {
 		return fmt.Errorf(
@@ -533,42 +480,38 @@ func (f engineFile) checkLanes(m engine.ModelSpec, path string) error {
 			m.Context,
 		)
 	}
-	if m.File != "" {
-		if err := protocol.ValidateShardName(m.File); err != nil {
-			return fmt.Errorf(
-				"engine config %s: model %q names file %q — file is a bare "+
-					"name inside path %s, not a path: %w",
-				path, m.ID, m.File, m.Path, err)
-		}
-	}
-	switch m.Container {
-	case protocol.ContainerGGUF,
-		protocol.ContainerRad,
-		protocol.ContainerSafetensors,
-		protocol.ContainerEXL2,
-		protocol.ContainerEXL3,
-		protocol.ContainerNVFP4:
-	default:
+	if m.Params < 0 {
 		return fmt.Errorf(
-			"engine config %s: model %q names container %q — the containers the "+
-				"catalog blesses are gguf, rad, safetensors, exl2, exl3, and nvfp4",
+			"engine config %s: model %q names a negative params %d — a "+
+				"parameter count is a count: zero claims nothing, the "+
+				"honest unstated value (#539)",
 			path,
 			m.ID,
-			m.Container,
+			m.Params,
 		)
 	}
 	return nil
+}
+
+func refuseLaneField(
+	path string, m engine.ModelSpec, field, value string,
+) error {
+	return fmt.Errorf(
+		"engine config %s: model %q names %s %q — the daemon no longer "+
+			"hashes weights (#539): drop container, path, and file from "+
+			"the model entry; the proposal carries the declared facts "+
+			"only (id, quant, context, params)",
+		path, m.ID, field, value,
+	)
 }
 
 func modelLocations(f engineFile) []verify.ModelLoc {
 	locs := make([]verify.ModelLoc, 0, len(f.Models))
 	for _, m := range f.Models {
 		locs = append(locs, verify.ModelLoc{
-			ID:        m.ID,
-			Base:      m.Path,
-			Container: m.Container,
-			Quant:     m.Quant,
-			Context:   m.Context,
+			ID:      m.ID,
+			Quant:   m.Quant,
+			Context: m.Context,
 		})
 	}
 	return locs
@@ -597,21 +540,19 @@ func (f engineFile) validateLocalFirst(path string) error {
 func verifierConfig(
 	f engineFile,
 	keyPath string,
-	stampPath string,
 	log *slog.Logger,
 ) verify.Config {
 	return verify.Config{
-		KeyPath:   keyPath,
-		Models:    modelLocations(f),
-		StampPath: stampPath,
-		Log:       log,
+		KeyPath: keyPath,
+		Models:  modelLocations(f),
+		Log:     log,
 	}
 }
 
 // catalogGateOf wraps the verifier's SetCatalog with the proposal
 // lane's trigger (#119): an accepted snapshot pokes the proposer,
-// so a catalog that lacks a configured container lane's id gets
-// that lane's draft. The gate reads the proposer through a pointer
+// so a catalog that lacks a configured lane's id gets that lane's
+// draft. The gate reads the proposer through a pointer
 // because the dialer is built before the proposer is (its Send is
 // the dialer's own Propose); Run starts after the build, so the
 // pointer is set before any catalog can arrive.
@@ -652,22 +593,27 @@ func logPersist(err error) {
 func proposalLanes(f engineFile) []propose.Lane {
 	lanes := make([]propose.Lane, 0, len(f.Models))
 	for _, m := range f.Models {
-		// The declared (appliance) lane (#481) names no container
-		// and no path; the hash lane names both. A lane holding
-		// only one is skipped: a valid config never holds one.
-		if (m.Container == "") != (m.Path == "") {
-			continue
-		}
 		lanes = append(lanes, propose.Lane{
-			ID:        m.ID,
-			Container: m.Container,
-			Path:      m.Path,
-			File:      m.File,
-			Quant:     m.Quant,
-			Context:   m.Context,
+			ID:      m.ID,
+			Quant:   m.Quant,
+			Context: m.Context,
+			Params:  m.Params,
 		})
 	}
 	return lanes
+}
+
+// proposalVRAM is the proposal frame's VRAM source (#539): the
+// declared gpu's vram_total_mb when the config carries one, the OS
+// probe's measurement when it does not (#536). The declared value is
+// read once; the probe re-measures per draft, and the scan
+// goroutine can wait out its bounded commands.
+func proposalVRAM(f engineFile) func() int {
+	if f.GPU != nil {
+		v := f.GPU.VRAMTotalMB
+		return func() int { return v }
+	}
+	return func() int { return gpu.OS(gpu.Device{}).VRAMTotalMB }
 }
 
 func proposalEngineFamily(identity string) string {

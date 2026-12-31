@@ -2,13 +2,11 @@ package verify_test
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/protocol"
@@ -49,13 +47,9 @@ func wordStore(
 ) *verify.Store {
 	t.Helper()
 	loc.ID = "mock-8b-q4"
-	if loc.Base == "" {
-		loc.Base = f.dir
-	}
 	store, err := verify.New(verify.Config{
 		KeyPath: filepath.Join(f.dir, "guild.pub"),
 		Models:  []verify.ModelLoc{loc},
-		Hash:    f.hashes.hash,
 		Log:     slog.New(slog.NewTextHandler(buf, nil)),
 	})
 	if err != nil {
@@ -67,18 +61,12 @@ func wordStore(
 func acceptAndVerify(t *testing.T, store *verify.Store, f *fixture) {
 	t.Helper()
 	signed := f.mustSign(1, f.entries)
-	passes := store.Passes()
 	if err := store.SetCatalog(
 		signed.Version,
 		signed.Catalog,
 		signed.Signature,
 	); err != nil {
 		t.Fatalf("SetCatalog: %v", err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if !store.WaitPass(ctx, passes) {
-		t.Fatal("the verification pass never landed")
 	}
 }
 
@@ -97,9 +85,10 @@ func refusalsNamed(t *testing.T, buf *safeBuffer, want ...string) {
 	}
 }
 
-func TestDeclaredRungWordCheck(t *testing.T) {
+func TestWordChecksArms(t *testing.T) {
 	f := newFixture(t)
 
+	// The quant contradiction refuses, naming both words.
 	var buf safeBuffer
 	store := wordStore(t, f, verify.ModelLoc{Quant: "q8_0"}, &buf)
 	acceptAndVerify(t, store, f)
@@ -108,6 +97,7 @@ func TestDeclaredRungWordCheck(t *testing.T) {
 	}
 	refusalsNamed(t, &buf, "q8_0", "q4_0")
 
+	// The context contradiction refuses, in both directions.
 	var buf2 safeBuffer
 	store = wordStore(t, f, verify.ModelLoc{Context: 4096}, &buf2)
 	acceptAndVerify(t, store, f)
@@ -124,6 +114,7 @@ func TestDeclaredRungWordCheck(t *testing.T) {
 	}
 	refusalsNamed(t, &buf3, "16384", "8192")
 
+	// Matching words verify at the declared rung, empty digest.
 	store = wordStore(
 		t,
 		f,
@@ -141,6 +132,7 @@ func TestDeclaredRungWordCheck(t *testing.T) {
 		)
 	}
 
+	// A case-variant of the entry's quant agrees.
 	store = wordStore(
 		t,
 		f,
@@ -152,6 +144,7 @@ func TestDeclaredRungWordCheck(t *testing.T) {
 		t.Error("a case-variant of the entry's quant refused")
 	}
 
+	// Absent words claim nothing; the entry's word governs alone.
 	store = wordStore(t, f, verify.ModelLoc{}, &safeBuffer{})
 	acceptAndVerify(t, store, f)
 	if _, assurance, ok := store.Verified("mock-8b-q4"); !ok ||
@@ -160,57 +153,6 @@ func TestDeclaredRungWordCheck(t *testing.T) {
 			"absent words: assurance=%q ok=%v, want the declared rung",
 			assurance,
 			ok,
-		)
-	}
-}
-
-func TestHashRungWordCheck(t *testing.T) {
-	f := newFixture(t)
-
-	var buf safeBuffer
-	store := wordStore(
-		t,
-		f,
-		verify.ModelLoc{Container: "gguf", Context: 1024},
-		&buf,
-	)
-	acceptAndVerify(t, store, f)
-	if _, _, ok := store.Verified("mock-8b-q4"); ok {
-		t.Error("a hash-verified model with a contradicting context verified")
-	}
-	refusalsNamed(t, &buf, "1024", "8192")
-
-	store = wordStore(
-		t,
-		f,
-		verify.ModelLoc{Container: "gguf", Context: 8192},
-		&safeBuffer{},
-	)
-	acceptAndVerify(t, store, f)
-	digest, assurance, ok := store.Verified("mock-8b-q4")
-	if !ok || assurance != protocol.AssuranceHashVerified || digest == "" {
-		t.Errorf(
-			"matching context: ok=%v assurance=%q digest=%q, want hash-verified",
-			ok,
-			assurance,
-			digest,
-		)
-	}
-
-	store = wordStore(
-		t,
-		f,
-		verify.ModelLoc{Container: "gguf", Quant: "q8_0", Context: 8192},
-		&safeBuffer{},
-	)
-	acceptAndVerify(t, store, f)
-	if _, assurance, ok := store.Verified("mock-8b-q4"); !ok ||
-		assurance != protocol.AssuranceHashVerified {
-		t.Errorf(
-			"verified bytes under a stale entry quant: ok=%v assurance=%q, "+
-				"want hash-verified — the hash rung overrides the word check",
-			ok,
-			assurance,
 		)
 	}
 }

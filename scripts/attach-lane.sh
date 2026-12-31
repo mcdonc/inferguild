@@ -47,7 +47,7 @@ cat > "$tmp/guild-state/engine.json" <<'ENGINE'
   "url": "http://127.0.0.1:8092",
   "parallel": 2,
   "models": [
-    {"id": "mock-8b-q4", "container": "gguf", "path": "dev/weights",
+    {"id": "mock-8b-q4",
      "quant": "q4_0", "context": 8192}
   ]
 }
@@ -72,7 +72,7 @@ done
 # own files are the defaults (#252).
 GUILD_TOKEN="$demo_mtok" "$tmp/guild" attach \
   --engine-url http://127.0.0.1:8092 \
-  --model mock-8b-q4 --container gguf --path dev/weights \
+  --model mock-8b-q4 \
   --quant q4_0 --context 8192 \
   --state "$tmp/guild-state" \
   --hall "http://$addr" 2>"$tmp/attach.log" \

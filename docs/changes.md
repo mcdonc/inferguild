@@ -7,6 +7,11 @@ tagged `vX.Y.Z`.
 ## \[Unreleased]
 
 ### Added
+- The `params` engine-config field and the `--params` intake flag
+  (#539): the model's parameter count, a proposal's declared fact
+  the hall's tier suggestion reads once the hall side lands
+  (#540). Zero is the honest unstated value; a negative count
+  refuses at load and at intake.
 
 - The cosign doorbell (#517): a draft that enters the
   pending-cosign queue mails every member eligible to cosign it.
@@ -66,6 +71,21 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
+- The daemon's proposal lane is one lane of declared facts (#539):
+  a proposal carries model id, quant, context, parameter count,
+  and the serving box's VRAM — the declared gpu's value (#481),
+  or the OS probe's measurement for a local member. Nothing is
+  measured or hashed; the `hash-verified` rung's daemon machinery
+  is gone and every model answers the declared rung with an empty
+  digest (#536's collapse, wire half in #541). An engine config
+  naming `container`, `path`, or `file` refuses at load.
+- `guild attach` and `setup write` take the merged intake — id,
+  quant, context, params, the gpu declaration, the url, the
+  identity — and `setup locate` and `setup check` are gone; their
+  purpose was hash-lane intake. The gpu declaration is optional
+  for every config: a local member's OS probe labels the node,
+  and a member pointing at a remote box without declaring the
+  serving box's gpu is warned at intake.
 - Every guildhall page shares one visual language (#501). The
   stylesheet in `internal/web` holds the palette in CSS custom
   properties, with a dark scheme under `prefers-color-scheme`.

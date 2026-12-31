@@ -37,8 +37,7 @@ func TestAttachShapeFaults(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	// A bare slash is not an engine URL.
 	code, _, errOut = execGuild(t, attachArgs(e.state, "/",
-		"--model", "m", "--container", "gguf", "--path", "p",
-		"--quant", "q4_0", "--context", "8")...)
+		"--model", "m", "--quant", "q4_0", "--context", "8")...)
 	if code != 2 {
 		t.Fatalf("bare slash: exit %d (%s)", code, errOut)
 	}
@@ -50,8 +49,7 @@ func TestAttachShapeFaults(t *testing.T) {
 	}
 	// A --model with no --engine-url.
 	code, _, errOut = execGuild(t, attachArgs(fresh, "",
-		"--model", "m", "--container", "gguf", "--path", "p",
-		"--quant", "q4_0", "--context", "8",
+		"--model", "m", "--quant", "q4_0", "--context", "8",
 		"--hall", e.hall.srv.URL)...)
 	if code != 2 {
 		t.Fatalf("model without url: exit %d (%s)", code, errOut)
@@ -69,18 +67,10 @@ func TestAttachShapeFaults(t *testing.T) {
 	}
 	// The intake's completeness: each missing flag names itself.
 	eng := e.engineStub(t)
-	for _, name := range []string{
-		"container", "path", "quant",
-	} {
+	for _, name := range []string{"quant"} {
 		args := []string{"attach", "--state", t.TempDir(),
 			"--engine-url", eng, "--model", "m",
 			"--context", "8", "--hall", e.hall.srv.URL}
-		if name != "container" {
-			args = append(args, "--container", "gguf")
-		}
-		if name != "path" {
-			args = append(args, "--path", "p")
-		}
 		if name != "quant" {
 			args = append(args, "--quant", "q4")
 		}
@@ -128,8 +118,8 @@ func TestAttachIdentityFaults(t *testing.T) {
 	writeNodeJSON(t, e.state, "n_standing", "ntok")
 	code, _, errOut = execGuild(t, "attach", "--state", e.state,
 		"--engine-url", e.engineStub(t), "--hall", deadHall(),
-		"--mint", "--model", "mock-8b-q4", "--container", "gguf",
-		"--path", "dev/weights", "--quant", "q4_0",
+		"--mint", "--model", "mock-8b-q4",
+		"--quant", "q4_0",
 		"--context", "8192")
 	if code != 1 {
 		t.Fatalf("mint unreachable: exit %d (%s)", code, errOut)

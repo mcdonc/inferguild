@@ -388,7 +388,7 @@ func TestGuildStatusEndToEnd(t *testing.T) {
 		}
 		for _, want := range []string{
 			"serving:  active",
-			"models:   " + stModel + " (hash-verified)",
+			"models:   " + stModel + " (declared)",
 			"queue:    0 jobs",
 			fmt.Sprintf("node:     %s", stNodeID),
 		} {

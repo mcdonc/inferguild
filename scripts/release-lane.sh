@@ -287,8 +287,7 @@ test -x "$inst/usr/local/bin/guild" || fail "the fetched binary did not land"
   || fail "the fetched set does not match the sums"
 GUILD_TOKEN="$demo_mtok" "$inst/usr/local/bin/guild" attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
-  --container gguf --path dev/weights \
-  --quant q4_k_m --context 32768 \
+  --quant q4_k_m --context 32768 --params 32 \
   --state "$inst/var/lib/guild" \
   --hall "http://$addr" &> "$tmp/attach.log" \
   || fail "guild attach failed: $(cat "$tmp/attach.log")"
@@ -296,7 +295,7 @@ grep -q "this machine is n_" "$tmp/attach.log" \
   || fail "attach never named the identity: $(cat "$tmp/attach.log")"
 test -f "$inst/var/lib/guild/node.json" \
   || fail "attach wrote no node.json"
-jq -e '.url == "http://127.0.0.1:8000" and .models[0].id == "qwen3-32b" and .models[0].container == "gguf" and .models[0].quant == "q4_k_m" and .models[0].context == 32768' \
+jq -e '.url == "http://127.0.0.1:8000" and .models[0].id == "qwen3-32b" and .models[0].quant == "q4_k_m" and .models[0].context == 32768 and .models[0].params == 32' \
   "$inst/var/lib/guild/engine.json" > /dev/null \
   || fail "the written engine config is wrong: $(cat "$inst/var/lib/guild/engine.json")"
 
@@ -311,15 +310,15 @@ cmp -s "$inst/var/lib/guild/catalog.pub" "$dl/guild-engine-signing.pub" \
 grep -q "guild serve --hall http://$addr --state $inst/var/lib/guild" "$tmp/attach.log" \
   || fail "the serve line lost its shape: $(cat "$tmp/attach.log")"
 
-echo "release-lane: a model with no container is refused (#147)" >&2
+echo "release-lane: a model without its serving facts is refused (#147)" >&2
 if GUILD_TOKEN="$demo_mtok" "$inst/usr/local/bin/guild" attach \
   --engine-url http://127.0.0.1:8000 --model qwen3-32b \
   --state "$tmp/nofacts-state" --engine "$tmp/nofacts-engine.json" \
   --hall "http://$addr" &> "$tmp/nofacts.log"; then
   fail "attach accepted an id-only model"
 fi
-grep -q "container" "$tmp/nofacts.log" \
-  || fail "the refusal does not name the container floor: $(cat "$tmp/nofacts.log")"
+grep -q "quant" "$tmp/nofacts.log" \
+  || fail "the refusal does not name the facts floor: $(cat "$tmp/nofacts.log")"
 
 echo "release-lane: no --engine-url is refused — attach-only (#110)" >&2
 if GUILD_TOKEN="$demo_mtok" "$inst/usr/local/bin/guild" attach \

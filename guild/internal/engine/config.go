@@ -53,8 +53,9 @@ type Config struct {
 	Parallel int
 
 	// Models is the static phase-0 model list — the map's ids (#81),
-	// each with its own URL or the shared one, and the optional
-	// hash lane's Container/Path pair (#89).
+	// each with its own URL or the shared one, plus the declared
+	// serving facts the proposal lane carries (#539). The slots are
+	// the engine's (#82): Config.Parallel, never the model's.
 	Models []ModelSpec
 
 	// GPUProbe labels the node's GPU for the advertisement (§3's gpu

@@ -103,7 +103,7 @@ func proposalOf(r queries.ModelProposal) (ModelProposal, error) {
 
 // ProposeModel queues one draft: the member's newest word for that
 // model id. An open draft for the same member+model is replaced in
-// place — the corrected path, the re-measured set; a decided row is
+// place — a corrected declared fact; a decided row is
 // never touched, and a second draft after a decision opens fresh.
 // now stamps the row.
 //
@@ -230,7 +230,7 @@ func (s *Store) PendingProposals(
 
 // PendingProposalsForModel lists every open draft for one model id
 // — the collision read (§11): two proposals for one id with
-// divergent digests is a founder-visible conflict, and this is how
+// divergent declared facts is a founder-visible conflict, and this is how
 // the queue shows its halves.
 func (s *Store) PendingProposalsForModel(
 	ctx context.Context,

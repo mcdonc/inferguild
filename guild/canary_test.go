@@ -38,6 +38,47 @@ const (
 	canaryIdentity = "mock-canary b0"
 )
 
+// TestDaemonNeverHashesWeights pins #539's structural claim: the
+// proposal lane carries declared facts, and no package under
+// guild/ — the daemon's own packages — imports crypto/sha256, the
+// import every hasher this tree once used needed. The scan is a
+// tripwire against the hash-lane machinery's reintroduction, the
+// same posture the canary's state-dir snapshot holds for writes;
+// what it does not reach (a future os.ReadFile of weights, a
+// hasher behind another import) is the deleted machinery's own
+// absence, pinned by the exclusions list and the tests it left.
+// guild/e2elane is exempt: it is the dev lane's own harness, whose
+// fixture builder digests a model file for the fake hall it mints;
+// it is never linked into the daemon.
+func TestDaemonNeverHashesWeights(t *testing.T) {
+	err := filepath.WalkDir(".", func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if d.Name() == "e2elane" || d.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(b), "crypto/sha256") {
+			t.Errorf("%s imports crypto/sha256 — the daemon carries "+
+				"declared facts and never hashes (#539)", p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCanaryMarkersStayInRAM(t *testing.T) {
 	promptMarker := marker(t, "prompt")
 	completionMarker := marker(t, "completion")
@@ -52,8 +93,7 @@ func TestCanaryMarkersStayInRAM(t *testing.T) {
 	}
 	engineCfg := fmt.Sprintf(
 		`{"identity":%q,"url":"http://127.0.0.1:8099","parallel":2,`+
-			`"models":[{"id":%q,"container":"gguf","path":"/srv/models",`+
-			`"quant":"q4_0","context":8192}]}`,
+			`"models":[{"id":%q,"quant":"q4_0","context":8192}]}`,
 		canaryIdentity,
 		canaryModel,
 	)

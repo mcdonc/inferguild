@@ -5,8 +5,6 @@
   "models": [
     {
       "id": "mock-8b-q4",
-      "container": "gguf",
-      "path": "dev/weights",
       "quant": "q4_0",
       "context": 8192
     }

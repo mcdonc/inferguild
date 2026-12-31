@@ -13,10 +13,7 @@ import (
 func TestSetupWriteHealthPath(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
-
 	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.healthPath = "/healthz"
 	}))
 	cfg := bootCheck(t, cfgPath)
@@ -25,7 +22,6 @@ func TestSetupWriteHealthPath(t *testing.T) {
 	}
 
 	res := mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.healthPath = "/health"
 	}))
 	var warned bool
@@ -39,7 +35,6 @@ func TestSetupWriteHealthPath(t *testing.T) {
 	}
 
 	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir // healthPath empty: the standing value stays
 	}))
 	cfg = bootCheck(t, cfgPath)
 	if cfg.HealthPath != "/health" {
@@ -50,7 +45,6 @@ func TestSetupWriteHealthPath(t *testing.T) {
 	// named — not at the boot path, where it would read as a
 	// hand-edited file.
 	_, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.healthPath = "healthz"
 	}))
 	if err == nil || !strings.Contains(err.Error(), "no leading slash") ||
@@ -66,13 +60,12 @@ func TestSetupWriteHealthPath(t *testing.T) {
 func TestSetupWriteRefusesBadStandingHealthPath(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	if err := os.WriteFile(cfgPath, []byte(`{
   "identity": "llama.cpp b6322",
   "url": "http://127.0.0.1:8000",
   "health_path": "healthz",
   "models": [
-    {"id": "old-model", "container": "gguf", "path": "/w",
+    {"id": "old-model",
      "quant": "q4", "context": 8}
   ]
 }`), 0o644); err != nil {
@@ -80,7 +73,6 @@ func TestSetupWriteRefusesBadStandingHealthPath(t *testing.T) {
 	}
 	_, err := writeConfig(writeInputFor(state, cfgPath, func(in *writeInput) {
 		in.id = "new-model"
-		in.path = dir
 	}))
 	if err == nil || !strings.Contains(err.Error(), "no leading slash") {
 		t.Fatalf("err = %v, want the no-leading-slash refusal", err)
@@ -94,9 +86,7 @@ func TestSetupWriteRefusesBadStandingHealthPath(t *testing.T) {
 func TestRepointHealthPath(t *testing.T) {
 	state := t.TempDir()
 	cfgPath := filepath.Join(state, "engine.json")
-	dir, _ := ggufDir(t, "mock-8b-q4")
 	mustWrite(t, writeInputFor(state, cfgPath, func(in *writeInput) {
-		in.path = dir
 		in.healthPath = "/healthz"
 	}))
 

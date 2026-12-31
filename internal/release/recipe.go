@@ -9,16 +9,14 @@ package release
 //
 // The recipe is written for the reader the intake actually has:
 // the joiner's coding agent. It is a validate loop — fetch the
-// binary, probe, locate, check, attach with the four facts — with
+// binary, probe the engine, attach with the declared facts — with
 // the one human step marked (the member token, prompted once by
-// attach itself), the escape hatch named (the engine's launcher
-// says where the weights were loaded from), and the appliance
-// branch carried (a locked box attaches with no path and states
-// the serving box's gpu, #481). A human runs the same
-// steps typed by hand. The facts come before attach because the
-// byte floor (#147) leaves the command no other honest order: a
-// model the arguments cannot state is a draft the proposal lane
-// never sends.
+// attach itself), the discovery step named (probe asks the engine
+// what it serves), and the remote-box branch carried (a
+// locked box declares the serving box's gpu, #481). A human runs
+// the same steps typed by hand. The declared facts are the draft
+// the proposal lane sends (#539): quant and context are the
+// floor, and an unstated fact defaults to zero.
 
 import (
 	"fmt"
@@ -114,64 +112,24 @@ directory, and the state dir default is
 
     /tmp/inferguild-setup/guild setup probe --engine-url <engine-url>
 
-The answer lists the ids the engine serves, each with a best-effort
-weights-path hint and a context hint where the engine states one.
-Engine ids are aliases; the hint is a candidate, not a fact — check
-arbitrates. A hint this machine does not hold is labeled the
-engine's own view. A running container's volume mounts translate it
-into the host path. When the URL refuses on loopback, probe scans
-the common engine ports (8000, 8080, 8081, 11434, 1234) and
-reports the one that answers. Pass the context hint as step 5's
-` + "`--context`" + ` — or leave ` + "`--context`" + ` out and
-step 5 derives it from the engine.
+The answer lists the ids the engine serves, each with a context
+hint where the engine states one. Engine ids are aliases. When the
+URL refuses on loopback, probe scans the common engine ports
+(8000, 8080, 8081, 11434, 1234) and reports the one that answers.
+Pass the context hint as step 3's ` + "`--context`" + ` — or leave
+` + "`--context`" + ` out and step 3 derives it from the engine.
 
-## 3. Locate: where do the weights live?
-
-    /tmp/inferguild-setup/guild setup locate --id <id>
-
-Scans the usual roots (the Hugging Face cache, LM Studio's model
-folders, ~/models, /opt/models, /var/lib/models, and the
-per-service directories under /var/lib/*/models) and prints
-candidates. When the scan comes up empty, find the weights another
-way — the engine's own launcher says where it loaded from (its
-systemd unit, compose file, or command line) — and pass the path
-directly: ` + "`setup locate --path <dir>`" + `. A path this
-machine does not hold may be the engine's own view. A running
-container's volume mounts translate it, and the host directory
-becomes the candidate.
-
-The weights must live on this machine for the hash lane (#147):
-byte validation is the trust floor, and an
-id alone claims weights nothing proved. Weights on another host
-cannot feed that lane from here. Serve that model from the host
-that holds it, or attach it through the appliance lane below when
-that host is a locked box.
-
-## 4. Check: what exactly is in that directory?
-
-    /tmp/inferguild-setup/guild setup check --container <c> --path <dir>
-
-The container is one of gguf, rad, safetensors, exl2, exl3, or
-nvfp4.
-
-Prints the set's file names and byte total, or a structured error —
-a wrong path fails here, at intake, not days later at boot. Use the
-resolved path (an HF cache's snapshots live under a revision
-directory; check reports the one it verified).
-
-## 5. Attach with the four facts
+## 3. Attach with the declared facts
 
     /tmp/inferguild-setup/guild attach --engine-url <engine-url> \
-      --model <id> --container <c> --path <dir> --quant <q> --context <n> \
-      --hall <guildhall>
+      --model <id> --quant <q> --context <n> --hall <guildhall>
 
-A model with local weights needs all four facts — byte validation
-is the trust floor (#147), and a draft is measurements, so a fact
-the arguments do not state is a proposal the lane never sends. A
-model whose weights this machine cannot read attaches through the
-appliance lane below instead: no container, no path, and the
-serving box's gpu stated in their place. Context is the
-one fact that derives: omit ` + "`--context`" + ` and attach reads
+The proposal drafts from the declared facts (#539): id, quant,
+context, and — when you know them — ` + "`--params <millions>`" + `
+and the serving box's gpu. Nothing is measured and nothing is
+hashed; the model the catalog does not carry yet is drafted and
+sent to the founder with these facts alone. Context is the one
+fact that derives: omit ` + "`--context`" + ` and attach reads
 the engine's ` + "`max_model_len`" + ` where the engine states
 one. The command asks
 for the member token (or reads it from $GUILD_TOKEN, the config's
@@ -184,15 +142,15 @@ model per run; a machine serving several runs it again per model.
 The engine URL was asked for above — when the recipe cannot find
 one, ask the member; it is their server's address.
 
-## Appliance boxes
+## A remote engine box
 
-Not every engine lets this machine read its weights. An appliance
-box (an Olares One) serves models through an OpenAI-compatible
-endpoint and takes no software installs. Steps 3 and 4 do not
-apply to it: there are no local weights to locate or check. The
-daemon does not need to live on the box — run it on any machine
-that can reach the box, with ` + "`--engine-url`" + ` pointing at
-the box. The box stays untouched.
+Not every engine runs on this machine. An appliance box (an
+Olares One) serves models through an OpenAI-compatible endpoint
+and takes no software installs. The daemon does not need to live
+on the box — run it on any machine that can reach the box, with
+` + "`--engine-url`" + ` pointing at the box. The box stays
+untouched. Steps 3 and 4 are the same commands; the gpu
+declaration below matters most here.
 
     /tmp/inferguild-setup/guild attach --engine-url <box-url> \
       --model <id> --quant <q> --context <n> \
@@ -200,20 +158,21 @@ the box. The box stays untouched.
       --gpu-memory-model unified \
       --hall <guildhall>
 
-The gpu flags are required on this lane. The daemon cannot see
-the box's hardware, and left alone it would label the node with
-the machine the daemon runs on. Name the serving box's gpu: name,
-backend, memory model (` + "`discrete`" + ` or ` + "`unified`" + `).
-Add ` + "`--gpu-vram`" + ` when the box's VRAM is known; without it
-the VRAM fields stay zero. Give the box's address without
+Declare the serving box's gpu whenever the engine runs on
+another machine: the daemon cannot see the box's hardware, and
+left alone it labels the node with the machine the daemon runs
+on. Name the gpu: name, backend, memory model (` + "`discrete`" + `
+or ` + "`unified`" + `). Add ` + "`--gpu-vram`" + ` when the box's
+VRAM is known; without it the VRAM fields stay zero, the honest
+unstated value. Give the box's address without
 ` + "`/v1`" + ` — the daemon appends the rest of the path itself.
 
-Everything else about step 5 holds here: the member token prompt,
-the idempotent re-run, one model per run. The model serves at the
-declared rung — the guild takes the box's word that it serves the
-model. The proposal the founder sees carries no files: quant and
-context are the whole draft, and both are still required. The
-box's gpu goes out in the node's advertisement, not the draft.
+Everything else about step 3 holds here: the member token prompt,
+the idempotent re-run, one model per run. Every model serves at
+the declared rung — the catalog's word is the whole claim (#539).
+The proposal the founder sees carries the declared facts and no
+files. The declared gpu goes out in the node's advertisement, not
+the OS probe's label for the machine the daemon runs on.
 
 ## Key-protected engines
 
@@ -229,25 +188,22 @@ call. The probe and the context derivation carry it too. Pass
 ` + "`--engine-api-key-env <VAR>`" + ` to the probe and to the attach,
 and both stamp it on the engine's /v1/models.
 
-## 6. Add or correct models
+## 4. Add or correct models
 
     guild setup write --id <id> \
-      --container <c> --path <dir> --quant <q> --context <n>
+      --quant <q> --context <n>
 
 Write merges the facts into engine.json through the same
 validators the daemon boots with, and compares them against the
-guild's accepted catalog entry when one exists: a word divergence
-warns, a contradiction with signed facts or files refuses. A
-declared (appliance) model writes the same command with no
-container and path, plus the gpu override flags the appliance
-attach used. Exit 0 means the daemon will boot this.
+guild's accepted catalog entry when one exists: a word
+contradiction refuses. Exit 0 means the daemon will boot this.
 ` + "`setup schema`" + ` prints the config's whole shape when a field
 is unclear. A new model reaches the daemon at its next restart —
 Linux: systemctl restart guild; macOS: launchctl
 kickstart -k system/guild; Windows: restart the task that runs
 the daemon.
 
-## 7. Run
+## 5. Run
 
 The rest is the operator's platform: the service (systemd,
 launchd, Task Scheduler, the NixOS module) runs the daemon with
