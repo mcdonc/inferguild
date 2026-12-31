@@ -239,6 +239,15 @@ func openNodeStore(
 
 func runServer(cfg serverCfg) int {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	// The shutdown signal is armed before anything opens (#529):
+	// a SIGTERM that lands mid-boot is buffered and answered once
+	// the serve loop reaches its select, instead of taking the
+	// default disposition on a process with no handler. The arm
+	// also precedes the listener's bind — the shutdown tests
+	// signal this PID only after the foyer answers, so serving
+	// implies the handler is already in place.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	// The ledger store (issue #32) opens first: every credential
 	// store lives in it (#232), and the relay, the hub, and the
 	// invitation surface all write through it — no request may
@@ -481,8 +490,6 @@ func runServer(cfg serverCfg) int {
 	absenceCancel, absenceDone := startAbsenceSweep(abs)
 	sweepCancel, sweepDone := startSweepLoop(sw)
 
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	var serveErr error
 	select {
 	case err := <-errCh:

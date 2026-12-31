@@ -26,6 +26,34 @@ import (
 // The daemon's own boot and serve arms (#443): runServer end to end,
 // then its faulted boots one refusal at a time.
 
+// TestMain holds the binary's SIGTERM drain (#529). The shutdown
+// tests below signal this process's own PID, and a signal that
+// lands when no other handler is registered would take the
+// default disposition and kill the whole test binary — the CI
+// signature is a bare "signal: terminated" with no FAIL line. The
+// drain is registered before any test runs and never stopped, so
+// a handler is present for the binary's whole life: the worst a
+// mistimed signal can do is fail the test that sent it.
+func TestMain(m *testing.M) {
+	drain := make(chan os.Signal, 1)
+	signal.Notify(drain, syscall.SIGTERM)
+	os.Exit(m.Run())
+}
+
+// TestStraySIGTERMIsAbsorbed pins the drain's contract: a SIGTERM
+// delivered when no test holds a handler of its own must land on
+// TestMain's channel, not on the default disposition. Without the
+// drain this test kills the whole binary, so its passing is the
+// proof the class is gone.
+func TestStraySIGTERMIsAbsorbed(t *testing.T) {
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	// The kernel delivers a pending signal on the next time
+	// slice; give it one before declaring survival.
+	time.Sleep(200 * time.Millisecond)
+}
+
 // daemonDir builds a bootable daemon directory: ledger, catalog,
 // key, probes, release set.
 func daemonDir(t *testing.T) string {
@@ -159,11 +187,6 @@ func TestRunServerBootsAndServesUntilSignal(t *testing.T) {
 			modelAfter: time.Hour, sweep: time.Hour},
 		sweep: sweepCfg{interval: time.Hour},
 	}
-	// The daemon dials the process's own SIGTERM.
-	notify := make(chan os.Signal, 1)
-	signal.Notify(notify, syscall.SIGTERM)
-	defer signal.Stop(notify)
-
 	exit := make(chan int, 1)
 	go func() { exit <- runServer(cfg) }()
 	waitServing(t, "http://"+addr)
@@ -294,9 +317,6 @@ func TestRunServerServesTLS(t *testing.T) {
 			return true
 		},
 	)
-	// The signal handler registers after the listener binds; give
-	// the boot its beat before the signal lands.
-	time.Sleep(300 * time.Millisecond)
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
