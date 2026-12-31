@@ -60,7 +60,6 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 	for _, word := range []string{
 		protocol.AssuranceDeclared,
 		protocol.AssuranceChallengeVerified,
-		protocol.AssuranceHashVerified,
 	} {
 		if err := validateBootFlags(
 			"t",
@@ -86,6 +85,7 @@ func TestAssuranceFloorFlagValidation(t *testing.T) {
 	for _, word := range []string{
 		"",
 		"attested",
+		"hash-verified",
 		"HASH-VERIFIED",
 		"hash-verifed",
 	} {

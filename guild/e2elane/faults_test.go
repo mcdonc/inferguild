@@ -282,19 +282,17 @@ func TestRunDispatch(t *testing.T) {
 
 // ---------------------------------------------------------------- mint
 
-// TestMintGuildFaults: a model that does not exist fails the digest,
-// and a temp dir that cannot be made fails the mint's own dir.
+// TestMintGuildFaults: the mint never reads the weights (#536 —
+// the entry carries no bytes), and a temp dir that cannot be made
+// fails the mint's own dir.
 func TestMintGuildFaults(t *testing.T) {
-	if _, err := mintGuild("id", "m", "/nonexistent-model.gguf"); err == nil {
-		t.Error("missing model minted")
+	g, err := mintGuild("id", "m")
+	if err != nil {
+		t.Fatalf("the mint failed: %v", err)
 	}
-	dir := t.TempDir()
-	model := filepath.Join(dir, "m.gguf")
-	if err := os.WriteFile(model, []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	g.close()
 	t.Setenv("TMPDIR", "/nonexistent-tmpdir-xyz")
-	if _, err := mintGuild("id", "m", model); err == nil {
+	if _, err := mintGuild("id", "m"); err == nil {
 		t.Error("unwritable TMPDIR minted")
 	}
 }

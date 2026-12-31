@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
@@ -25,23 +24,11 @@ func catalogReadSurface(t *testing.T) (*catalog.Service, *httptest.Server) {
 				ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
 				Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 				TierMin: "t1",
-				Artifacts: []protocol.ArtifactSet{{
-					Format: "gguf",
-					Files: []protocol.ModelFile{{
-						Name: "mock-8b-q4.gguf", SHA256: strings.Repeat("ab", 32),
-						Bytes: 1,
-					}},
-				}},
 			},
 			{
 				ID: "glm-4.7-flash", Quant: "q3_k_xl", Context: 131072,
-				Price:        protocol.Price{InPer1k: 3, OutPer1k: 6},
-				TierMin:      "t2",
-				AssuranceMin: protocol.AssuranceHashVerified,
-				Files: []protocol.ModelFile{{
-					Name: "glm-4.7-flash.gguf", SHA256: strings.Repeat("cd", 32),
-					Bytes: 2, URL: "https://weights/glm.gguf",
-				}},
+				Price:   protocol.Price{InPer1k: 3, OutPer1k: 6},
+				TierMin: "t2",
 			},
 		},
 	}

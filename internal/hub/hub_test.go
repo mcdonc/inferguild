@@ -248,8 +248,7 @@ func testCapacity(state string) *protocol.Capacity {
 		Models: []protocol.ModelSlot{
 			{
 				ID:        "m-q4",
-				Digest:    "sha256:ab",
-				Assurance: protocol.AssuranceHashVerified,
+				Assurance: protocol.AssuranceDeclared,
 				SlotsFree: 2,
 			},
 		},

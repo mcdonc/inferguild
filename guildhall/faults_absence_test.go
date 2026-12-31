@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -481,13 +480,6 @@ func TestAbsenceCatalogIDsOf(t *testing.T) {
 		ID: "m-a", Quant: "q4_0", Context: 8192,
 		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 		TierMin: "t1",
-		Artifacts: []protocol.ArtifactSet{{
-			Format: "gguf",
-			Files: []protocol.ModelFile{{
-				Name: "m-a.gguf", SHA256: strings.Repeat("ab", 32),
-				Bytes: 1,
-			}},
-		}},
 	}
 	entry2 := entry
 	entry2.ID = "m-b"

@@ -109,9 +109,6 @@ func TestProposesDeclaredFacts(t *testing.T) {
 		d.Engine != "llama.cpp" {
 		t.Fatalf("draft lost its fields: %+v", d)
 	}
-	if d.Container != "" || len(d.Files) != 0 {
-		t.Fatalf("the draft carries measured facts: %+v", d)
-	}
 	if err := protocol.ValidateModelPropose(d); err != nil {
 		t.Fatalf("draft is not wire-clean: %v", err)
 	}

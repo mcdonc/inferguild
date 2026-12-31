@@ -179,14 +179,12 @@ func intakeOne(
 		log.Error("model proposal refused", "member", member, "err", err)
 		return
 	}
-	// One lane (#540): the declared facts are the draft, and any
-	// bytes are dropped on arrival. The wire still admits an old
-	// daemon's measured shape (the legacy fields stand until the
-	// wire sub-issue), so the intake clears them before the row is
-	// written — the queue holds facts, never a measured set. The row
+	// One lane (#540): the declared facts are the draft. The wire
+	// carries no bytes (#541): the frame's container and file fields
+	// left the struct, an old daemon's measured shape decodes with
+	// its byte fields ignored, and the row writes the empty shape on
+	// its own. The queue holds facts, never a measured set. The row
 	// carries the member's word; zero is the honest unstated value.
-	p.Container = ""
-	p.Files = nil
 	written, replaced, err := led.ProposeModel(
 		ctx, member, nodeID, p, p.Params, p.VRAMTotalMB, time.Now(),
 	)

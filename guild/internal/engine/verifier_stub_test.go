@@ -3,59 +3,40 @@ package engine_test
 import (
 	"context"
 	"sync"
-
-	"github.com/mcdonc/inferguild/protocol"
 )
 
+// stubVerifier blesses exactly the models its map carries; set and
+// clear move the verified set the way an accepted catalog does.
 type stubVerifier struct {
-	mu sync.Mutex
-	ok map[string]string
-
-	rung map[string]string
+	mu   sync.Mutex
+	ok   map[string]bool
 	gen  uint64
 	wait chan struct{}
 }
 
 func newStubVerifier(models ...string) *stubVerifier {
 	v := &stubVerifier{
-		ok:   map[string]string{},
-		rung: map[string]string{},
+		ok:   map[string]bool{},
 		wait: make(chan struct{}),
 	}
 	for _, m := range models {
-		v.ok[m] = "sha256:stub-" + m
+		v.ok[m] = true
 	}
 	return v
 }
 
-func (v *stubVerifier) setRung(model, rung string) {
+func (v *stubVerifier) Verified(model string) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	v.rung[model] = rung
-	v.gen++
-	close(v.wait)
-	v.wait = make(chan struct{})
+	return v.ok[model]
 }
 
-func (v *stubVerifier) Verified(
-	model string,
-) (digest, assurance string, ok bool) {
+func (v *stubVerifier) set(model string, ok bool) {
 	v.mu.Lock()
-	defer v.mu.Unlock()
-	d, ok := v.ok[model]
-	rung := v.rung[model]
-	if rung == "" {
-		rung = protocol.AssuranceHashVerified
-	}
-	return d, rung, ok
-}
-
-func (v *stubVerifier) set(model, digest string) {
-	v.mu.Lock()
-	if digest == "" {
-		delete(v.ok, model)
+	if ok {
+		v.ok[model] = true
 	} else {
-		v.ok[model] = digest
+		delete(v.ok, model)
 	}
 	v.gen++
 	close(v.wait)

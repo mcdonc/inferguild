@@ -54,6 +54,19 @@ func TestReadSumsFaults(t *testing.T) {
 		!strings.Contains(err.Error(), "not sha256sum text format") {
 		t.Errorf("bad line: %v", err)
 	}
+	// A 64-character word that is not hex: the length check passes,
+	// the character check refuses.
+	if err := os.WriteFile(
+		sumsPath,
+		[]byte(strings.Repeat("z", 64)+"  guild-linux-amd64.tar.gz\n"),
+		0600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readSums(dir); err == nil ||
+		!strings.Contains(err.Error(), "not sha256sum text format") {
+		t.Errorf("non-hex digest: %v", err)
+	}
 }
 
 // buildManifest's faults: a set with no guild bundles, and a version

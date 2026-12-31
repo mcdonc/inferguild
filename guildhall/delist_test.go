@@ -64,14 +64,6 @@ func newDelistHallWithFounder(t *testing.T, founder string) *delistHall {
 			ID: "glm-4.7-flash", Quant: "q3_k_xl", Context: 131072,
 			Price:   protocol.Price{InPer1k: 3, OutPer1k: 6},
 			TierMin: "t2",
-			Artifacts: []protocol.ArtifactSet{{
-				Format: "gguf",
-				Files: []protocol.ModelFile{{
-					Name:   "glm-4.7-flash.gguf",
-					SHA256: hexOf('b'),
-					Bytes:  200,
-				}},
-			}},
 		}},
 	}
 	b, err := json.MarshalIndent(doc, "", " ")
@@ -214,12 +206,6 @@ func (h *delistHall) handAddModel(id string) {
 		ID: id, Quant: "q4_k_m", Context: 32768,
 		Price:   protocol.Price{InPer1k: 2, OutPer1k: 4},
 		TierMin: "t3",
-		Artifacts: []protocol.ArtifactSet{{
-			Format: "gguf",
-			Files: []protocol.ModelFile{{
-				Name: id + ".gguf", SHA256: hexOf('c'), Bytes: 1000,
-			}},
-		}},
 	})
 	b, _ := json.MarshalIndent(doc, "", " ")
 	if werr := os.WriteFile(h.catPath, b, 0o644); werr != nil {

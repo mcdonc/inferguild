@@ -3,23 +3,14 @@ package catalog
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/mcdonc/inferguild/protocol"
 )
-
-// DigestPrefix is the capacity ad's digest field's algorithm tag —
-// §3's "sha256:..." shape. The wire stays algorithm-labeled: a
-// future digest is a new prefix, never a silent change under the
-// same string.
-const DigestPrefix = "sha256:"
 
 // DefaultWatchInterval is how often the service stats the catalog
 // file for the founder's edits. Polling, not inotify: no new
@@ -176,46 +167,11 @@ func (s *Service) Pricing(model string) (protocol.Price, float64, bool) {
 
 // Entries implements the relay's models-list seam (#45): the
 // published manifests in curation order, copied, from one atomic
-// read — the same snapshot Pricing reads, so the list, the prices,
-// and the attestation gate always answer from the same Book of
-// Rates.
+// read — the same snapshot Pricing reads, so the list and the
+// prices always answer from the same Book of Rates.
 func (s *Service) Entries() []protocol.ModelEntry {
 	_, c, _ := s.Snapshot()
 	return c.Models
-}
-
-// Advertised answers the relay's attestation gate (#44, §3): is
-// this advertised digest the manifest's for that model? The digest
-// is recomputed from the signed entry's files at call time — a live
-// read, so a republished catalog re-answers the gate for new
-// dispatches without a reconnect, the same liveness Pricing has.
-// The entry's containers (#89) are candidates too: an attached
-// node hashes the artifact set its engine loads, so its ad names
-// that set's digest — the same bytes the guild signed, in the
-// container the member's engine holds. False when the catalog has
-// no entry for the model, or no set in it has files (an entry the
-// daemon could never have hashed): a digest naming bytes the guild
-// never signed is exactly the claim this gate refuses to route.
-func (s *Service) Advertised(model, digest string) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for i := range s.cur.Catalog.Models {
-		if s.cur.Catalog.Models[i].ID != model {
-			continue
-		}
-		e := &s.cur.Catalog.Models[i]
-		if d, ok := ManifestDigest(e); ok && strings.EqualFold(d, digest) {
-			return true
-		}
-		for k := range e.Artifacts {
-			if d, ok := FilesDigest(e.Artifacts[k].Files); ok &&
-				strings.EqualFold(d, digest) {
-				return true
-			}
-		}
-		return false
-	}
-	return false
 }
 
 // Floor answers the relay's admission gate (#62): the model's
@@ -241,11 +197,11 @@ func (s *Service) Floor(model string) (float64, bool) {
 }
 
 // Rate answers the relay's per-rung pricing seam (#92): the entry's
-// override for the assurance rung — challenge-verified's or hash-
-// verified's rate when the founder set one. ok is false when the
-// catalog has no entry for the model, or no override for the rung:
-// the base Price serves that rung, and the caller falls back to it.
-// Read from the published view — rates are the public contract.
+// override for the assurance rung — the challenge rung's rate when
+// the founder set one. ok is false when the catalog has no entry
+// for the model, or no override for the rung: the base Price
+// serves that rung, and the caller falls back to it. Read from the
+// published view — rates are the public contract.
 func (s *Service) Rate(model, rung string) (protocol.Price, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -256,28 +212,6 @@ func (s *Service) Rate(model, rung string) (protocol.Price, bool) {
 		return s.cur.Catalog.Models[i].Rates.Override(rung)
 	}
 	return protocol.Price{}, false
-}
-
-// AssuranceMin answers the relay's entry-minimum seam (#118): the
-// model's minimum routing rung — a slot reaches the model only when
-// its minted rung is at or above this one, whatever the policy floor
-// and the request say. ok is false when the catalog has no entry for
-// the model, or the entry names no minimum: the declared rung
-// suffices there. Read from the published view, live at call time
-// like the other seam reads — the minimum is part of the signed
-// body, so a founder weakening it is a new signature and a version
-// bump, and the next dispatch judges under the edit already.
-func (s *Service) AssuranceMin(model string) (string, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for i := range s.cur.Catalog.Models {
-		if s.cur.Catalog.Models[i].ID != model {
-			continue
-		}
-		rung := s.cur.Catalog.Models[i].AssuranceMin
-		return rung, rung != ""
-	}
-	return "", false
 }
 
 // References answers the scheduler's behavioral seam (#92): the
@@ -328,49 +262,6 @@ func (s *Service) Band(model string) (Band, bool) {
 		}
 	}
 	return Band{}, false
-}
-
-// ManifestDigest is the digest a verified daemon advertises for a
-// model (§3's models[].digest): sha256 over the manifest's canonical
-// domain — one line per file, name, hash, and size joined with NUL
-// and terminated with newline, in manifest order — prefixed
-// "sha256:". The URL is deliberately absent: the artifact's
-// identity is its bytes, not its transport. ok is false for an
-// entry with no files — there is no artifact to name. The daemon
-// computes the same digest over the same files at verify time, so
-// the guildhall's recomputation here is the check: a digest that
-// does not match names bytes the guild never signed. An attached
-// node advertising an artifact set (#89) computes the set's digest
-// with FilesDigest; Advertised matches either against the signed
-// entry.
-func ManifestDigest(m *protocol.ModelEntry) (string, bool) {
-	if m == nil {
-		return "", false
-	}
-	return FilesDigest(m.Files)
-}
-
-// FilesDigest is ManifestDigest's body over any file list: the
-// top-level files set and every artifact set's files share the one
-// canonical domain — name, hash, size per line, manifest order —
-// so a digest names exactly one byte sequence however the entry
-// grouped its containers.
-func FilesDigest(files []protocol.ModelFile) (string, bool) {
-	if len(files) == 0 {
-		return "", false
-	}
-	var lines strings.Builder
-	for _, f := range files {
-		fmt.Fprintf(
-			&lines,
-			"%s\x00%s\x00%d\n",
-			f.Name,
-			strings.ToLower(f.SHA256),
-			f.Bytes,
-		)
-	}
-	sum := sha256.Sum256([]byte(lines.String()))
-	return DigestPrefix + hex.EncodeToString(sum[:]), true
 }
 
 // OnChange registers fn to run after every reload that publishes a
@@ -541,29 +432,17 @@ func copyCatalog(c protocol.Catalog) protocol.Catalog {
 	out := protocol.Catalog{Models: make([]protocol.ModelEntry, len(c.Models))}
 	for i, m := range c.Models {
 		out.Models[i] = m
-		out.Models[i].Files = append([]protocol.ModelFile(nil), m.Files...)
-		// The pointer fields copy deep, or a caller mutating a
-		// snapshot would corrupt the held catalog through them —
-		// the prices (#92) and the attached containers (#89).
+		// Entries carry no bytes (#536), so Files and Artifacts are
+		// always nil; the pointer field copies deep, or a caller
+		// mutating a snapshot would corrupt the held catalog through
+		// it — the challenge rate (#92).
 		if m.Rates != nil {
 			rates := *m.Rates
 			if m.Rates.Challenge != nil {
 				p := *m.Rates.Challenge
 				rates.Challenge = &p
 			}
-			if m.Rates.Hash != nil {
-				p := *m.Rates.Hash
-				rates.Hash = &p
-			}
 			out.Models[i].Rates = &rates
-		}
-		if len(m.Artifacts) > 0 {
-			art := make([]protocol.ArtifactSet, len(m.Artifacts))
-			for k, a := range m.Artifacts {
-				art[k] = a
-				art[k].Files = append([]protocol.ModelFile(nil), a.Files...)
-			}
-			out.Models[i].Artifacts = art
 		}
 	}
 	return out

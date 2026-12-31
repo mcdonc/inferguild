@@ -14,13 +14,8 @@ func sampleView() catalogview.View {
 	return catalogview.New(3, protocol.Catalog{Models: []protocol.ModelEntry{
 		{
 			ID: "qwen3-4b-q4", Quant: "q4_k_m", Context: 16384,
-			Price:        protocol.Price{InPer1k: 1, OutPer1k: 2},
-			TierMin:      "t1",
-			AssuranceMin: protocol.AssuranceHashVerified,
-			Artifacts: []protocol.ArtifactSet{
-				{Format: "gguf"},
-				{Format: "safetensors"},
-			},
+			Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
+			TierMin: "t1",
 		},
 		{
 			ID: "llama3.1-8b-q4", Quant: "q4_k_m", Context: 16384,
@@ -56,10 +51,13 @@ func TestRenderTable(t *testing.T) {
 	if strings.Contains(lines[1], "gguf") {
 		t.Fatalf("row %q still renders containers:\n%s", lines[1], buf.String())
 	}
-	if !strings.Contains(lines[1], "hash-verified") {
-		t.Fatalf("row %q lacks the entry rung:\n%s", lines[1], buf.String())
+	if strings.Contains(lines[1], "declared") {
+		t.Fatalf(
+			"row %q renders a rung word the entry no longer carries:\n%s",
+			lines[1], buf.String(),
+		)
 	}
-	for _, col := range []string{"llama3.1-8b-q4", "2:4", "t2", "-"} {
+	for _, col := range []string{"llama3.1-8b-q4", "2:4", "t2"} {
 		if !strings.Contains(lines[2], col) {
 			t.Fatalf("row %q lacks %q:\n%s", lines[2], col, buf.String())
 		}
@@ -68,9 +66,6 @@ func TestRenderTable(t *testing.T) {
 
 func TestRenderJSONRoundTrips(t *testing.T) {
 	v := sampleView()
-	v.Catalog.Models[0].Files = []protocol.ModelFile{{
-		Name: "w.gguf", SHA256: "sha256:aa", Bytes: 1, URL: "https://w",
-	}}
 	var buf bytes.Buffer
 	if err := catalogview.Render(&buf, v, true); err != nil {
 		t.Fatalf("render: %v", err)
@@ -84,8 +79,8 @@ func TestRenderJSONRoundTrips(t *testing.T) {
 			back.CatalogVersion, back.Signature)
 	}
 	if len(back.Catalog.Models) != 2 ||
-		len(back.Catalog.Models[0].Files) != 1 ||
-		len(back.Catalog.Models[0].Artifacts) != 2 {
+		len(back.Catalog.Models[0].Files) != 0 ||
+		len(back.Catalog.Models[0].Artifacts) != 0 {
 		t.Fatalf("models lost in the round trip: %+v", back.Catalog.Models)
 	}
 }

@@ -26,7 +26,7 @@ type pinWorld struct {
 func pinFixture(t *testing.T) *pinWorld {
 	t.Helper()
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-q4": {digest: "sha256:ok"},
+		"m-q4": {},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
@@ -190,7 +190,7 @@ func TestNodeDeathBreaksPinAndReroutes(t *testing.T) {
 
 func TestRerouteBreaksThePin(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-q4": {digest: "sha256:ok"},
+		"m-q4": {},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
@@ -315,8 +315,8 @@ func TestUnbenchedNodeSortsBelowBenched(t *testing.T) {
 		GPU:   protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
 		Bench: map[string]float64{"m-other_tok_s": 99},
 		Models: []protocol.ModelSlot{{
-			ID: "m-q4", SlotsFree: 2, Digest: "sha256:ok",
-			Assurance: protocol.AssuranceHashVerified,
+			ID: "m-q4", SlotsFree: 2,
+			Assurance: protocol.AssuranceLegacyHashVerified,
 		}},
 		Queue: protocol.QueueReport{},
 	})

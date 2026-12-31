@@ -137,7 +137,7 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 
 	old := f.mustSign(1, f.entries)
 
-	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+	if f.store.Verified("mock-8b-q4") {
 		t.Fatal("a model verified with no accepted catalog")
 	}
 	if _, ok := f.store.Cataloged("mock-8b-q4"); ok {
@@ -147,15 +147,8 @@ func TestCatalogSignatureGatesEverything(t *testing.T) {
 	if err := f.accept(1, f.entries); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	digest, assurance, ok := f.store.Verified("mock-8b-q4")
-	if !ok {
+	if !f.store.Verified("mock-8b-q4") {
 		t.Fatal("the accepted catalog did not verify its model")
-	}
-	if digest != "" || assurance != protocol.AssuranceDeclared {
-		t.Fatalf(
-			"Verified = (%q, %q); want the declared rung with an empty digest",
-			digest, assurance,
-		)
 	}
 
 	// A refused catalog leaves the accepted one in force: no entry
@@ -235,14 +228,14 @@ func TestWordContradictionRefusesTheModel(t *testing.T) {
 	if err := f.accept(1, contradicting); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	if _, _, ok := f.store.Verified("mock-8b-q4"); ok {
+	if f.store.Verified("mock-8b-q4") {
 		t.Fatal("a model whose config words contradict the entry verified")
 	}
 
 	if err := f.accept(2, f.entries); err != nil {
 		t.Fatalf("accept honest: %v", err)
 	}
-	if _, _, ok := f.store.Verified("mock-8b-q4"); !ok {
+	if !f.store.Verified("mock-8b-q4") {
 		t.Fatal("the matching words did not verify after the refusal")
 	}
 }
@@ -252,12 +245,8 @@ func TestEveryVerifiedModelAnswersDeclared(t *testing.T) {
 	if err := f.accept(1, f.entries); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	digest, assurance, ok := f.store.Verified("mock-8b-q4")
-	if !ok || assurance != protocol.AssuranceDeclared || digest != "" {
-		t.Fatalf(
-			"verified = (%q, %q, %v), want (\"\", declared, true)",
-			digest, assurance, ok,
-		)
+	if !f.store.Verified("mock-8b-q4") {
+		t.Fatal("the verified set lost its model")
 	}
 }
 
@@ -266,7 +255,7 @@ func TestUnconfiguredModelStaysUnverified(t *testing.T) {
 	if err := f.accept(1, f.entries); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	if _, _, ok := f.store.Verified("other-model"); ok {
+	if f.store.Verified("other-model") {
 		t.Fatal("a model the config does not carry verified")
 	}
 }

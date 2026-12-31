@@ -96,6 +96,12 @@ func TestInvalidCapacityEngineMode(t *testing.T) {
 	})
 }
 
+// TestCapacityRungs pins the collapsed ladder's arrival gate
+// (#536): declared is the rung every attached model claims; the
+// hall's own mint (challenge-verified) and any unknown word are
+// refused; the legacy shapes — the wire's absent and the retired
+// hash-verified word — degrade to declared in place, so an old
+// node's frames store and route as declared, never refuse.
 func TestInvalidCapacityAssurance(t *testing.T) {
 	h, srv := startTestHub(t, nil)
 	c := dialNode(t, srv, true)
@@ -112,23 +118,6 @@ func TestInvalidCapacityAssurance(t *testing.T) {
 	c.send(t, mintless)
 	expectError(t, c, protocol.CodeBadMessage)
 
-	for _, body := range []*protocol.Capacity{
-		func() *protocol.Capacity {
-			omission := testCapacity(protocol.NodeStateActive)
-			omission.Models[0].Assurance = ""
-			return omission
-		}(),
-		func() *protocol.Capacity {
-			omission := testCapacity(protocol.NodeStateActive)
-			omission.Engine.Mode = protocol.EngineModeAttached
-			omission.Models[0].Assurance = ""
-			return omission
-		}(),
-	} {
-		c.send(t, body)
-		expectError(t, c, protocol.CodeBadMessage)
-	}
-
 	n, _ := nodeState(t, h, testNodeID)
 	if n.Capacity != nil {
 		t.Errorf("invalid assurance stored anyway: %+v", n.Capacity.Models)
@@ -138,16 +127,20 @@ func TestInvalidCapacityAssurance(t *testing.T) {
 	}
 
 	for _, rung := range []string{
-		protocol.AssuranceHashVerified,
 		protocol.AssuranceDeclared,
+		"",
+		protocol.AssuranceLegacyHashVerified,
 	} {
 		framed := testCapacity(protocol.NodeStateActive)
 		framed.Models[0].Assurance = rung
 		c.send(t, framed)
-		want := rung
 		testutil.WaitFor(t, func() bool {
 			n, _ := nodeState(t, h, testNodeID)
-			return n.Capacity != nil && n.Capacity.Models[0].Assurance == want
+			return n.Capacity != nil &&
+				n.Capacity.Models[0].Assurance == protocol.AssuranceDeclared
 		})
+	}
+	if n, _ := nodeState(t, h, testNodeID); !n.Connected {
+		t.Error("session died on a legacy rung")
 	}
 }

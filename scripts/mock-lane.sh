@@ -13,8 +13,9 @@
 #
 # The catalog dance mirrors catalog-lane.sh: the lane mints a key,
 # the guildhall signs the dev catalog with it, and the daemon
-# verifies and hashes before the mock engine may serve — the trust
-# boundary stays in the path even where the engine is a stub.
+# verifies the signature and the entry's words before the mock
+# engine may serve — the trust boundary stays in the path even
+# where the engine is a stub.
 #
 # Requires the devenv shell: the Go toolchain is nix-provisioned.
 set -euo pipefail
@@ -49,7 +50,7 @@ gh=$!
 for _ in $(seq 1 100); do grep -q "catalog open" "$tmp/guildhall.log" && break; sleep 0.1; done
 grep -q "catalog open" "$tmp/guildhall.log" || fail "guildhall never opened its catalog"
 
-# 2. the dial: the daemon connects, verifies, hashes, advertises.
+# 2. the dial: the daemon connects, verifies, advertises.
 # The state dir is the daemon's whole configuration (#252): the
 # lane seeds all three fixtures and serve runs bare.
 mkdir -p "$tmp/state1"

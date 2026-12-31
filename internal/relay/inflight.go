@@ -11,8 +11,9 @@ import (
 // the failure signal for the paths that cannot deliver an event
 // (node death, relay overflow), and the metering state the terminal
 // paths record (#33). rung is the slot's effective assurance rung
-// the dispatch judged (#84, the mint included) — the spend's
-// per-rung pricing input (#92).
+// the dispatch judged (#84, the challenge mint included) — the
+// spend's per-rung pricing input (#92): declared or
+// challenge-verified, the two rungs the ladder holds (#536).
 type job struct {
 	id       string
 	nodeID   string

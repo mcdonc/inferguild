@@ -86,15 +86,25 @@ func TestMarshalRejectsUnencodableMessage(t *testing.T) {
 	}
 }
 
-func TestEntryRatesOverrideHash(t *testing.T) {
+func TestEntryRatesOverride(t *testing.T) {
 	want := Price{InPer1k: 1, OutPer1k: 2}
-	rates := &EntryRates{Hash: &want}
-	got, ok := rates.Override(AssuranceHashVerified)
+	rates := &EntryRates{Challenge: &want}
+	got, ok := rates.Override(AssuranceChallengeVerified)
 	if !ok || got != want {
-		t.Fatalf("Override(hash) = %v, %v; want %v, true", got, ok, want)
+		t.Fatalf(
+			"Override(challenge-verified) = %v, %v; want %v, true",
+			got, ok, want,
+		)
+	}
+	// The challenge rung's override is the only one (#536): the
+	// retired hash-verified word answers no override, whatever the
+	// entry carries.
+	got, ok = rates.Override(AssuranceLegacyHashVerified)
+	if ok || got != (Price{}) {
+		t.Fatal("the retired hash rung must never carry an override")
 	}
 	var nilRates *EntryRates
-	got, ok = nilRates.Override(AssuranceHashVerified)
+	got, ok = nilRates.Override(AssuranceChallengeVerified)
 	if ok || got != (Price{}) {
 		t.Fatal("nil rates must answer the zero price and false")
 	}

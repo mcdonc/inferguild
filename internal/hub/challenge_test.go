@@ -111,8 +111,7 @@ func TestDuplicateModelSlotRefused(t *testing.T) {
 		{ID: "m-q4", Assurance: protocol.AssuranceDeclared, SlotsFree: 1},
 		{
 			ID:        "m-q4",
-			Digest:    "sha256:ok",
-			Assurance: protocol.AssuranceHashVerified,
+			Assurance: protocol.AssuranceLegacyHashVerified,
 			SlotsFree: 1,
 		},
 	}
@@ -133,8 +132,7 @@ func TestDuplicateModelSlotRefused(t *testing.T) {
 		{ID: "m-q4", Assurance: protocol.AssuranceDeclared, SlotsFree: 1},
 		{
 			ID:        "m-q4x",
-			Digest:    "sha256:ok",
-			Assurance: protocol.AssuranceHashVerified,
+			Assurance: protocol.AssuranceDeclared,
 			SlotsFree: 1,
 		},
 	}

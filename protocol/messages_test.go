@@ -71,7 +71,7 @@ var wireCases = []struct {
 			},
 			Bench: map[string]float64{"qwen3-14b-q4_tok_s": 31},
 			Models: []ModelSlot{
-				{ID: "qwen3-14b-q4", Digest: "sha256:9f2c", SlotsFree: 2},
+				{ID: "qwen3-14b-q4", Assurance: AssuranceDeclared, SlotsFree: 2},
 			},
 			Queue: QueueReport{Depth: 1},
 		},
@@ -82,7 +82,8 @@ var wireCases = []struct {
 		         "vram_total_mb":24564,"vram_free_mb":4100},
 		  "engine":{"family":"llama.cpp","version":"b1234","mode":"attached"},
 		  "bench":{"qwen3-14b-q4_tok_s":31},
-		  "models":[{"id":"qwen3-14b-q4","digest":"sha256:9f2c","slots_free":2}],
+		  "models":[{"id":"qwen3-14b-q4","assurance":"declared",
+		             "slots_free":2}],
 		  "queue":{"depth":1}}`,
 	},
 	{
@@ -582,23 +583,26 @@ func TestCapacityEngineWire(t *testing.T) {
 	}
 }
 
-// TestModelSlotEffectiveAssurance pins the N−1 reading of the
-// advertisement's models[].assurance (#84): an absent field — a
-// daemon that predates it — reads hash-verified, the rank a rank
-// comparison can safely assume of a frame that got past the hub's
-// required-field gate (#110: the hub refuses absent outright); the
-// explicit rungs survive decode, and the zero value never leaks
-// into a rank comparison.
+// TestModelSlotEffectiveAssurance pins the consumer rule for the
+// advertisement's models[].assurance (#84, #536): the explicit rungs
+// survive decode, and the shapes a consumer must never read as a
+// claim the system no longer mints — the wire's absent (a daemon
+// that predates the field, which the N−1 rule read as the retired
+// hash rung) and the legacy hash-verified word itself — degrade to
+// declared, never into a rank comparison as themselves.
 func TestModelSlotEffectiveAssurance(t *testing.T) {
-	if got := (ModelSlot{}).EffectiveAssurance(); got != AssuranceHashVerified {
-		t.Errorf(
-			"zero ModelSlot assurance = %q, want %q",
-			got,
-			AssuranceHashVerified,
-		)
+	for _, legacy := range []string{"", AssuranceLegacyHashVerified} {
+		ms := ModelSlot{Assurance: legacy}
+		if got := ms.EffectiveAssurance(); got != AssuranceDeclared {
+			t.Errorf(
+				"legacy assurance %q reads as %q, want %q",
+				legacy,
+				got,
+				AssuranceDeclared,
+			)
+		}
 	}
 	for _, rung := range []string{
-		AssuranceHashVerified,
 		AssuranceChallengeVerified,
 		AssuranceDeclared,
 	} {
@@ -627,18 +631,21 @@ func TestModelSlotEffectiveAssurance(t *testing.T) {
 func TestAssuranceRank(t *testing.T) {
 	declared := AssuranceRank(AssuranceDeclared)
 	challenge := AssuranceRank(AssuranceChallengeVerified)
-	hash := AssuranceRank(AssuranceHashVerified)
-	if declared >= challenge || challenge >= hash {
+	if declared >= challenge {
 		t.Errorf(
-			"want declared < challenge-verified < hash-verified, got %d < %d < %d",
+			"want declared < challenge-verified, got %d < %d",
 			declared,
 			challenge,
-			hash,
 		)
 	}
+	// The retired hash-verified word is not a rung (#536): it ranks
+	// unknown, below every floor, and the degrading readers
+	// (EffectiveAssurance, the hub's capacity gate) never reach it
+	// through the rank.
 	for _, unknown := range []string{
 		"",
 		"attested",
+		"hash-verified",
 		"HASH-VERIFIED",
 		"hash_verified",
 	} {

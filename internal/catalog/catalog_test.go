@@ -3,6 +3,7 @@ package catalog_test
 import (
 	"crypto/ed25519"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"os"
@@ -15,6 +16,10 @@ import (
 )
 
 func fixtureDoc(version int) catalog.Document {
+	// The entry carries no bytes (#536): the declared facts are the
+	// whole manifest. Files and Artifacts stay nil — the fields
+	// remain on the wire struct so the canonical domain does not
+	// move, and a catalog that populates them is refused.
 	return catalog.Document{
 		Version: version,
 		Models: []protocol.ModelEntry{{
@@ -22,24 +27,20 @@ func fixtureDoc(version int) catalog.Document {
 			Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 
 			TierMin: "t3",
-			Files: []protocol.ModelFile{{
-				Name:   "mock-8b-q4.gguf",
-				SHA256: strings.Repeat("9f2c", 16),
-				Bytes:  1048576,
-				URL:    "https://guildhall.example/w/mock-8b-q4.gguf",
-			}},
 		}},
 	}
 }
 
-func badSet(format string) []protocol.ArtifactSet {
-	return []protocol.ArtifactSet{{
-		Format: format,
-		Files: []protocol.ModelFile{{
-			Name:   "model.safetensors",
-			SHA256: strings.Repeat("ab", 32),
-			Bytes:  2048,
-		}},
+// legacyFiles is the pre-collapse manifest shape: the file set an
+// old hall's catalog carried. It stays constructible on the wire
+// struct (the canonical domain must not move), and the new Validate
+// and Verify both refuse it — the migration's loud hand.
+func legacyFiles() []protocol.ModelFile {
+	return []protocol.ModelFile{{
+		Name:   "mock-8b-q4.gguf",
+		SHA256: strings.Repeat("9f2c", 16),
+		Bytes:  1048576,
+		URL:    "https://guildhall.example/w/mock-8b-q4.gguf",
 	}}
 }
 
@@ -113,52 +114,26 @@ func TestSmallestTierFor(t *testing.T) {
 	}
 }
 
-func TestAttachedContainers(t *testing.T) {
-	doc := fixtureDoc(1)
-	doc.Models[0].Artifacts = []protocol.ArtifactSet{
-		{
-			Format: "safetensors",
-			Files: []protocol.ModelFile{
-				{
-					Name:   "model.safetensors.index.json",
-					SHA256: strings.Repeat("11", 32),
-					Bytes:  1024,
-				},
-				{
-					Name:   "model-00001-of-00002.safetensors",
-					SHA256: strings.Repeat("22", 32),
-					Bytes:  4 << 30,
-				},
-				{
-					Name:   "model-00002-of-00002.safetensors",
-					SHA256: strings.Repeat("33", 32),
-					Bytes:  3 << 30,
-				},
-			},
-		},
-		{Format: "rad", Files: []protocol.ModelFile{
-			{
-				Name:   "mock-8b-q4.rad",
-				SHA256: strings.Repeat("44", 32),
-				Bytes:  5 << 30,
-			},
-		}},
-		{Format: "gguf", Files: []protocol.ModelFile{
-			{
-				Name:   "mock-8b-q4-q8.gguf",
-				SHA256: strings.Repeat("55", 32),
-				Bytes:  9 << 30,
-			},
-		}},
+// TestFileslessCanonicalBytes pins the canonical-domain rule
+// (#536, #541): the new hall's signed body carries "files":null —
+// exactly what an old-struct daemon re-marshals for a files-less
+// entry — so the signature verifies on the old daemon and it
+// delists its own container-lane models instead of refusing the
+// whole catalog. The refusal is the daemon's own verify pass, not
+// a moved byte here.
+func TestFileslessCanonicalBytes(t *testing.T) {
+	_, priv := genKey(t)
+	// The entry carries the optional fields the old struct kept —
+	// the challenge rate, the output cap, the reasoning flag, the
+	// ceiling — so the byte-equality pin covers the whole tail,
+	// not a bare entry.
+	doc := fixtureDoc(14)
+	doc.Models[0].Rates = &protocol.EntryRates{
+		Challenge: &protocol.Price{InPer1k: 9, OutPer1k: 18},
 	}
-	if err := catalog.Validate(doc); err != nil {
-		t.Fatalf("the identity-level entry does not validate: %v", err)
-	}
-
-	_, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	doc.Models[0].MaxOutputTokens = 4096
+	doc.Models[0].Reasoning = true
+	doc.Models[0].TokSCeiling = 60
 	s, err := catalog.Sign(doc, priv)
 	if err != nil {
 		t.Fatalf("sign: %v", err)
@@ -176,24 +151,158 @@ func TestAttachedContainers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Catalog.Models[0].ID != "mock-8b-q4" ||
-		len(s.Catalog.Models[0].Artifacts) != 3 {
+
+	// The old struct: the fields the new one dropped (assurance_min,
+	// rates.hash) beside every field it kept, in the old declaration
+	// order. A files-less entry re-marshals through it to the same
+	// bytes the new hall signed.
+	type oldEntry struct {
+		ID        string                 `json:"id"`
+		Quant     string                 `json:"quant"`
+		Context   int                    `json:"context"`
+		Price     protocol.Price         `json:"price"`
+		TierMin   string                 `json:"tier_min"`
+		Files     []protocol.ModelFile   `json:"files"`
+		Artifacts []protocol.ArtifactSet `json:"artifacts,omitempty"`
+		Rates     *struct {
+			Challenge *protocol.Price `json:"challenge,omitempty"`
+			Hash      *protocol.Price `json:"hash,omitempty"`
+		} `json:"rates,omitempty"`
+		Challenge *struct {
+			References []struct {
+				Probe    string    `json:"probe"`
+				Canary   string    `json:"canary,omitempty"`
+				Logprobs []float64 `json:"logprobs,omitempty"`
+			} `json:"references"`
+		} `json:"challenge,omitempty"`
+		AssuranceMin    string  `json:"assurance_min,omitempty"`
+		MaxOutputTokens int     `json:"max_output_tokens,omitempty"`
+		Reasoning       bool    `json:"reasoning,omitempty"`
+		TokSCeiling     float64 `json:"tok_s_ceiling,omitempty"`
+	}
+	type oldCatalog struct {
+		Models []oldEntry `json:"models"`
+	}
+	type oldDoc struct {
+		CatalogVersion int        `json:"catalog_version"`
+		Catalog        oldCatalog `json:"catalog"`
+	}
+	b, err := json.Marshal(s.Catalog.Models[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oe oldEntry
+	if err := json.Unmarshal(b, &oe); err != nil {
+		t.Fatal(err)
+	}
+	oldBytes, err := json.Marshal(oldDoc{CatalogVersion: 14, Catalog: oldCatalog{
+		Models: []oldEntry{oe},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(oldBytes), `"files":null`) {
 		t.Fatalf(
-			"the signed catalog lost the attached containers: %+v",
-			s.Catalog.Models[0],
+			"the old struct re-marshals files some other way: %s",
+			oldBytes,
 		)
 	}
-	tampered := s.Catalog.Models[0].Artifacts[1].Files[0].SHA256
-	s.Catalog.Models[0].Artifacts[1].Files[0].SHA256 = strings.Repeat("ff", 32)
-	if err := catalog.Verify(s, pub); err == nil {
-		t.Fatal(
-			"a tampered .rad hash verified — the signature does not cover the " +
-				"attached containers",
+	for _, key := range []string{
+		`"rates":{"challenge":`,
+		`"max_output_tokens":4096`,
+		`"reasoning":true`,
+		`"tok_s_ceiling":60`,
+	} {
+		if !strings.Contains(string(oldBytes), key) {
+			t.Fatalf(
+				"the old struct dropped %q the new body carries: %s",
+				key, oldBytes,
+			)
+		}
+	}
+	// The re-marshal of the new body is byte-identical to the new
+	// canonical form, so an old daemon's signature check passes.
+	newBytes, err := json.Marshal(struct {
+		CatalogVersion int              `json:"catalog_version"`
+		Catalog        protocol.Catalog `json:"catalog"`
+	}{CatalogVersion: 14, Catalog: s.Catalog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(oldBytes) != string(newBytes) {
+		t.Fatalf(
+			"canonical bytes moved under the old struct:\nold: %s\nnew: %s",
+			oldBytes,
+			newBytes,
 		)
 	}
-	s.Catalog.Models[0].Artifacts[1].Files[0].SHA256 = tampered
 	if err := catalog.Verify(s, pub); err != nil {
-		t.Fatalf("the untampered catalog does not verify: %v", err)
+		t.Fatalf("the new body does not verify: %v", err)
+	}
+}
+
+// TestVerifyRefusesOldShapeCatalog pins the transition window
+// (#536): a manifest-carrying catalog — an old hall's body — is
+// refused whole by the new Verify, whatever its signature says.
+// The window closes when the hall upgrades and re-signs.
+func TestVerifyRefusesOldShapeCatalog(t *testing.T) {
+	pub, priv := genKey(t)
+	doc := fixtureDoc(14)
+	doc.Models[0].Files = legacyFiles()
+
+	// Sign refuses the document now (Validate names the strip), so
+	// the old hall's signature is minted by hand over the same
+	// canonical bytes the old code produced.
+	cat := protocol.Catalog{Models: doc.Models}
+	b, err := json.Marshal(struct {
+		CatalogVersion int              `json:"catalog_version"`
+		Catalog        protocol.Catalog `json:"catalog"`
+	}{CatalogVersion: 14, Catalog: cat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := catalog.Signed{
+		Version: 14,
+		Catalog: cat,
+		Signature: catalog.SigPrefix + base64.StdEncoding.EncodeToString(
+			ed25519.Sign(priv, b),
+		),
+	}
+	if err := catalog.Verify(s, pub); err == nil ||
+		!strings.Contains(err.Error(), "strip the files block") {
+		t.Fatalf(
+			"an old-shape catalog verified: %v, want the strip-named refusal",
+			err,
+		)
+	}
+
+	// The artifacts shape refuses the same way.
+	doc.Models[0].Files = nil
+	doc.Models[0].Artifacts = []protocol.ArtifactSet{{
+		Format: "gguf", Files: legacyFiles(),
+	}}
+	cat = protocol.Catalog{Models: doc.Models}
+	b, err = json.Marshal(struct {
+		CatalogVersion int              `json:"catalog_version"`
+		Catalog        protocol.Catalog `json:"catalog"`
+	}{CatalogVersion: 14, Catalog: cat})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = catalog.Signed{
+		Version: 14,
+		Catalog: cat,
+		Signature: catalog.SigPrefix + base64.StdEncoding.EncodeToString(
+			ed25519.Sign(priv, b),
+		),
+	}
+	if err := catalog.Verify(s, pub); err == nil ||
+		!strings.Contains(err.Error(), "strip the artifacts block") {
+		t.Fatalf(
+			"an old-shape artifact catalog verified: %v, want the strip-named "+
+				"refusal",
+			err,
+		)
 	}
 }
 
@@ -252,10 +361,10 @@ func TestTamperedCatalogFails(t *testing.T) {
 		)
 	}
 
-	tamperedHash := s
-	tamperedHash.Catalog.Models[0].Files[0].SHA256 = strings.Repeat("ab12", 16)
-	if err := catalog.Verify(tamperedHash, pub); err == nil {
-		t.Fatal("a tampered file hash verified")
+	tamperedTier := s
+	tamperedTier.Catalog.Models[0].TierMin = "t5"
+	if err := catalog.Verify(tamperedTier, pub); err == nil {
+		t.Fatal("a tampered tier verified")
 	}
 
 	moved := s
@@ -352,97 +461,28 @@ func TestValidate(t *testing.T) {
 			"tok_s_ceiling",
 		},
 		{
-			"unknown assurance_min",
-			func(d *catalog.Document) { d.Models[0].AssuranceMin = "cash-backed" },
-			"not one of the ladder",
+			"files still populated",
+			func(d *catalog.Document) { d.Models[0].Files = legacyFiles() },
+			"strip the files block",
 		},
 		{
-			"empty file name",
-			func(d *catalog.Document) { d.Models[0].Files[0].Name = "" },
-			"empty file name",
-		},
-		{
-			"short file hash",
-			func(d *catalog.Document) { d.Models[0].Files[0].SHA256 = "9f2c" },
-			"64 hex",
-		},
-		{
-			"non-hex file hash",
+			"artifacts still populated",
 			func(d *catalog.Document) {
-				d.Models[0].Files[0].SHA256 = strings.Repeat("zz", 32)
+				d.Models[0].Artifacts = []protocol.ArtifactSet{{
+					Format: "gguf", Files: legacyFiles(),
+				}}
 			},
-			"64 hex",
+			"strip the artifacts block",
 		},
 		{
-			"zero file bytes",
-			func(d *catalog.Document) { d.Models[0].Files[0].Bytes = 0 },
-			"a size",
+			"negative challenge rate",
+			func(d *catalog.Document) {
+				d.Models[0].Rates = &protocol.EntryRates{
+					Challenge: &protocol.Price{InPer1k: 1, OutPer1k: -3},
+				}
+			},
+			"negative challenge rate",
 		},
-		{
-			"empty file url",
-			func(d *catalog.Document) { d.Models[0].Files[0].URL = "" },
-			"no url",
-		},
-		{"unknown artifact format", func(d *catalog.Document) {
-			d.Models[0].Artifacts = badSet("onnx")
-		}, "gguf, rad, safetensors, exl2, exl3, and nvfp4"},
-		{"duplicate artifact format", func(d *catalog.Document) {
-			d.Models[0].Artifacts = append(badSet("gguf"), badSet("gguf")...)
-		}, "two gguf artifact sets"},
-		{"gguf set with two files", func(d *catalog.Document) {
-			s := badSet("gguf")
-			s[0].Files = append(s[0].Files, s[0].Files[0])
-			d.Models[0].Artifacts = s
-		}, "a container is one file"},
-		{"rad set with two files", func(d *catalog.Document) {
-			s := badSet("rad")
-			s[0].Files = append(s[0].Files, s[0].Files[0])
-			d.Models[0].Artifacts = s
-		}, "a container is one file"},
-		{"empty safetensors set", func(d *catalog.Document) {
-			s := badSet("safetensors")
-			s[0].Files = nil
-			d.Models[0].Artifacts = s
-		}, "no files in its safetensors set"},
-		{"empty exl3 set", func(d *catalog.Document) {
-			s := badSet("exl3")
-			s[0].Files = nil
-			d.Models[0].Artifacts = s
-		}, "no files in its exl3 set"},
-		{"nvfp4 set without the marker", func(d *catalog.Document) {
-			s := badSet("nvfp4")
-			s[0].Files[0].Name = "model.safetensors"
-			d.Models[0].Artifacts = s
-		}, "the quant config is part of the set"},
-		{"exl3 set without the marker", func(d *catalog.Document) {
-			s := badSet("exl3")
-			s[0].Files[0].Name = "model.safetensors"
-			d.Models[0].Artifacts = s
-		}, "the quant config is part of the set"},
-		{"nvfp4 set with the marker and no shards", func(d *catalog.Document) {
-			s := badSet("nvfp4")
-			s[0].Files[0].Name = "hf_quant_config.json"
-			d.Models[0].Artifacts = s
-		}, "no safetensors shard"},
-		{"artifact file empty name", func(d *catalog.Document) {
-			s := badSet("safetensors")
-			s[0].Files[0].Name = ""
-			d.Models[0].Artifacts = s
-		}, "empty file name"},
-		{"file name with separator", func(d *catalog.Document) {
-			d.Models[0].Files[0].Name = "../escape.gguf"
-			d.Models[0].Files[0].SHA256 = strings.Repeat("9f2c", 16)
-		}, "path or record separator"},
-		{"artifact file short hash", func(d *catalog.Document) {
-			s := badSet("safetensors")
-			s[0].Files[0].SHA256 = "9f2c"
-			d.Models[0].Artifacts = s
-		}, "64 hex"},
-		{"artifact file zero bytes", func(d *catalog.Document) {
-			s := badSet("safetensors")
-			s[0].Files[0].Bytes = 0
-			d.Models[0].Artifacts = s
-		}, "a size"},
 	}
 	for _, c := range cases {
 		d := fixtureDoc(1)
@@ -458,48 +498,6 @@ func TestValidate(t *testing.T) {
 	}
 	if err := catalog.Validate(catalog.Document{Version: 1}); err != nil {
 		t.Fatalf("an empty catalog does not validate: %v", err)
-	}
-
-	for _, tc := range []struct{ format, marker string }{
-		{"exl2", ""},
-		{"exl3", protocol.MarkerEXL3},
-		{"nvfp4", protocol.MarkerNVFP4},
-	} {
-		d := fixtureDoc(1)
-		s := badSet(tc.format)
-		s[0].Files[0].Name = "model.safetensors"
-		if tc.marker != "" {
-			s[0].Files = append(s[0].Files, protocol.ModelFile{
-				Name:   tc.marker,
-				SHA256: strings.Repeat("cd", 32),
-				Bytes:  512,
-			})
-		} else {
-			s[0].Files = append(s[0].Files, protocol.ModelFile{
-				Name:   "model-00001-of-00002.safetensors",
-				SHA256: strings.Repeat("ef", 32),
-				Bytes:  2048,
-			})
-		}
-		d.Models[0].Artifacts = s
-		if err := catalog.Validate(d); err != nil {
-			t.Fatalf("%s: a multi-file set does not validate: %v", tc.format, err)
-		}
-	}
-}
-
-func TestValidateAcceptsAssuranceMin(t *testing.T) {
-	for _, rung := range []string{
-		"",
-		protocol.AssuranceDeclared,
-		protocol.AssuranceChallengeVerified,
-		protocol.AssuranceHashVerified,
-	} {
-		d := fixtureDoc(1)
-		d.Models[0].AssuranceMin = rung
-		if err := catalog.Validate(d); err != nil {
-			t.Fatalf("assurance_min %q refused: %v", rung, err)
-		}
 	}
 }
 

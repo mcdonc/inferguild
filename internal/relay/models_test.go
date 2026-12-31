@@ -101,12 +101,10 @@ func TestModelsListServesCatalog(t *testing.T) {
 		"m-alpha": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
-			digest:  "sha256:alpha",
 		},
 		"m-beta": {
 			price:   protocol.Price{InPer1k: 3, OutPer1k: 30},
 			ceiling: 1e9,
-			digest:  "sha256:beta",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -114,10 +112,10 @@ func TestModelsListServesCatalog(t *testing.T) {
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseQueued(protocol.NodeStateActive, 2, []protocol.ModelSlot{
-		{ID: "m-alpha", SlotsFree: 1, Digest: "sha256:alpha",
-			Assurance: protocol.AssuranceHashVerified},
-		{ID: "m-beta", SlotsFree: 1, Digest: "sha256:beta",
-			Assurance: protocol.AssuranceHashVerified},
+		{ID: "m-alpha", SlotsFree: 1,
+			Assurance: protocol.AssuranceLegacyHashVerified},
+		{ID: "m-beta", SlotsFree: 1,
+			Assurance: protocol.AssuranceLegacyHashVerified},
 	})
 	waitActive(t, h, "n_a")
 
@@ -205,12 +203,10 @@ func TestModelsUnservedAbsent(t *testing.T) {
 		"m-cold": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
-			digest:  "sha256:cold",
 		},
 		"m-served": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
-			digest:  "sha256:served",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -218,8 +214,8 @@ func TestModelsUnservedAbsent(t *testing.T) {
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseQueued(protocol.NodeStateActive, 1, []protocol.ModelSlot{
-		{ID: "m-served", SlotsFree: 1, Digest: "sha256:served",
-			Assurance: protocol.AssuranceHashVerified},
+		{ID: "m-served", SlotsFree: 1,
+			Assurance: protocol.AssuranceLegacyHashVerified},
 	})
 	waitActive(t, h, "n_a")
 
@@ -243,15 +239,14 @@ func TestModelsDisconnectRemovesModels(t *testing.T) {
 		"m-ok": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
-			digest:  "sha256:ok",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
 	})
 	slot := []protocol.ModelSlot{
-		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok",
-			Assurance: protocol.AssuranceHashVerified},
+		{ID: "m-ok", SlotsFree: 1,
+			Assurance: protocol.AssuranceLegacyHashVerified},
 	}
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseQueued(protocol.NodeStateActive, 1, slot)
@@ -281,7 +276,6 @@ func TestModelsDeclaredRungServes(t *testing.T) {
 		"m-decl": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
-			digest:  "sha256:decl",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -290,7 +284,7 @@ func TestModelsDeclaredRungServes(t *testing.T) {
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseQueued(protocol.NodeStateActive, 1, []protocol.ModelSlot{
 
-		{ID: "m-decl", SlotsFree: 1, Digest: "",
+		{ID: "m-decl", SlotsFree: 1,
 			Assurance: protocol.AssuranceDeclared},
 	})
 	waitActive(t, h, "n_a")
@@ -307,7 +301,6 @@ func TestModelsCatalogNoNodesEmpty(t *testing.T) {
 		"m-ok": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
-			digest:  "sha256:ok",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -320,8 +313,8 @@ func TestModelsCatalogNoNodesEmpty(t *testing.T) {
 
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseQueued(protocol.NodeStatePaused, 1, []protocol.ModelSlot{
-		{ID: "m-ok", SlotsFree: 1, Digest: "sha256:ok",
-			Assurance: protocol.AssuranceHashVerified},
+		{ID: "m-ok", SlotsFree: 1,
+			Assurance: protocol.AssuranceLegacyHashVerified},
 	})
 	testutil.Poll(t, "node n_a to register", 2*time.Second, func() bool {
 		_, ok := h.Get("n_a")
@@ -338,12 +331,10 @@ func TestModelsLabelLeaksLiveState(t *testing.T) {
 		"m-ok": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
-			digest:  "sha256:ok",
 		},
 		"m-forg": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
-			digest:  "sha256:ok",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -355,8 +346,7 @@ func TestModelsLabelLeaksLiveState(t *testing.T) {
 		{
 			ID:        "m-ok",
 			SlotsFree: 1,
-			Digest:    "sha256:ok",
-			Assurance: protocol.AssuranceHashVerified,
+			Assurance: protocol.AssuranceLegacyHashVerified,
 		},
 	})
 	n_b := dialFakeNode(t, srv, "n_b")
@@ -364,29 +354,30 @@ func TestModelsLabelLeaksLiveState(t *testing.T) {
 		{
 			ID:        "m-ok",
 			SlotsFree: 1,
-			Digest:    "sha256:ok",
-			Assurance: protocol.AssuranceHashVerified,
+			Assurance: protocol.AssuranceLegacyHashVerified,
 		},
 		{
 			ID:        "m-forg",
 			SlotsFree: 1,
-			Digest:    "sha256:lying",
-			Assurance: protocol.AssuranceHashVerified,
+			Assurance: protocol.AssuranceLegacyHashVerified,
 		},
 		{
 			ID:        "m-rogue",
 			SlotsFree: 1,
-			Digest:    "sha256:lying",
-			Assurance: protocol.AssuranceHashVerified,
+			Assurance: protocol.AssuranceLegacyHashVerified,
 		},
 	})
+
 	waitActive(t, h, "n_a")
 	waitActive(t, h, "n_b")
 
 	list := getModels(t, srv)
-	if len(list.Data) != 1 {
-		t.Fatalf("%d entries, want 1 — m-forg's only slot lies about the "+
-			"digest and m-rogue is nobody's to list", len(list.Data))
+	if len(list.Data) != 2 {
+		t.Fatalf(
+			"%d entries, want 2 — m-forg is listed (the digest gate is gone) "+
+				"and m-rogue is nobody's to list",
+			len(list.Data),
+		)
 	}
 	ok := entryOf(t, list, "m-ok")
 	if want := "M Ok · 2 nodes hot · queue 7"; ok.Label != want {
@@ -403,7 +394,6 @@ func TestModelsLabelSingularNode(t *testing.T) {
 		"m-ok": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
-			digest:  "sha256:ok",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -414,8 +404,7 @@ func TestModelsLabelSingularNode(t *testing.T) {
 		{
 			ID:        "m-ok",
 			SlotsFree: 1,
-			Digest:    "sha256:ok",
-			Assurance: protocol.AssuranceHashVerified,
+			Assurance: protocol.AssuranceLegacyHashVerified,
 		},
 	})
 	n_b := dialFakeNode(t, srv, "n_b")
@@ -423,8 +412,7 @@ func TestModelsLabelSingularNode(t *testing.T) {
 		{
 			ID:        "m-ok",
 			SlotsFree: 1,
-			Digest:    "sha256:ok",
-			Assurance: protocol.AssuranceHashVerified,
+			Assurance: protocol.AssuranceLegacyHashVerified,
 		},
 	})
 	waitActive(t, h, "n_a")
@@ -450,7 +438,6 @@ func TestModelsStandardClientTolerance(t *testing.T) {
 		"m-alpha": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
-			digest:  "sha256:alpha",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -458,8 +445,8 @@ func TestModelsStandardClientTolerance(t *testing.T) {
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseQueued(protocol.NodeStateActive, 2, []protocol.ModelSlot{
-		{ID: "m-alpha", SlotsFree: 1, Digest: "sha256:alpha",
-			Assurance: protocol.AssuranceHashVerified},
+		{ID: "m-alpha", SlotsFree: 1,
+			Assurance: protocol.AssuranceLegacyHashVerified},
 	})
 	waitActive(t, h, "n_a")
 	resp, err := http.Get(srv.URL + "/v1/models")

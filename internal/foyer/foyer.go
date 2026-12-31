@@ -174,7 +174,7 @@ func (s *Surface) pulse() []ModelPulse {
 	entries := s.Catalog.Entries()
 	out := make([]ModelPulse, 0, len(entries))
 	for _, e := range entries {
-		nodesHot, queue := hot(nodes, s.Catalog, e.ID)
+		nodesHot, queue := hot(nodes, e.ID)
 		out = append(out, ModelPulse{
 			ID: e.ID, Nodes: nodesHot, Queue: queue,
 		})
@@ -182,11 +182,7 @@ func (s *Surface) pulse() []ModelPulse {
 	return out
 }
 
-func hot(
-	nodes []hub.Node,
-	cat *catalog.Service,
-	model string,
-) (nodesHot, queue int) {
+func hot(nodes []hub.Node, model string) (nodesHot, queue int) {
 	for _, n := range nodes {
 		if !n.Connected || n.State != protocol.NodeStateActive ||
 			n.Capacity == nil {
@@ -194,10 +190,6 @@ func hot(
 		}
 		for _, ms := range n.Capacity.Models {
 			if ms.ID != model {
-				continue
-			}
-			if ms.EffectiveAssurance() == protocol.AssuranceHashVerified &&
-				!cat.Advertised(model, ms.Digest) {
 				continue
 			}
 			nodesHot++

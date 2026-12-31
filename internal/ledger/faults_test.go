@@ -682,15 +682,11 @@ func TestWithTxSurfacesARollbackFault(t *testing.T) {
 
 func validWidePropose() *protocol.ModelPropose {
 	return &protocol.ModelPropose{
-		Model:     "wide-8b-q4",
-		Container: "gguf",
-		Quant:     "q4_k_m",
-		Context:   4096,
-		Engine:    "llama.cpp",
-		Files: []protocol.ModelFile{{
-			Name: "wide-8b-q4.gguf", SHA256: string(bytesOf('w')),
-			Bytes: 1000,
-		}},
+		Model:   "wide-8b-q4",
+		Quant:   "q4_k_m",
+		Context: 4096,
+		Engine:  "llama.cpp",
+		Params:  8,
 	}
 }
 

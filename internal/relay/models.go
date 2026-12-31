@@ -12,11 +12,9 @@ package relay
 //     contract, boring on purpose (base model + quant).
 //   - The label leaks live state for clients that render it: how
 //     many nodes are hot (connected and active, advertising the
-//     model — a slot at a rung that claims no bytes counts as it
-//     routes; a hash-verified slot's digest must attest; a fully
-//     booked guild can read "N nodes hot" and still 404 at
-//     dispatch, which wants a free slot too) and how many jobs the
-//     hot nodes report queued.
+//     model; a fully booked guild can read "N nodes hot" and still
+//     404 at dispatch, which wants a free slot too) and how many
+//     jobs the hot nodes report queued.
 //   - rank is present and stable: the founder's curation order,
 //     so pickers and search keep a deterministic order.
 //   - Cost is published at groat face value — the manifest price,
@@ -36,12 +34,14 @@ package relay
 // an unroutable model as plain-available was the lie the 404
 // exposed), and a model the catalog does not list never appears
 // (the guild never priced it — the router's own membership rule).
-// Hot is the router's own hot, gate for gate: a slot counts when
-// the router would route it hot (model advertised, digest attested
-// at the hash rung — #44's gate, scoped to the rung that claims
-// hashed bytes, exactly as judge applies it), and deliberately
-// short of dispatchability (a fully booked guild lists its models
-// and queues at dispatch). The full catalog still reaches members
+// Hot is advertised-hot: a slot counts when its node is connected,
+// active, and advertising the model. The per-request gates — the
+// assurance floor (#84), the decode-rate floor (#62) — are the
+// router's business at dispatch, so a model the list carries can
+// still 404 under a raised floor; the digest gate the list once
+// carried left with the hash rung (#536). The count stays
+// short of dispatchability (a fully booked guild lists its
+// models and queues at dispatch). The full catalog still reaches members
 // without this endpoint — §4's catalog.update carries the whole
 // signed Book of Rates to every connected daemon, which is the
 // surface members read to decide what to serve. This endpoint is
@@ -153,7 +153,7 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 	created := r.cfg.Now().Unix()
 	data := make([]modelObject, 0, len(entries))
 	for i, e := range entries {
-		hot, queue := hotNodes(nodes, r.cfg.Billing, e.ID)
+		hot, queue := hotNodes(nodes, e.ID)
 		if hot == 0 {
 			continue // unserved: not callable right now (#179)
 		}
@@ -179,11 +179,7 @@ func (r *Relay) serveModels(w http.ResponseWriter) {
 	_ = json.NewEncoder(w).Encode(modelsList{Object: "list", Data: data})
 }
 
-func hotNodes(
-	nodes []hub.Node,
-	b *Billing,
-	model string,
-) (hot, queue int) {
+func hotNodes(nodes []hub.Node, model string) (hot, queue int) {
 	for _, n := range nodes {
 		if !n.Connected || n.State != protocol.NodeStateActive ||
 			n.Capacity == nil {
@@ -193,23 +189,12 @@ func hotNodes(
 			if ms.ID != model {
 				continue
 			}
-			if ms.EffectiveAssurance() == protocol.AssuranceHashVerified &&
-				!catalogAdvertised(b, model, ms.Digest) {
-				continue
-			}
 			hot++
 			queue += n.Capacity.Queue.Depth
 			break // one hot slot per node is all the label needs
 		}
 	}
 	return hot, queue
-}
-
-func catalogAdvertised(b *Billing, model, digest string) bool {
-	if b == nil || b.Catalog == nil {
-		return true
-	}
-	return b.Catalog.Advertised(model, digest)
 }
 
 func modelLabel(id string, nodes, queue int, reasoning bool) string {

@@ -13,17 +13,14 @@ import (
 )
 
 // Catalog is the Book of Rates as the relay reads it (#42's
-// manifest half, #44's attestation half): a model with a manifest
-// entry is priced at the manifest's price — integer groats per
-// 1,000 tokens, in and out halves — banded at its performance-class
-// tier's tok/s ceiling, and its advertised digest checked against
-// the entry at dispatch. The catalog service (internal/catalog)
-// implements it. nil keeps the flag seam (#34's rates, #36's bands)
-// and skips the digest gate (no Book of Rates, nothing to attest
-// against — the pre-catalog world); a model the catalog does not
-// list falls back to the same flags on price and band, and is
-// simply unroutable on digest, so a catalog and the flags coexist
-// per model.
+// manifest half): a model with a manifest entry is priced at the
+// manifest's price — integer groats per 1,000 tokens, in and out
+// halves — banded at its performance-class tier's tok/s ceiling.
+// The catalog service (internal/catalog) implements it. nil keeps
+// the flag seam (#34's rates, #36's bands) — the pre-catalog
+// world; a model the catalog does not list falls back to the same
+// flags on price and band, so a catalog and the flags coexist per
+// model.
 type Catalog interface {
 	// Pricing returns the model's manifest price and plausibility
 	// ceiling. ok is false when the catalog has no entry for the
@@ -36,30 +33,12 @@ type Catalog interface {
 	// the base Pricing serves that rung, and the caller falls back.
 	Rate(model, rung string) (price protocol.Price, ok bool)
 
-	// Advertised answers the attestation gate (#44, §3): is this
-	// advertised digest the signed manifest's for that model? An
-	// unknown digest names bytes the guild never signed — the slot
-	// claiming it is unroutable. Live at call time: a republished
-	// catalog re-answers the gate for new dispatches without a
-	// reconnect.
-	Advertised(model, digest string) bool
-
 	// Floor returns the model's tier-band floor (#62): the slow end
 	// of its performance class's expected tok/s band — the number
 	// the admission gate compares a node's measured decode rate
 	// against. ok is false when the catalog has no entry for the
 	// model: no manifest, no floor known to the gate.
 	Floor(model string) (tokSMin float64, ok bool)
-
-	// AssuranceMin returns the model's entry-level minimum routing
-	// rung (#118): the rung a slot's minted word must meet before
-	// the entry routes at all — the founder's structural refusal of
-	// shapes the ladder cannot vouch for, the weights-less proxy
-	// first among them. ok is false when the catalog has no entry
-	// for the model, or the entry names no minimum: declared
-	// suffices there, under the policy floor. Live at call time,
-	// like the other seam reads.
-	AssuranceMin(model string) (rung string, ok bool)
 
 	// Entries returns the catalog's whole published list — the Book
 	// of Rates' manifests in the founder's curation order, copied.
@@ -158,17 +137,14 @@ func (b *Billing) worst(model string) protocol.Price {
 		return p
 	}
 	out := p
-	for _, rung := range []string{
-		protocol.AssuranceChallengeVerified,
-		protocol.AssuranceHashVerified,
-	} {
-		if r, ok := b.Catalog.Rate(model, rung); ok {
-			if r.InPer1k > out.InPer1k {
-				out.InPer1k = r.InPer1k
-			}
-			if r.OutPer1k > out.OutPer1k {
-				out.OutPer1k = r.OutPer1k
-			}
+	// The challenge rung's override is the only one left (#536):
+	// the hash rung's per-rung pricing went with the rung.
+	if r, ok := b.Catalog.Rate(model, protocol.AssuranceChallengeVerified); ok {
+		if r.InPer1k > out.InPer1k {
+			out.InPer1k = r.InPer1k
+		}
+		if r.OutPer1k > out.OutPer1k {
+			out.OutPer1k = r.OutPer1k
 		}
 	}
 	return out

@@ -81,9 +81,6 @@ func TestValidateRefusesBadChallengeData(t *testing.T) {
 		"negative challenge rate": func(d *catalog.Document) {
 			d.Models[0].Rates.Challenge = &protocol.Price{InPer1k: -1, OutPer1k: 1}
 		},
-		"negative hash rate": func(d *catalog.Document) {
-			d.Models[0].Rates.Hash = &protocol.Price{InPer1k: 1, OutPer1k: -3}
-		},
 	} {
 		d := challengeDoc(1)
 		mutate(&d)
@@ -181,8 +178,8 @@ func TestServiceSeamsAnswerFromTheRightViews(t *testing.T) {
 		p.InPer1k != 3 {
 		t.Errorf("Rate(challenge) = %+v, %t", p, ok)
 	}
-	if _, ok := svc.Rate("mock-8b-q4", protocol.AssuranceHashVerified); ok {
-		t.Error("an unset override produced a rate")
+	if _, ok := svc.Rate("mock-8b-q4", protocol.AssuranceLegacyHashVerified); ok {
+		t.Error("the retired hash rung produced a rate")
 	}
 	if _, ok := svc.Rate("mock-8b-q4", protocol.AssuranceDeclared); ok {
 		t.Error(

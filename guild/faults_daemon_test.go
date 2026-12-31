@@ -387,7 +387,7 @@ func TestPrintServingAndDialPathArms(t *testing.T) {
 				Models: []string{"mock-8b-q4", "qwen3-32b-q4"},
 				ModelRungs: []string{
 					protocol.AssuranceDeclared,
-					protocol.AssuranceHashVerified,
+					protocol.AssuranceLegacyHashVerified,
 				},
 			},
 			want: "models:   mock-8b-q4 (declared), " +

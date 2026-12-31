@@ -186,8 +186,7 @@ made from this message alone.
             "mode": "attached"},
  "bench": {"qwen3-14b-q4_tok_s": 31},
  "models": [
-   {"id": "qwen3-14b-q4", "digest": "sha256:9f2c...",
-    "assurance": "hash-verified", "slots_free": 2}
+   {"id": "qwen3-14b-q4", "assurance": "declared", "slots_free": 2}
  ],
  "queue": {"depth": 1}}
 ```
@@ -207,46 +206,40 @@ made from this message alone.
   tells a broken engine from a dead process.
 - `models[]` names a model once. A second slot for a model
   already named is a bad message: the relay routes to the first
-  free slot and bills the rung it judged there, so a declared slot
-  beside a hash-verified twin would make the billed rung ambiguous
-  (#92). One slot per model is the honest shape — the daemon
-  resolves a model to one engine endpoint.
-- `models[].digest`: the manifest digest of the exact verified
-  artifact in memory. A model missing from the signed catalog makes
-  the whole advertisement invalid — the guildhall meters and routes
-  only against catalog digests. A `declared` model carries no
-  digest: no artifact was hashed.
+  free slot and bills the rung it judged there, so two slots for
+  one model would make the billed rung ambiguous (#92). One slot
+  per model is the honest shape — the daemon resolves a model to
+  one engine endpoint.
 - `models[].assurance`: the trust ladder's rung the model claims
-  (#79, #84). `hash-verified` is the byte guarantee: the daemon
-  hashed the weights against the catalog manifest (#43).
-  `challenge-verified` is the engine-agnostic guarantee: the engine
-  currently passes the guild's signed behavioral challenge (§9).
-  The guildhall mints the rung from its own verdict. A daemon never
-  sends the value, and the guildhall refuses it at arrival — a
-  self-claimed rung that skips the digest gate is the fraud the
-  ladder closes.
+  (#79, #84), one of two words (#536). `challenge-verified` is the
+  engine-agnostic guarantee: the engine currently passes the
+  guild's signed behavioral challenge (§9). The guildhall mints
+  the rung from its own verdict. A daemon never sends the value,
+  and the guildhall refuses it at arrival — a self-claimed rung is
+  the fraud the ladder exists to close.
   `declared` is the catalog's word alone: the id is cataloged and
-  the member stands behind what their engine loaded — the rung for
-  an attached model with no local artifact. A model whose node
-  currently passes the guild's challenge routes at
-  `challenge-verified` (§9), above whatever weaker rung the ad
-  claims. The field is REQUIRED — attach-only (#110), every daemon
-  meters a member engine, and silence would claim the byte
-  guarantee by omission (the same shape as `gpu.memory_model`'s
-  MUST on unified nodes). The guildhall refuses a frame whose
-  slots omit the rung. A value outside the ladder is a bad
-  message. The challenge rung's evidence is §9: a node's captures
-  earn the rung only through the guildhall's verdict, and the rung
-  stands only while the current challenge passes.
+  the member stands behind what their engine loaded — the rung
+  every attached model claims. A model whose node currently passes
+  the guild's challenge routes at `challenge-verified` (§9), above
+  the declared rung the ad carries. A value outside the two words
+  is a bad message.
+  The retired `hash-verified` word and the field's absence both
+  degrade to `declared` in place: the word named a byte guarantee
+  the system no longer mints, and refusing either would take an
+  old node's models dark. The guildhall stores the degraded rung;
+  any digest a legacy frame still names is ignored (the ad is
+  unsigned — a model missing from the signed catalog still makes
+  the whole advertisement invalid).
+  The challenge rung's evidence is §9: a node's captures earn the
+  rung only through the guildhall's verdict, and the rung stands
+  only while the current challenge passes.
   The guildhall MUST NOT dispatch a model whose advertised rung is
   below the dispatch floor. The floor is the stricter of the moot's
   configured floor and the requester's `x-guild-assurance-min`
-  header on the chat request (the value is case-exact, lowercase).
-  The refusal shape: the node is skipped for that dispatch, and
-  the client sees the honest model-not-found. The cataloged entry
-  can set its own floor (`assurance_min`, §4): the guildhall
-  refuses a dispatch whose minted rung ranks below the entry's
-  requirement too.
+  header on the chat request (the value is case-exact, lowercase;
+  the two words above are the vocabulary). The refusal shape: the
+  node is skipped for that dispatch, and the client sees the
+  honest model-not-found.
 - `gpu.backend` and `bench`: **measured, vendor-neutral capability.**
   The routing signal is what the node *is* (self-benchmarked tok/s on
   a reference model), not what its nameplate says — a Vulkan 7900
@@ -299,72 +292,38 @@ on every change (catalogs are small):
       "context": 32768,
       "price": {"in_per_1k": 6, "out_per_1k": 60},
       "tier_min": "t3",
-      "files": [{"name": "model-00001-of-00002.gguf",
-                 "sha256": "9f2c...", "bytes": 10485760000,
-                 "url": "https://guildhall.example/w/..."}],
-      "artifacts": [
-        {"format": "safetensors",
-         "files": [
-           {"name": "model.safetensors.index.json",
-            "sha256": "a41b...", "bytes": 42120},
-           {"name": "model-00001-of-00004.safetensors",
-            "sha256": "bc07...", "bytes": 9781205324}]}]}
+      "files": null}
    ]
  }}
 ```
 
-The daemon MUST verify the catalog's signature, and MUST refuse to
-advertise a model whose declared container does not match the signed
-manifest (#89). It MUST also refuse a model whose configured serving
-facts contradict the entry's words (#147): a config claiming a
-quant or a context window the founder did not bless does not load
-and does not advertise, and the refusal log names both words.
-Context is exact match at every rung, quant only where bytes cannot
-arbitrate it. Attach-only (#110): the daemon never fetches weights
-— the member's engine already holds them, and downloaded bytes would
-vouch for weights the engine never loaded.
+The daemon MUST verify the catalog's signature, and MUST refuse a
+model whose configured serving facts contradict the entry's words
+(#147): a config claiming a quant or a context window the founder
+did not bless does not load and does not advertise, and the refusal
+log names both words. Attach-only (#110): the daemon never fetches
+weights — the member's engine already holds them, and downloaded
+bytes would vouch for weights the engine never loaded.
 
-`artifacts` carries the entry's attached containers (#89): the same
-model identity as `files`, in the formats the members' own engines
-load. The formats are GGUF, Radiance's `.rad`, safetensors (the
-index plus its shards), and the quant formats whose weights also
-travel as safetensors files: exl2, exl3, and nvfp4 (#143). An
-attached node that declares which
-container its engine loads and where it lies on disk gets the hash
-rung (#79's ladder). The daemon hashes every file the signed set
-names in place. It advertises `hash-verified` with that set's
-digest, and the digest shares `files`' canonical domain, so the
-guildhall's digest gate matches either. A gguf or rad set is one
-file. A safetensors, exl2, exl3, or nvfp4 set is at least one file,
-usually the index plus its shards. An exl3 set also carries
-`quantization_config.json`, and an nvfp4 set carries
-`hf_quant_config.json`. Each is the format's quant config, hashed
-with the set. Set files carry no `url`.
-An attached node never fetches. The engine already holds the
-weights, and downloaded bytes would vouch for weights the engine
-never loaded. A container set is one format's manifest. Two sets in
-one format are a bad catalog.
+The entry carries no bytes (#536): the ladder's `hash-verified`
+rung is gone, and no manifest names weights. The `files` and
+`artifacts` fields stay in the wire shape, never populated —
+`"files": null` is the byte a pre-collapse daemon re-marshals too,
+so its signature check still passes and it delists its own
+container-lane models instead of refusing the whole catalog. A
+catalog whose entries still populate either field is refused at
+load: the founder's own file is the migration's hand, and the
+hall's error names the strip. A daemon that receives a
+manifest-carrying body (an old hall's catalog) refuses it whole
+and delists — the window closes when the hall upgrades and
+re-signs. Documented, not prevented.
 
 `rates` carries the entry's per-rung pricing (#92): an override for
-the `challenge-verified` rung and one for the `hash-verified` rung,
-each a price like `price`. A slot bills the override its rung
-carries, and the base `price` serves every rung without one. The
-rate a job bills is the rung the dispatch judged, the mint
-included (§3). Overrides publish with the entry: pricing is the
-public contract.
-
-`assurance_min` carries the entry's minimum routing rung (#118): the
-ladder word a slot must meet before the model routes at all. The
-guildhall refuses a dispatch whose slot's minted rung ranks below
-the entry's requirement, whatever the policy floor (#84) and the
-request say. The value is one of `declared`, `challenge-verified`,
-or `hash-verified`, or the field is absent. Absent is the default:
-the declared rung suffices, under the policy floor and the digest
-gate (#44). An entry set to `hash-verified` refuses every engine
-that holds no cataloged artifact. A proxy fronting a commercial
-subscription is exactly that shape. The field is part of the signed
-body: weakening it is a new signature and a version bump, a loud
-visible edit.
+the `challenge-verified` rung, a price like `price`. A slot bills
+the override its rung carries, and the base `price` serves every
+rung without one. The rate a job bills is the rung the dispatch
+judged, the mint included (§3). Overrides publish with the entry:
+pricing is the public contract.
 
 `max_output_tokens` carries the entry's output cap (#236): the
 tokens one reply may spend. The value is a positive token count
@@ -925,12 +884,6 @@ or when a stated fact changes.
  "engine": "olares-router"}
 ```
 
-The frame is one lane (#539): the declared facts are the whole
-draft. Older daemons (pre-#539) send a measured shape — the same
-frame with `container` and `files` and no `params` or
-`vram_total_mb` — and the guildhall accepts it by the same rules
-until the wire sub-issue removes the byte contract.
-
 - `model`: the proposed catalog id. This id is the SKU. The
   catalog keys entries by it. Routing matches on it. /v1/models
   lists and addresses it. Encode in the id every serving setting that
@@ -939,8 +892,6 @@ until the wire sub-issue removes the byte contract.
   distinct ids instead of collapsing onto one entry. The id
   `qwen3-14b-q4` already carries its quant. Carry the context the
   same way.
-- `container`: one of §4's formats — gguf, rad, or safetensors.
-  Empty on the declared lane.
 - `quant`, `context`: the member's claimed serving facts. They pass
   verbatim into the drafted entry. Lies need no trust: the runtime
   gates police them (§6's plausibility ceiling, the admission
@@ -953,24 +904,15 @@ until the wire sub-issue removes the byte contract.
   measurement for a local one. Optional; zero is the honest
   unstated value, never negative.
 - `engine`: the engine family that serves the id.
-- `files`: the measured set — name, sha256, and size per file,
-  hashed in place, never fetched. The same manifest discipline a
-  blessed entry signs: bare names, 64-hex hashes, real sizes, and
-  a file count the format can hold (one container file for gguf
-  and rad; the index plus its shards, or one bare
-  model.safetensors, for safetensors). Empty on the declared
-  lane: the model has no local artifact, and that absence is the
-  appliance provenance the founder sees.
 
-A proposal with files requires container and path together (#89's
-lanes). The declared lane (#481) is the one weights-less shape:
-no container, no files, the stated quant and context only. A
-declared frame that carries files is refused. A blessed declared
-entry carries no artifact set, so the digest floor never applies
-to it: its rung is the member's declared word, and the challenge
-(§9) is what lifts it. The frame carries no tier and no
-price — those are guild policy, never member input, and the
-approval carries them, not the proposal.
+The frame carries no tier and no price — those are guild policy,
+never member input, and the approval carries them, not the
+proposal. It carries no bytes (#536): no container, no file set,
+no digest — a blessed entry names no manifest, its rung is the
+member's declared word, and the challenge (§9) is what lifts it.
+Older daemons (pre-#541) send a measured shape — the same frame
+with `container` and `files` — and a new hall decodes it with
+those fields ignored, the draft's facts alone reaching the queue.
 
 The guildhall refuses a frame past the shape above (bad_message)
 and a
@@ -985,23 +927,16 @@ member and model. A re-proposal (a changed declared fact) replaces
 the draft in place. The queue is untrusted input
 rendered for a human decision: the signature stays founder-side,
 and the approval line shows exactly what is being blessed —
-member, id, container, digests, engine family; a declared draft
-carries `declared: true` and no container or digest. The approval
-inputs are tier and price only. The defaults derive from the
-draft's measured set: the files' byte total sets the weights'
-size, the context window adds a cache allowance on top, and a
-high-precision quant family climbs one class. The tier is the
-smallest class whose VRAM band holds the total. A declared draft
-totals no bytes; its suggestion reads the allowance and the quant
-family alone. A legacy pre-#539 frame's measured
-set sizes the weights the same way. The price is that
+member, id, quant, context, params, VRAM, engine family. The
+approval inputs are tier and price only. The defaults derive from
+the declared facts (#540): the parameter count and the serving-box
+VRAM pick the tier, with the context window and the quant family
+as the tiebreakers, and the price is that
 class's column in the tier table, with the out half at twice the
 in half and a doubling for the high-precision families. No
 technical field is founder-typed. The `--tier` and `--price`
 flags stay as the override, and the founder reaches for them only
-when a suggestion looks wrong. (A legacy pre-#539 frame's measured
-set sizes the weights the same way; the declared facts are the
-draft's input now.) The surface is
+when a suggestion looks wrong. The surface is
 the founder's CLI over HTTP: `guild catalog proposals`, `guild
 catalog approve <member> <model>`, `guild catalog deny <member>
 <model> --reason "..."` — the founder's member token on every call

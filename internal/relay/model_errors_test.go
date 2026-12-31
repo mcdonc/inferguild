@@ -25,8 +25,8 @@ import (
 
 func TestBusyVersusAbsent(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-busy":    {digest: "sha256:ok"},
-		"m-missing": {digest: "sha256:ok"},
+		"m-busy":    {},
+		"m-missing": {},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
@@ -82,8 +82,7 @@ func TestBusyVersusAbsent(t *testing.T) {
 // non-leakage keeps it a 404 even when it harshens the answer.
 func TestPolicyGatedBeatsBusy(t *testing.T) {
 	h, srv := startRelay(t, func(cfg *relay.Config) {
-
-		cfg.AssuranceFloor = protocol.AssuranceHashVerified
+		cfg.AssuranceFloor = protocol.AssuranceChallengeVerified
 	})
 	nFull := dialFakeNode(t, srv, "n_a")
 	nFull.advertise(protocol.NodeStateActive, "m-q4", 0)
@@ -216,10 +215,11 @@ func TestRestartWindowAnswersUnavailable(t *testing.T) {
 		waitActive(t, h, "n_a")
 
 		n.advertiseSlots(protocol.NodeStateUnhealthy, []protocol.ModelSlot{{
-			ID: "m-other", SlotsFree: 1, Assurance: protocol.AssuranceHashVerified,
+			ID: "m-other", SlotsFree: 1, Assurance: protocol.AssuranceLegacyHashVerified,
 		}})
 		waitSlots(t, h, "n_a", []protocol.ModelSlot{{
-			ID: "m-other", SlotsFree: 1, Assurance: protocol.AssuranceHashVerified,
+			ID: "m-other", SlotsFree: 1,
+			Assurance: protocol.AssuranceDeclared,
 		}})
 
 		resp := postChat(t, srv, chatBody("m-q4", "hi", false))
@@ -293,7 +293,7 @@ func TestRestartWindowDoesNotFireForActiveNode(t *testing.T) {
 
 	n.advertise(protocol.NodeStateActive, "m-other", 1)
 	waitSlots(t, h, "n_a", []protocol.ModelSlot{{
-		ID: "m-other", SlotsFree: 1, Assurance: protocol.AssuranceHashVerified,
+		ID: "m-other", SlotsFree: 1, Assurance: protocol.AssuranceDeclared,
 	}})
 
 	resp := postChat(t, srv, chatBody("m-q4", "hi", false))
@@ -326,7 +326,7 @@ func TestRestartWindowDoesNotFireForPausedOrDrainingNode(t *testing.T) {
 			n.advertise(state, "m-other", 1)
 			waitSlots(t, h, "n_a", []protocol.ModelSlot{{
 				ID: "m-other", SlotsFree: 1,
-				Assurance: protocol.AssuranceHashVerified,
+				Assurance: protocol.AssuranceDeclared,
 			}})
 
 			resp := postChat(t, srv, chatBody("m-q4", "hi", false))

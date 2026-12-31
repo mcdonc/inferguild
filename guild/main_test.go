@@ -441,13 +441,8 @@ func TestVerifierConfigWiring(t *testing.T) {
 	); err != nil {
 		t.Fatalf("SetCatalog: %v", err)
 	}
-	digest, assurance, ok := store.Verified("m")
-	if !ok || assurance != protocol.AssuranceDeclared || digest != "" {
-		t.Fatalf(
-			"the map-shaped attach store verified (%q, %q, %v), want "+
-				"(\"\", declared, true)",
-			digest, assurance, ok,
-		)
+	if ok := store.Verified("m"); !ok {
+		t.Fatalf("the map-shaped attach store did not verify its model")
 	}
 
 	// A word contradiction refuses: the model does not serve.
@@ -466,7 +461,7 @@ func TestVerifierConfigWiring(t *testing.T) {
 	); err != nil {
 		t.Fatalf("SetCatalog: %v", err)
 	}
-	if _, _, ok := store.Verified("m"); ok {
+	if store.Verified("m") {
 		t.Fatal("a model whose words contradict the entry verified")
 	}
 }

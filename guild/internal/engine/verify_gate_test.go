@@ -42,7 +42,7 @@ func TestUnverifiedModelIsNeverAdvertised(t *testing.T) {
 		)
 	}
 
-	v.set(testModel, "sha256:manifest")
+	v.set(testModel, true)
 	testutil.Poll(
 		t,
 		"the verified model in the advertisement",
@@ -50,7 +50,6 @@ func TestUnverifiedModelIsNeverAdvertised(t *testing.T) {
 		func() bool {
 			c := s.Capacity()
 			return len(c.Models) == 1 &&
-				c.Models[0].Digest == "sha256:manifest" &&
 				c.Bench[testModel+"_tok_s"] > 0
 		},
 	)

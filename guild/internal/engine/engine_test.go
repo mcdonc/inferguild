@@ -253,12 +253,8 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	if c.Queue.Depth != 0 {
 		t.Errorf("queue = %+v, want depth 0", c.Queue)
 	}
-	if digest := c.Models[0].Digest; digest == "" {
-		t.Errorf("digest = %q, want the verified manifest digest (#43)", digest)
-	}
-
-	if rung := c.Models[0].Assurance; rung != protocol.AssuranceHashVerified {
-		t.Errorf("assurance = %q, want hash-verified", rung)
+	if rung := c.Models[0].Assurance; rung != protocol.AssuranceDeclared {
+		t.Errorf("assurance = %q, want declared", rung)
 	}
 	stop()
 	if err := exitErr(); err != nil && !errors.Is(err, context.Canceled) {
@@ -266,10 +262,12 @@ func TestURLModeAdvertisesActive(t *testing.T) {
 	}
 }
 
-func TestAdvertisedRungIsTheVerifiers(t *testing.T) {
+// TestAdvertisedRungIsDeclared pins the slot's rung (#536): the
+// verifier's answer is ok-only and the ad stamps declared — the
+// challenge rung is the hall's mint, never the daemon's word.
+func TestAdvertisedRungIsDeclared(t *testing.T) {
 	_, srv := startMock(t, nil)
 	ver := newStubVerifier(testModel)
-	ver.setRung(testModel, protocol.AssuranceDeclared)
 	cfg := urlConfig(srv.URL)
 	cfg.Verifier = ver
 	s := engine.New(cfg)
@@ -285,7 +283,7 @@ func TestAdvertisedRungIsTheVerifiers(t *testing.T) {
 	}
 	if rung := c.Models[0].Assurance; rung != protocol.AssuranceDeclared {
 		t.Errorf(
-			"assurance = %q, want declared — the ad stamps the verifier's rung",
+			"assurance = %q, want declared — the slot claims the declared rung",
 			rung,
 		)
 	}

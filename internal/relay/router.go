@@ -58,9 +58,9 @@ type nodeVerdict int
 const (
 	// nothing usable: not hot, or hot but out of free slots (transient)
 	vSkip nodeVerdict = iota
-	// a free slot exists, but the floor or the digest gate refuses it
+	// a free slot exists, but the assurance floor refuses it
 	vGated
-	vRoute // a free slot, attested, at or above the build floor
+	vRoute // a free slot, at or above the assurance floor
 )
 
 // pickReason is how one pickNode call ended (#294). A pick that
@@ -88,8 +88,8 @@ const (
 	pickNoCapacity
 	// pickPolicyGated: an advertising node is active with a free slot,
 	// so a dispatch gate is the only thing between the request and a
-	// route (assurance floor #84, entry minimum #118, digest gate #44,
-	// decode-rate floor #62). The router's deliberate non-leakage keeps
+	// route (assurance floor #84, decode-rate floor #62). The
+	// router's deliberate non-leakage keeps
 	// this a 404: the client is not told which gate bit, or that one
 	// bit at all — the refusal is logged for the operator, not the
 	// client.
@@ -128,14 +128,13 @@ func (r *Relay) pickNode(
 	// lookup and does not care.
 	r.orderCandidates(nodes, model, r.rej.routineSet())
 	minRate, minRateOK := r.decodeFloor(model)
-	entryMin := r.entryMinimum(model)
 
 	// The pin branch: the member's pinned node when it can still
 	// take the model. home is the node the branch already judged;
 	// the scan skips it either way.
 	home, nodeID, rung, ok := r.pickPinned(
 		nodes, member, model, excluded,
-		minRate, minRateOK, assurFloor, entryMin,
+		minRate, minRateOK, assurFloor,
 	)
 	if ok {
 		return nodeID, rung, pickRoute
@@ -145,7 +144,7 @@ func (r *Relay) pickNode(
 		if excluded[n.ID] || n.ID == home {
 			continue
 		}
-		v, rung := r.judge(n, model, minRate, minRateOK, assurFloor, entryMin)
+		v, rung := r.judge(n, model, minRate, minRateOK, assurFloor)
 		if v != vRoute {
 			continue
 		}
@@ -242,7 +241,7 @@ func (r *Relay) pickPinned(
 	excluded map[string]bool,
 	minRate float64,
 	minRateOK bool,
-	assurFloor, entryMin string,
+	assurFloor string,
 ) (home, nodeID, rung string, ok bool) {
 	pinned, has := r.pinOf(member, model)
 	if !has {
@@ -253,7 +252,7 @@ func (r *Relay) pickPinned(
 	hot := found && servesModel(n, model)
 	v, rung := vSkip, ""
 	if hot {
-		v, rung = r.judge(n, model, minRate, minRateOK, assurFloor, entryMin)
+		v, rung = r.judge(n, model, minRate, minRateOK, assurFloor)
 	}
 	switch {
 	case excluded[pinned]:
@@ -369,7 +368,6 @@ func (r *Relay) judge(
 	minRate float64,
 	minRateOK bool,
 	assurFloor string,
-	entryMin string,
 ) (nodeVerdict, string) {
 	if !servesModel(n, model) {
 		return vSkip, ""
@@ -457,45 +455,14 @@ func (r *Relay) judge(
 			gated = true
 			continue
 		}
-		// The entry minimum (#118) judges the same minted rung against
-		// the founder's per-entry floor: a challenge mint lifts a
-		// proxy's word to the challenge rung, and a hash-verified entry
-		// still refuses it — no mint mints bytes. Empty: the entry
-		// requires nothing, the rank floors out at −1, nothing refuses
-		// here.
-		if rungRank < protocol.AssuranceRank(entryMin) {
-			r.log.Warn(
-				"slot ignored for routing: assurance is below the "+
-					"catalog entry's minimum rung",
-				"node_id",
-				n.ID,
-				"model",
-				model,
-				"assurance",
-				rung,
-				"entry_minimum",
-				entryMin,
-			)
-			gated = true
-			continue
-		}
-		// The digest gate is the hash rung's proof (#44): a slot
-		// claiming hashed bytes must name a digest the signed catalog
-		// confirms. The other rungs claim no bytes — nothing here is
-		// attestable, and the rung alone (floored above) is the claim.
-		if rung == protocol.AssuranceHashVerified &&
-			!r.attest(n.ID, model, ms.Digest) {
-			gated = true
-			continue
-		}
 		// The routed rung rides with the verdict: the spend prices at
 		// the slot's per-rung rate (#92), the effective rung the mint
 		// may have raised, not the ad's word.
 		return vRoute, rung
 	}
 	if gated {
-		// Every free slot failed the assurance floor or the digest
-		// gate; the refusals logged each.
+		// Every free slot failed the assurance floor; the refusals
+		// logged each.
 		return vGated, ""
 	}
 	return vSkip, ""
@@ -520,46 +487,4 @@ func (r *Relay) decodeFloor(model string) (minRate float64, ok bool) {
 		return 0, false
 	}
 	return b.Catalog.Floor(model)
-}
-
-func (r *Relay) entryMinimum(model string) string {
-	b := r.cfg.Billing
-	if b == nil || b.Catalog == nil {
-		return ""
-	}
-	rung, _ := b.Catalog.AssuranceMin(model)
-	return rung
-}
-
-// attest is the digest gate (#44): a slot routes only when the
-// signed catalog confirms its advertised digest is the manifest's.
-// The refusal is loud — the operator's clue is here, in the
-// guildhall's log, because the client sees only the honest
-// model_not_found — and it names the sharpened vocabulary: an
-// unknown digest names bytes the guild never signed.
-//
-// Like the pricing seam, the gate is one live read of the Book of
-// Rates: a catalog reloading between this read, the estimate's
-// price read, and the post's price read can judge one dispatch
-// against two snapshots. That non-atomicity is the accepted shape
-// (Billing.Catalog's doc): a snapshot captured at dispatch would be
-// state for phase-0's worth.
-func (r *Relay) attest(nodeID, model, digest string) bool {
-	b := r.cfg.Billing
-	if b == nil || b.Catalog == nil {
-		return true // no Book of Rates configured: nothing to attest against
-	}
-	if b.Catalog.Advertised(model, digest) {
-		return true
-	}
-	r.log.Warn(
-		"slot ignored for routing: advertised digest is not in the signed catalog",
-		"node_id",
-		nodeID,
-		"model",
-		model,
-		"digest",
-		digest,
-	)
-	return false
 }

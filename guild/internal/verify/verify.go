@@ -81,21 +81,18 @@ type Store struct {
 	version int           // the accepted catalog's version; 0: none
 	// the accepted snapshot's signature (same-version detection)
 	signature string
-	verified  map[string]verification // id → the ad's rung
+	verified  map[string]bool // the ids the accepted catalog vouches for
 	// the accepted snapshot's entries, by id — the proposal lane's
 	// read (#119): which ids the hall's Book of Rates already
 	// carries, so a node proposes only what is missing.
 	entries map[string]protocol.ModelEntry
 }
 
-// verification is one model's passing result: the ad's rung. It is
-// always the declared rung (#539): the catalog's word is the whole
-// claim, and the digest is always empty. The field stays named for
-// the rung the ad claims — the challenge rung (#79's ladder) is
-// what can raise it later.
-type verification struct {
-	assurance string
-}
+// verification is one model's passing result. The verified set is
+// a set of ids (#536): the ad a verified model gets is always the
+// declared rung — the catalog's word is the whole claim, and the
+// challenge rung is the guildhall's mint, never the daemon's
+// answer to carry.
 
 // New loads the pinned guild key. No catalog is accepted yet —
 // Verified fails for every model until the first signature-checked
@@ -182,7 +179,7 @@ func (s *Store) SetCatalog(
 		for _, m := range cat.Models {
 			entries[m.ID] = m
 		}
-		verified := make(map[string]verification, len(s.cfg.Models))
+		verified := make(map[string]bool, len(s.cfg.Models))
 		for _, loc := range s.cfg.Models {
 			if err := checkWords(loc, entries); err != nil {
 				s.log.Info("model not verified; it will not load or advertise",
@@ -190,9 +187,7 @@ func (s *Store) SetCatalog(
 				refused = append(refused, loc.ID)
 				continue
 			}
-			verified[loc.ID] = verification{
-				assurance: protocol.AssuranceDeclared,
-			}
+			verified[loc.ID] = true
 			served = append(served, loc.ID)
 		}
 		if !sameVerified(s.verified, verified) {
@@ -265,22 +260,16 @@ func checkWords(
 	return nil
 }
 
-// Verified reports model's verification: the assurance rung the
-// advertisement claims (#84) — always the declared rung, the
-// catalog's word being the whole claim (#539) — and whether the
-// model is verified at all. The digest is always empty: nothing was
-// hashed, and no artifact is named. False for a model with no
-// accepted catalog entry or a word contradiction.
-func (s *Store) Verified(
-	model string,
-) (digest, assurance string, ok bool) {
+// Verified reports whether the accepted catalog vouches for
+// model: the ok-only answer the engine's advertisement and job
+// resolution gates read (#536). A verified model claims the
+// declared rung — the catalog's word is the whole claim, and the
+// digest the old ad carried is gone from the wire. False for a
+// model with no accepted catalog entry or a word contradiction.
+func (s *Store) Verified(model string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	v, ok := s.verified[model]
-	if !ok {
-		return "", "", false
-	}
-	return "", v.assurance, true
+	return s.verified[model]
 }
 
 // PublicKey returns the pinned guild key's public half — the key
@@ -331,21 +320,16 @@ func (s *Store) await(ctx context.Context, check func() bool) bool {
 }
 
 // sameVerified compares two verified sets for content equality —
-// the moved test under the lock. Rungs name the outcome; a refusal
-// list change shows up as an id gaining or losing its entry. The
-// assurance term is defensive today: every pass answers declared,
-// so no set can move it within one store — the term exists for the
-// challenge rung (#79's ladder), which will raise a model's rung
-// when it lands. The catalog version is deliberately absent: a
-// price edit republishes at a new version but changes no rung, so
-// the gates' world did not move.
-func sameVerified(a, b map[string]verification) bool {
+// the moved test under the lock. A refusal list change shows up as
+// an id gaining or losing its vouch. The catalog version is
+// deliberately absent: a price edit republishes at a new version
+// but changes no vouch, so the gates' world did not move.
+func sameVerified(a, b map[string]bool) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	for id, va := range a {
-		vb, ok := b[id]
-		if !ok || va.assurance != vb.assurance {
+	for id := range a {
+		if !b[id] {
 			return false
 		}
 	}

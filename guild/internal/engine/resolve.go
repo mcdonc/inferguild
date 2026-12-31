@@ -23,7 +23,7 @@ func (s *Supervisor) EngineURL(model string) (string, bool) {
 		// the defensive floor)
 		return "", false
 	}
-	if _, _, ok := s.cfg.Verifier.Verified(model); !ok {
+	if !s.cfg.Verifier.Verified(model) {
 		return "", false
 	}
 	s.mu.Lock()
@@ -50,7 +50,7 @@ func (s *Supervisor) EngineKey(model string) string {
 		// floor; Run's validate refuses a config without one).
 		return ""
 	}
-	if _, _, ok := s.cfg.Verifier.Verified(model); !ok {
+	if !s.cfg.Verifier.Verified(model) {
 		return ""
 	}
 	s.mu.Lock()

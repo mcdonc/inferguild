@@ -46,7 +46,7 @@ func admissionFixture(
 ) (*httptest.Server, *fakeNode, chan *protocol.JobStart) {
 	t.Helper()
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-q4": {digest: "sha256:ok", hasFloor: true, floor: floor},
+		"m-q4": {hasFloor: true, floor: floor},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
@@ -112,7 +112,7 @@ func TestAdmissionGateEvictsTheSlowPinnedHome(t *testing.T) {
 
 func TestAdmissionColdNodeIsNeverGated(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-q4": {digest: "sha256:ok", hasFloor: true, floor: 1e9},
+		"m-q4": {hasFloor: true, floor: 1e9},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}
@@ -164,7 +164,7 @@ func TestAdmissionHealthyHomeKeepsItsPins(t *testing.T) {
 // node's timeouts count toward the same hysteresis.
 func TestAdmissionGateMeasuresATimeoutNode(t *testing.T) {
 	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-q4": {digest: "sha256:ok", hasFloor: true, floor: 1e9},
+		"m-q4": {hasFloor: true, floor: 1e9},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.Billing = &relay.Billing{Catalog: cat}

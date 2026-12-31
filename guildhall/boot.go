@@ -71,8 +71,8 @@ func validateBootFlags(
 	}
 	if protocol.AssuranceRank(assuranceFloor) < 0 {
 		return fmt.Errorf(
-			"--assurance-floor is %q — one of declared, challenge-verified, "+
-				"hash-verified (the rungs §3's models[].assurance carries)",
+			"--assurance-floor is %q — one of declared, challenge-verified "+
+				"(the rungs §3's models[].assurance carries)",
 			assuranceFloor,
 		)
 	}

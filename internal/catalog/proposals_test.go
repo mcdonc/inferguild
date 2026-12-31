@@ -7,55 +7,45 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-func proposal() *protocol.ModelPropose {
-	return &protocol.ModelPropose{
-		Model:     "qwen3-14b-q4",
-		Container: protocol.ContainerGGUF,
-		Quant:     "q4_k_m",
-		Context:   32768,
-		Engine:    "llama.cpp",
-		Files: []protocol.ModelFile{
-			{Name: "qwen3-14b-q4.gguf", SHA256: strings.Repeat("a", 64), Bytes: 1000},
+// TestValidateRefusesBytes pins the migration line (#536): the
+// wire fields stay on the struct so the signed body's canonical
+// domain does not move, but an entry that still populates them is
+// refused at load — the founder's file is the migration's hand.
+func TestValidateRefusesBytes(t *testing.T) {
+	files := []protocol.ModelFile{
+		{
+			Name: "qwen3-14b-q4.gguf", SHA256: strings.Repeat("a", 64),
+			Bytes: 1000,
 		},
 	}
-}
+	entry := protocol.ModelEntry{
+		ID: "qwen3-14b-q4", Quant: "q4_k_m", Context: 32768,
+		Price:   protocol.Price{InPer1k: 2, OutPer1k: 4},
+		TierMin: "t2",
+	}
+	withFiles := entry
+	withFiles.Files = files
+	if err := Validate(
+		Document{Version: 1, Models: []protocol.ModelEntry{withFiles}},
+	); err == nil {
+		t.Fatal("an entry that still carries files was accepted")
+	}
+	withArtifacts := entry
+	withArtifacts.Artifacts = []protocol.ArtifactSet{{
+		Format: "gguf", Files: files,
+	}}
+	if err := Validate(
+		Document{Version: 1, Models: []protocol.ModelEntry{withArtifacts}},
+	); err == nil {
+		t.Fatal("an entry that still carries artifact sets was accepted")
+	}
 
-func TestValidateArtifactsOnlyEntry(t *testing.T) {
-	p := proposal()
-	doc := Document{
-		Version: 1,
-		Models: []protocol.ModelEntry{
-			{
-				ID: p.Model, Quant: p.Quant, Context: p.Context,
-				Price:   protocol.Price{InPer1k: 2, OutPer1k: 4},
-				TierMin: "t2",
-				Artifacts: []protocol.ArtifactSet{
-					{Format: p.Container, Files: p.Files},
-				},
-			},
-		},
-	}
-	if err := Validate(doc); err != nil {
-		t.Fatalf("artifacts-only entry refused: %v", err)
-	}
-}
-
-// TestValidateDeclaredEntry pins the appliance lane (#481): a
-// file-less entry — no top-level files, no artifact set — is a
-// declared entry. It claims no bytes. The rung alone is its claim.
-func TestValidateDeclaredEntry(t *testing.T) {
-	doc := Document{
-		Version: 1,
-		Models: []protocol.ModelEntry{
-			{
-				ID: "appliance-model", Quant: "q4_k_m", Context: 32768,
-				Price:   protocol.Price{InPer1k: 2, OutPer1k: 4},
-				TierMin: "t2",
-			},
-		},
-	}
-	if err := Validate(doc); err != nil {
-		t.Fatalf("a declared (file-less) entry refused: %v", err)
+	// The byte-free shape — the only one the new hall signs —
+	// validates.
+	if err := Validate(
+		Document{Version: 1, Models: []protocol.ModelEntry{entry}},
+	); err != nil {
+		t.Fatalf("a byte-free entry refused: %v", err)
 	}
 }
 
@@ -73,30 +63,12 @@ func TestDraftEntry(t *testing.T) {
 		t.Fatalf("the draft invented bytes: %+v", e)
 	}
 	if e.Rates != nil || e.Challenge != nil ||
-		e.AssuranceMin != "" || e.MaxOutputTokens != 0 || e.Reasoning {
+		e.MaxOutputTokens != 0 || e.Reasoning {
 		t.Fatalf("draft invented founder-file material: %+v", e)
 	}
 
 	doc := Document{Version: 7, Models: []protocol.ModelEntry{e}}
 	if err := Validate(doc); err != nil {
 		t.Fatalf("drafted entry does not validate: %v", err)
-	}
-}
-
-func TestValidateSharedShardRules(t *testing.T) {
-	if err := ValidShardName("../escape.gguf"); err == nil {
-		t.Fatal("a path separator passed the shard-name rule")
-	}
-	if err := protocol.ValidateShardName("../escape.gguf"); err == nil {
-		t.Fatal("protocol's rule disagrees with catalog's")
-	}
-	if !IsSha256Hex(strings.Repeat("a", 64)) {
-		t.Fatal("a 64-hex digest failed IsSha256Hex")
-	}
-	if !protocol.IsSha256(strings.Repeat("a", 64)) {
-		t.Fatal("protocol's hash rule disagrees with catalog's")
-	}
-	if IsSha256Hex(strings.Repeat("a", 63) + "g") {
-		t.Fatal("a non-hex digest passed IsSha256Hex")
 	}
 }

@@ -46,7 +46,7 @@ func (s *Supervisor) benchmark(ctx context.Context) {
 			// generation on the member's GPU is real work, and the rate
 			// of a model that may not serve measures nothing the
 			// guildhall may route against.
-			if _, _, ok := s.cfg.Verifier.Verified(m.ID); !ok {
+			if !s.cfg.Verifier.Verified(m.ID) {
 				continue
 			}
 			rate, err := s.benchmarkModel(ctx, ep.baseURL, m)

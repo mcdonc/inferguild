@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/mcdonc/inferguild/guild/internal/verify"
-	"github.com/mcdonc/inferguild/protocol"
 )
 
 // safeBuffer is a bytes.Buffer ordered by a mutex. The store's
@@ -92,7 +91,7 @@ func TestWordChecksArms(t *testing.T) {
 	var buf safeBuffer
 	store := wordStore(t, f, verify.ModelLoc{Quant: "q8_0"}, &buf)
 	acceptAndVerify(t, store, f)
-	if _, _, ok := store.Verified("mock-8b-q4"); ok {
+	if store.Verified("mock-8b-q4") {
 		t.Error("a config quant contradicting the entry verified")
 	}
 	refusalsNamed(t, &buf, "q8_0", "q4_0")
@@ -101,7 +100,7 @@ func TestWordChecksArms(t *testing.T) {
 	var buf2 safeBuffer
 	store = wordStore(t, f, verify.ModelLoc{Context: 4096}, &buf2)
 	acceptAndVerify(t, store, f)
-	if _, _, ok := store.Verified("mock-8b-q4"); ok {
+	if store.Verified("mock-8b-q4") {
 		t.Error("a config context smaller than the entry verified")
 	}
 	refusalsNamed(t, &buf2, "4096", "8192")
@@ -109,7 +108,7 @@ func TestWordChecksArms(t *testing.T) {
 	var buf3 safeBuffer
 	store = wordStore(t, f, verify.ModelLoc{Context: 16384}, &buf3)
 	acceptAndVerify(t, store, f)
-	if _, _, ok := store.Verified("mock-8b-q4"); ok {
+	if store.Verified("mock-8b-q4") {
 		t.Error("a config context larger than the entry verified")
 	}
 	refusalsNamed(t, &buf3, "16384", "8192")
@@ -122,14 +121,8 @@ func TestWordChecksArms(t *testing.T) {
 		&safeBuffer{},
 	)
 	acceptAndVerify(t, store, f)
-	digest, assurance, ok := store.Verified("mock-8b-q4")
-	if !ok || assurance != protocol.AssuranceDeclared || digest != "" {
-		t.Errorf(
-			"matching words: ok=%v assurance=%q digest=%q, want the declared rung",
-			ok,
-			assurance,
-			digest,
-		)
+	if !store.Verified("mock-8b-q4") {
+		t.Error("matching words: the model did not verify")
 	}
 
 	// A case-variant of the entry's quant agrees.
@@ -140,19 +133,14 @@ func TestWordChecksArms(t *testing.T) {
 		&safeBuffer{},
 	)
 	acceptAndVerify(t, store, f)
-	if _, _, ok := store.Verified("mock-8b-q4"); !ok {
+	if !store.Verified("mock-8b-q4") {
 		t.Error("a case-variant of the entry's quant refused")
 	}
 
 	// Absent words claim nothing; the entry's word governs alone.
 	store = wordStore(t, f, verify.ModelLoc{}, &safeBuffer{})
 	acceptAndVerify(t, store, f)
-	if _, assurance, ok := store.Verified("mock-8b-q4"); !ok ||
-		assurance != protocol.AssuranceDeclared {
-		t.Errorf(
-			"absent words: assurance=%q ok=%v, want the declared rung",
-			assurance,
-			ok,
-		)
+	if !store.Verified("mock-8b-q4") {
+		t.Error("absent words: the model did not verify")
 	}
 }

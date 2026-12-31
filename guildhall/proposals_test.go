@@ -23,14 +23,6 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-func hexOf(c byte) string {
-	b := make([]byte, 64)
-	for i := range b {
-		b[i] = c
-	}
-	return string(b)
-}
-
 type surface struct {
 	led     *ledger.Store
 	cat     *catalog.Service
@@ -55,23 +47,11 @@ func newSurface(t *testing.T) *surface {
 				ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
 				Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 				TierMin: "t1",
-				Files: []protocol.ModelFile{{
-					Name: "mock-8b-q4.gguf", SHA256: hexOf('a'), Bytes: 124,
-					URL: "http://127.0.0.1:8080/w/mock-8b-q4.gguf",
-				}},
 			},
 			{
 				ID: "glm-4.7-flash", Quant: "q3_k_xl", Context: 131072,
 				Price:   protocol.Price{InPer1k: 3, OutPer1k: 6},
 				TierMin: "t2",
-				Artifacts: []protocol.ArtifactSet{{
-					Format: "gguf",
-					Files: []protocol.ModelFile{{
-						Name:   "glm-4.7-flash.gguf",
-						SHA256: hexOf('b'),
-						Bytes:  200,
-					}},
-				}},
 			},
 		},
 	}
@@ -454,20 +434,16 @@ func TestDenyPins(t *testing.T) {
 func TestIntakeAttributes(t *testing.T) {
 	ctx := context.Background()
 	s := newSurface(t)
-	// An old daemon's measured shape still rides a legal wire frame
-	// until the wire sub-issue; the hall queues its bytes dropped
-	// and its facts read (#540).
+	// The frame carries the declared facts only (#541): the wire
+	// sub-issue removed the byte contract, and the row writes the
+	// empty shape on its own.
 	p := &protocol.ModelPropose{
 		Model:       "qwen3-14b-q4",
-		Container:   "gguf",
 		Quant:       "q4_k_m",
 		Context:     32768,
 		Engine:      "llama.cpp",
 		Params:      14000000000,
 		VRAMTotalMB: 24576,
-		Files: []protocol.ModelFile{{
-			Name: "qwen3-14b-q4.gguf", SHA256: hexOf('c'), Bytes: 1000,
-		}},
 	}
 	// The intake hands off to its own goroutine (the read-loop
 	// contract), so the tests wait out the drain.

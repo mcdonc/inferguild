@@ -178,11 +178,11 @@ func runReal(cfg *laneConfig, log *slog.Logger) error {
 		return err
 	}
 
-	// The trust path is real too: a fresh guild key, a signed catalog
-	// naming the smoke model's true digest, and the verifier the
+	// The trust path is real too: a fresh guild key, a signed
+	// catalog naming the smoke model, and the verifier the
 	// supervisor gates every spawn on — no lane shortcuts into an
 	// unverified load.
-	g, err := mintGuild(cfg.identity, cfg.modelID, cfg.model)
+	g, err := mintGuild(cfg.identity, cfg.modelID)
 	if err != nil {
 		return err
 	}
