@@ -741,7 +741,11 @@ func entryByID(doc catalog.Document, id string) *protocol.ModelEntry {
 // drives. The tier is the smallest class whose band holds the
 // total. A high-precision quant label climbs one class, as it
 // always has — the q8 and floating-point families carry a fat KV
-// and activation footprint on top of their heavier weights.
+// and activation footprint on top of their heavier weights. The
+// climb is a footprint policy, not a weights read: it fires on
+// every fp label including the 4-bit ones, whose light weights
+// understate the box's real footprint most, so the headroom
+// matters more there, not less.
 //
 // The price reads the tier table's own column (the out half at
 // twice the in half, scaled by the class), doubled for the
@@ -775,10 +779,9 @@ func SuggestTierPrice(
 // hold the fat-KV shapes a parameter count cannot see. At the
 // DESIGN anchor's shape, a 14B-q4 at a 32k window, it adds 8 GiB
 // of cache to the 7 GiB the declared params read; that 15 GiB
-// need lands at t2's ceiling, one class under the anchor's old
-// t3 — the measured-file weights read carried more than the
-// params read does, and the founder's override stays the fine
-// placement.
+// need lands inside t2, one class under the anchor's old t3 — the
+// measured-file weights read carried more than the params read
+// does, and the founder's override stays the fine placement.
 const kvAllowanceBytesPerToken = 262144 // 0.25 MiB per context token
 
 // The derivation's input bounds. The wire's validation asks only

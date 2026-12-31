@@ -662,7 +662,7 @@ func TestSuggestTierPrice(t *testing.T) {
 	}
 
 	// A 20B-mxfp4 at 32k: the fp4 family reads 4 bits, so the
-	// weights are 10 GiB and the 16 GiB total lands in t3 — the
+	// weights are 10 GiB and the 17.3 GiB total lands in t3 — the
 	// high-precision climb lifts it to t4 at t3's column doubled.
 	tier, price = SuggestTierPrice("mxfp4", 32768, 20000000000, 0)
 	if tier != "t4" || price.InPer1k != 6 || price.OutPer1k != 12 {
