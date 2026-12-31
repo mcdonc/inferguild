@@ -180,14 +180,6 @@ func routeAndBill(
 	return waitEntries(t, led, 1)[0], row
 }
 
-// assertBasePrice pins the pricing half of the serving claim: the
-// spend must price the entry's base rate. The catalog carries a
-// challenge override ({3,6} against base {1,2}), so the guard
-// demands a payload the two rates cannot round onto one groat — at
-// this test's original 8-prompt/3-output magnitude both rates
-// billed 1 groat and the pin passed through the exact regression it
-// exists to catch.
-
 // TestLegacyDaemonServesOnNewHall pins the transition's serving half
 // (#536, #542): an old daemon's advertisement — the retired
 // hash-verified word and a digest, on the raw wire — lands on a new
