@@ -953,7 +953,15 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
-<li>The cosign doorbell (#517): a draft that enters the
+<li>
+<p>The <code>params</code> engine-config field and the <code>--params</code> intake flag
+  (#539): the model's parameter count, a proposal's declared fact
+  the hall's tier suggestion reads once the hall side lands
+  (#540). Zero is the honest unstated value; a negative count
+  refuses at load and at intake.</p>
+</li>
+<li>
+<p>The cosign doorbell (#517): a draft that enters the
   pending-cosign queue mails every member eligible to cosign it.
   The mail carries the invitation's id, sponsor, invitee,
   mailbox, and reason, and the <code>guild invite show</code> and
@@ -962,7 +970,8 @@ tagged <code>vX.Y.Z</code>.</p>
   the sponsor excluded, and the founder on the same rule. The
   mail goes over the notify transport (#121's flags). Mail off
   or a failed send never fails the draft, and <code>guild invite pending</code> stays the fallback. A founder's self-executing draft
-  sends nothing.</li>
+  sends nothing.</p>
+</li>
 <li>The docs link in the invite mail and the foyer (#513): the mail
   points invitees at the published docs, and the foyer front page
   links them too. The URL is one fixed address for every hall, not
@@ -1010,6 +1019,21 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
+<li>The daemon's proposal lane is one lane of declared facts (#539):
+  a proposal carries model id, quant, context, parameter count,
+  and the serving box's VRAM — the declared gpu's value (#481),
+  or the OS probe's measurement for a local member. Nothing is
+  measured or hashed; the <code>hash-verified</code> rung's daemon machinery
+  is gone and every model answers the declared rung with an empty
+  digest (#536's collapse, wire half in #541). An engine config
+  naming <code>container</code>, <code>path</code>, or <code>file</code> refuses at load.</li>
+<li><code>guild attach</code> and <code>setup write</code> take the merged intake — id,
+  quant, context, params, the gpu declaration, the url, the
+  identity — and <code>setup locate</code> and <code>setup check</code> are gone; their
+  purpose was hash-lane intake. The gpu declaration is optional
+  for every config: a local member's OS probe labels the node,
+  and a member pointing at a remote box without declaring the
+  serving box's gpu is warned at intake.</li>
 <li>Every guildhall page shares one visual language (#501). The
   stylesheet in <code>internal/web</code> holds the palette in CSS custom
   properties, with a dark scheme under <code>prefers-color-scheme</code>.
