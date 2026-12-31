@@ -243,7 +243,7 @@ func TestStoreRefusesADeadContext(t *testing.T) {
 			return err
 		}},
 		{"propose model", func() error {
-			_, err := s.ProposeModel(dead, "brin", "n_1", validWidePropose(),
+			_, _, err := s.ProposeModel(dead, "brin", "n_1", validWidePropose(),
 				wideNow)
 			return err
 		}},

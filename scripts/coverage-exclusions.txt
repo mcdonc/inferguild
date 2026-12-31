@@ -47,6 +47,9 @@ internal/ledger/ledger.go:/count members:/
 # The proposals' files are plain structs of strings and ints; their
 # json.Marshal cannot fail.
 internal/ledger/proposals.go:/ledger: encode files:/
+# The written row's files JSON is the encode above's own bytes read
+# back through the same plain struct — the round trip cannot fail.
+internal/ledger/proposals.go:/written, err := proposalOf\(row\)/
 # A fresh snapshot name under a stat-able directory answers only
 # exists or not; the nanosecond-stamped name leaves no other stat
 # error to report.

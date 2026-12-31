@@ -111,7 +111,7 @@ func seedWide(t *testing.T) *Store {
 	if err := s.Elevate(ctx, "brin", "seed"); err != nil {
 		t.Fatalf("Elevate: %v", err)
 	}
-	if _, err := s.ProposeModel(ctx, "brin", "n_1", &protocol.ModelPropose{
+	if _, _, err := s.ProposeModel(ctx, "brin", "n_1", &protocol.ModelPropose{
 		Model:     "wide-8b-q4",
 		Container: "gguf",
 		Quant:     "q4_k_m",

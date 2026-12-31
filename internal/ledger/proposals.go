@@ -99,18 +99,32 @@ func proposalOf(r queries.ModelProposal) (ModelProposal, error) {
 // place — the corrected path, the re-measured set; a decided row is
 // never touched, and a second draft after a decision opens fresh.
 // now stamps the row.
+//
+// It answers the row it wrote and the row it replaced: the open
+// draft this write overwrote, or nil when the write opened the
+// draft fresh. The read of the standing row happens under the same
+// write lock as the upsert, so the replaced row is exactly the row
+// the upsert overwrites — no decision or rival re-send lands
+// between the two. The intake gates the founder's notice on the
+// pair (#523): a re-send that replaced an identical standing draft
+// is the member's same word arriving again, not a new draft to
+// hear about.
 func (s *Store) ProposeModel(
 	ctx context.Context,
 	member, node string,
 	p *protocol.ModelPropose,
 	now time.Time,
-) (ModelProposal, error) {
+) (ModelProposal, *ModelProposal, error) {
 	b, err := json.Marshal(p.Files)
 	if err != nil {
-		return ModelProposal{}, fmt.Errorf("ledger: encode files: %w", err)
+		return ModelProposal{}, nil, fmt.Errorf("ledger: encode files: %w", err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	standing, err := s.PendingProposal(ctx, member, p.Model)
+	if err != nil {
+		return ModelProposal{}, nil, err
+	}
 	row, err := s.q.ProposeModel(ctx,
 		queries.ProposeModelParams{
 			Member:     member,
@@ -125,9 +139,13 @@ func (s *Store) ProposeModel(
 		},
 	)
 	if err != nil {
-		return ModelProposal{}, fmt.Errorf("ledger: propose model: %w", err)
+		return ModelProposal{}, nil, fmt.Errorf("ledger: propose model: %w", err)
 	}
-	return proposalOf(row)
+	written, err := proposalOf(row)
+	if err != nil {
+		return ModelProposal{}, nil, err
+	}
+	return written, standing, nil
 }
 
 // PendingProposal returns one open draft. nil, nil: the member+model
