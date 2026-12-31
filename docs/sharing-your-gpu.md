@@ -100,8 +100,8 @@ Then attach with the four facts.
 
 ## Appliance boxes
 
-Not every box lets you install software. An Olares One serves
-models through an OpenAI-compatible endpoint. It is managed only
+Not every box can run the `guild` software. For instance, an Olares One
+serves models through an OpenAI-compatible endpoint. It is managed only
 through its web UI. You cannot install the daemon on it.
 
 The daemon does not need to live on the box. Run it on another
@@ -109,15 +109,23 @@ machine that can reach the box. A laptop or a Pi on the same
 network will do. Point `--engine-url` at the box. The box stays
 untouched.
 
+The example points at `toaster.local`, the mDNS name the box advertises
+on your network. Plain DNS cannot resolve such names. The
+daemon asks the mDNS group for it (#522) before the name server, and
+connects to the address the box answers from.
+
 Attach the box's models without `--path` and `--container`. There
 are no local weights to hash. The club takes the box's word that it
 serves the model.
 
 ```bash
 guild attach \
-  --engine-url http://box.local:8080 --model qwen3-32b \
-  --quant q4_k_m --context 32768 \
-  --gpu-name "Radeon 780M" --gpu-backend vulkan \
+  --engine-url http://toaster.local:8080 \
+  --model qwen3-32b \
+  --quant q4_k_m \
+  --context 32768 \
+  --gpu-name "Radeon 780M" \
+  --gpu-backend vulkan \
   --gpu-memory-model unified \
   --hall https://guildhall.example
 ```
