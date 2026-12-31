@@ -346,7 +346,7 @@ func runDaemon(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		// outcome — dropped, kept, or failed — as one line.
 		DropModel: func(model string) (bool, string, error) {
 			return removeModelFromEngineConfig(
-				opts.enginePath, model,
+				opts.enginePath, model, log,
 			)
 		},
 		// The session consults the authority twice (#22): the

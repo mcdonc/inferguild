@@ -327,7 +327,8 @@ func TestLoadEngineConfigStripsLanes(t *testing.T) {
 	}
 	line := logBuf.String()
 	for _, want := range []string{
-		"names container", "names path", "names file", "no longer hashes",
+		`names container \"rad\"`, `names path \"/w\"`,
+		`names file \"m.gguf\"`, "no longer hashes",
 	} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("the warning log lacks %q:\n%s", want, line)

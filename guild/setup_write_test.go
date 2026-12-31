@@ -707,7 +707,7 @@ func readModelIDs(t *testing.T, cfgPath string) []string {
 // the model and keeps the rest, and the file still boots.
 func TestRemoveModelDropsIt(t *testing.T) {
 	cfgPath := removeModelFixture(t)
-	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "m1")
+	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "m1", nil)
 	if err != nil {
 		t.Fatalf("drop: %v", err)
 	}
@@ -732,7 +732,7 @@ func TestRemoveModelDropsIt(t *testing.T) {
 // an error — the directive found nothing to drop.
 func TestRemoveModelAbsentIsANoOp(t *testing.T) {
 	cfgPath := removeModelFixture(t)
-	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "nope")
+	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "nope", nil)
 	if err != nil {
 		t.Fatalf("drop: %v", err)
 	}
@@ -762,7 +762,7 @@ func TestRemoveModelLastStays(t *testing.T) {
 }`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "only")
+	dropped, reason, err := removeModelFromEngineConfig(cfgPath, "only", nil)
 	if err != nil {
 		t.Fatalf("drop: %v", err)
 	}

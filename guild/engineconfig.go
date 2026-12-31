@@ -470,12 +470,12 @@ func (f engineFile) urlMode() bool {
 
 // checkLanes refuses the hash lane's leftover fields (#539): the
 // daemon never hashes again, so a config naming container, path, or
-// file claims nothing. The serve path strips them with a warning
-// before this runs (#566); this refusal is the write path's hand —
-// setup write's boot-path validation still routes through it, and a
-// config it refuses is one the operator edits by hand, the fix named
-// in the refusal. The declared facts — quant, context, params — are
-// the whole claim.
+// file claims nothing. The serve path strips them with a warning,
+// and the delist write strips them too, before this runs (#566);
+// this refusal is setup write's hand — its boot-path validation
+// still routes through it, and a config it refuses is one the
+// operator edits by hand, the fix named in the refusal. The declared
+// facts — quant, context, params — are the whole claim.
 func checkLanes(m engine.ModelSpec, path string) error {
 	switch {
 	case m.Container != "":
@@ -677,6 +677,12 @@ func proposalEngineFamily(identity string) string {
 // Rates, so the config loses it and a restart does not re-propose it.
 // It reports whether the model left, and when it did not, why.
 //
+// The hash lane's retired fields are stripped with a warning before
+// the write (#566): a delist is the hub's directive, and a dead field
+// on a surviving model must not fail it — the failure loop would
+// re-propose the model on the next restart. The file heals on this
+// write. A nil logger discards.
+//
 // The config is never emptied: a zero-model config is a boot refusal
 // (the daemon's own validation), so a config whose last model is the
 // delisted one keeps it — the member re-attaches a model or removes
@@ -684,12 +690,16 @@ func proposalEngineFamily(identity string) string {
 // and the boot-path validators run before it, so the config is never
 // left unbootable.
 func removeModelFromEngineConfig(
-	enginePath, model string,
+	enginePath, model string, log *slog.Logger,
 ) (dropped bool, reason string, err error) {
 	cfg, err := readOrEmptyConfig(enginePath)
 	if err != nil {
 		return false, "", err
 	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	stripLanes(cfg, enginePath, log)
 	_, idx := specFor(cfg, model)
 	if idx < 0 {
 		return false, "the config holds no such model", nil

@@ -382,6 +382,12 @@ func TestEngineConfigValidationFaults(t *testing.T) {
 	f = good()
 	f.Models[0].Context = -1
 	check(f, "negative context")
+	// A retired field alongside a negative context: the strip empties
+	// the field, so the context refusal is the one that lands (#566).
+	f = good()
+	f.Models[0].Container = "gguf"
+	f.Models[0].Context = -1
+	check(f, "negative context")
 	// A negative params.
 	f = good()
 	f.Models[0].Params = -1
