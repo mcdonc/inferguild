@@ -33,24 +33,26 @@ import (
 // signature is a bare "signal: terminated" with no FAIL line. The
 // drain is registered before any test runs and never stopped, so
 // a handler is present for the binary's whole life: the worst a
-// mistimed signal can do is fail the test that sent it.
+// mistimed signal can do is fail the test that sent it. SIGINT is
+// deliberately left undrained, so Ctrl-C still stops a hung run.
 func TestMain(m *testing.M) {
 	drain := make(chan os.Signal, 1)
 	signal.Notify(drain, syscall.SIGTERM)
 	os.Exit(m.Run())
 }
 
-// TestStraySIGTERMIsAbsorbed pins the drain's contract: a SIGTERM
-// delivered when no test holds a handler of its own must land on
-// TestMain's channel, not on the default disposition. Without the
-// drain this test kills the whole binary, so its passing is the
-// proof the class is gone.
+// TestStraySIGTERMIsAbsorbed pins the drain's contract: a
+// SIGTERM delivered while no daemon is running must land on
+// TestMain's channel, not on the default disposition. Without
+// the drain this test kills the whole binary, so its passing is
+// the proof the class is gone.
 func TestStraySIGTERMIsAbsorbed(t *testing.T) {
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	// The kernel delivers a pending signal on the next time
-	// slice; give it one before declaring survival.
+	// Surviving past the send is the assertion: without a drain
+	// the default disposition kills the process outright, well
+	// inside this window.
 	time.Sleep(200 * time.Millisecond)
 }
 

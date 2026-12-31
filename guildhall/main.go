@@ -239,15 +239,20 @@ func openNodeStore(
 
 func runServer(cfg serverCfg) int {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	// The shutdown signal is armed before anything opens (#529):
-	// a SIGTERM that lands mid-boot is buffered and answered once
-	// the serve loop reaches its select, instead of taking the
-	// default disposition on a process with no handler. The arm
-	// also precedes the listener's bind — the shutdown tests
-	// signal this PID only after the foyer answers, so serving
-	// implies the handler is already in place.
+	// The shutdown signal is armed before anything opens and
+	// stopped when runServer returns (#529). A SIGTERM that lands
+	// mid-boot is held for the serve loop's select: the boot
+	// finishes and the shutdown runs cleanly, instead of the
+	// default disposition killing the process mid-open (a boot
+	// that fails on its own returns with the signal unhandled).
+	// The arm also precedes the listener's bind — the shutdown
+	// tests signal this PID only after the foyer answers, so
+	// serving implies the handler is in place — and the return-
+	// time stop keeps a refused boot from leaving a handler
+	// registered in the test binary.
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sig)
 	// The ledger store (issue #32) opens first: every credential
 	// store lives in it (#232), and the relay, the hub, and the
 	// invitation surface all write through it — no request may
