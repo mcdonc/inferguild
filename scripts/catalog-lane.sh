@@ -2,8 +2,8 @@
 # catalog lane — the catalog's end-to-end story against the real
 # binaries: keygen, boot with --catalog/--catalog-key, catalog.update
 # on connect, the daemon's verify-before-load (signature against
-# the pinned public half, shard hashed against the manifest), a
-# chat request billed at the manifest price, and a catalog edit
+# the pinned public half, the entry's words checked), a chat
+# request billed at the manifest price, and a catalog edit
 # republished without a restart. Requires the devenv shell: the
 # Go toolchain is nix-provisioned.
 set -euo pipefail
@@ -25,9 +25,9 @@ fi
 cp dev/catalog.json "$tmp/catalog.json"
 "$tmp/mockengine" --addr 127.0.0.1:8098 --model mock-8b-q4 --parallel 2 --token-delay 25ms &>"$tmp/mockengine.log" &
 me=$!
-# The daemon's lane stub (#43): the local source stands in for the
-# manifest-URL download — the fixture weights, hashed against the
-# catalog, before the model may load or advertise.
+# The daemon's lane stub: the engine config names the model's
+# declared facts, and the catalog's word is the whole claim
+# (#536 — nothing is hashed).
 cat >"$tmp/engine.json" <<EOF
 {"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "parallel": 2, "models": [{"id": "mock-8b-q4", "quant": "q4_0", "context": 8192}]}
 EOF
@@ -38,9 +38,9 @@ for _ in $(seq 1 100); do grep -q "catalog open" "$tmp/guildhall.log" && break; 
 grep -q "catalog open: .* (version 1, 1 models" "$tmp/guildhall.log" || { echo "FAIL: no catalog-open line"; cat "$tmp/guildhall.log"; exit 1; }
 
 # 3. the daemon connects, verifies the catalog's signature against
-# the pinned public half, hashes the source file against the
-# manifest, and only then loads and advertises (the guildhall's
-# registry view carries the node). The state dir is the daemon's
+# the pinned public half and the model's words against the entry,
+# and only then loads and advertises (the guildhall's registry view
+# carries the node). The state dir is the daemon's
 # whole configuration (#252): the lane seeds all three fixtures —
 # node.json, engine.json, catalog.pub — and serve runs bare.
 mkdir -p "$tmp/state1"
@@ -88,11 +88,10 @@ done
 [ -n "$republished" ] || { echo "FAIL: the edit never republished"; cat "$tmp/guild.log" "$tmp/guildhall.log"; exit 1; }
 echo "smoke: version 2 republished to the connected node"
 
-# 6. the proposal lane (#119): a second model, container-shaped in
-# the daemon's config but absent from the catalog, is measured and
-# proposed; the founder blesses it over the operator CLI; the
-# catalog republishes; the daemon re-hashes against the signed
-# entry and serves it.
+# 6. the proposal lane (#119): a second model, declared in the
+# daemon's config but absent from the catalog, is proposed; the
+# founder blesses it over the operator CLI; the catalog republishes;
+# the daemon verifies the signed entry's words and serves it.
 cat >"$tmp/engine2.json" <<EOF
 {"identity": "mock-engine b0", "url": "http://127.0.0.1:8098", "parallel": 2, "models": [
   {"id": "mock-8b-q4",
@@ -101,8 +100,6 @@ cat >"$tmp/engine2.json" <<EOF
    "quant": "q4_k_m", "context": 32768}
 ]}
 EOF
-mkdir -p "$tmp/weights"
-echo "proposal-fixture-weights" >"$tmp/weights/member-new-model.gguf"
 mkdir -p "$tmp/state2"
 jq -n --arg id n_dev_2 --arg tok "$(jq -r '.n_dev_2.token' dev/node-tokens.json)" \
   '{node_id: $id, token: $tok}' > "$tmp/state2/node.json"
@@ -136,8 +133,8 @@ grep -q '"catalog_version": 3' "$tmp/approve.json" \
   || { echo "FAIL: approve did not bump the version"; cat "$tmp/approve.json"; exit 1; }
 echo "smoke: the founder blessed the draft (catalog version 3)"
 
-# The watch re-signs and republishes; the second daemon re-hashes
-# its weights against the now-signed entry and serves.
+# The watch re-signs and republishes; the second daemon verifies
+# the now-signed entry's words and serves.
 blessed=""
 for _ in $(seq 1 300); do
   grep -q "catalog verified" "$tmp/daemon2.log" && blessed=1 && break
@@ -151,7 +148,8 @@ import os
 p = sys.argv[1]
 d = json.load(open(p))
 assert any(m["id"] == "member-new-model" for m in d["models"]), d
-assert d["models"][-1]["artifacts"], "the blessed entry carries its measured set"
+assert not d["models"][-1].get("files"), "the blessed entry carries no manifest"
+assert not d["models"][-1].get("artifacts"), "the blessed entry carries no artifact set"
 EOF
 echo "smoke: the blessed entry re-signed, republished, and verified on the node"
 

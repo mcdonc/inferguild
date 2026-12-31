@@ -5,14 +5,12 @@ import (
 	"testing"
 
 	"github.com/mcdonc/inferguild/guild/internal/verify"
-	"github.com/mcdonc/inferguild/protocol"
 )
 
 // TestAttachedModelVerifiesDeclared pins the attached model's gate:
-// a cataloged model whose config words agree verifies at the
-// declared rung with an empty digest — nothing was hashed, the
-// catalog's word is the whole claim (#539) — and an uncataloged
-// model never verifies.
+// a cataloged model whose config words agree verifies — nothing
+// was hashed, the catalog's word is the whole claim (#539) — and
+// an uncataloged model never verifies.
 func TestAttachedModelVerifiesDeclared(t *testing.T) {
 	f := newFixture(t)
 	store, err := verify.New(verify.Config{
@@ -31,20 +29,10 @@ func TestAttachedModelVerifiesDeclared(t *testing.T) {
 	); err != nil {
 		t.Fatalf("SetCatalog: %v", err)
 	}
-	digest, assurance, ok := store.Verified("mock-8b-q4")
-	if !ok {
+	if !store.Verified("mock-8b-q4") {
 		t.Fatal(
-			"a cataloged attached model did not verify at the declared rung",
+			"a cataloged attached model did not verify",
 		)
-	}
-	if digest != "" {
-		t.Errorf(
-			"declared verification named digest %q — want empty: nothing was hashed",
-			digest,
-		)
-	}
-	if assurance != protocol.AssuranceDeclared {
-		t.Errorf("assurance = %q, want declared", assurance)
 	}
 
 	store2, err := verify.New(verify.Config{
@@ -62,7 +50,7 @@ func TestAttachedModelVerifiesDeclared(t *testing.T) {
 	); err != nil {
 		t.Fatalf("SetCatalog: %v", err)
 	}
-	if _, _, ok := store2.Verified("not-in-catalog"); ok {
+	if store2.Verified("not-in-catalog") {
 		t.Error(
 			"an uncataloged attached model verified — the intersection gate is not " +
 				"fail-closed",

@@ -546,11 +546,9 @@ func TestE2ECapacityIsTheRealAdvertisement(t *testing.T) {
 			e2eModel,
 		)
 	}
-	if frame.Models[0].Digest != "" ||
-		frame.Models[0].Assurance != protocol.AssuranceDeclared {
+	if frame.Models[0].Assurance != protocol.AssuranceDeclared {
 		t.Errorf(
-			"model slot = (%q, %q), want an empty digest at the declared rung (#539)",
-			frame.Models[0].Digest,
+			"model slot rung = %q, want declared (#539)",
 			frame.Models[0].Assurance,
 		)
 	}

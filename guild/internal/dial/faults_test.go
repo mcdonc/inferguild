@@ -280,7 +280,7 @@ func TestProposeGoneAndLive(t *testing.T) {
 		return d2.Serving().Connected
 	})
 	if err := d2.Propose(&protocol.ModelPropose{
-		Model: "m_live", Container: "gguf",
+		Model: "m_live", Quant: "q4_0", Context: 8192, Engine: "llama.cpp",
 	}); err != nil {
 		t.Errorf("propose: %v", err)
 	}

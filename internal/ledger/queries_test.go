@@ -112,28 +112,15 @@ func seedWide(t *testing.T) *Store {
 		t.Fatalf("Elevate: %v", err)
 	}
 	if _, _, err := s.ProposeModel(ctx, "brin", "n_1", &protocol.ModelPropose{
-		Model:     "wide-8b-q4",
-		Container: "gguf",
-		Quant:     "q4_k_m",
-		Context:   4096,
-		Engine:    "llama.cpp",
-		Files: []protocol.ModelFile{{
-			Name: "wide-8b-q4.gguf", SHA256: seedSHA('w'), Bytes: 1000,
-		}},
-	}, 0, 0, wideNow); err != nil {
+		Model:   "wide-8b-q4",
+		Quant:   "q4_k_m",
+		Context: 4096,
+		Engine:  "llama.cpp",
+		Params:  8,
+	}, 8, 0, wideNow); err != nil {
 		t.Fatalf("ProposeModel: %v", err)
 	}
 	return s
-}
-
-func seedSHA(c byte) string { return string(bytesOf(c)) }
-
-func bytesOf(c byte) []byte {
-	b := make([]byte, 64)
-	for i := range b {
-		b[i] = c
-	}
-	return b
 }
 
 func TestQueriesReadThroughTheStore(t *testing.T) {

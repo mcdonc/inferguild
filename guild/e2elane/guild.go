@@ -4,9 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"log/slog"
@@ -29,34 +27,16 @@ type guild struct {
 	store    *verify.Store
 }
 
-func mintGuild(identity, modelID, modelPath string) (*guild, error) {
-	// The model's true digest: the catalog must name the file the lane
-	// was handed, or the verifier would hash a different artifact than
-	// the one the child loads.
-	sum, size, err := fileDigest(modelPath)
-	if err != nil {
-		return nil, err
-	}
+func mintGuild(identity, modelID string) (*guild, error) {
+	// The lane's catalog entry carries no bytes (#536): the entry is
+	// the declared facts only, the rung the daemon claims for the
+	// model the child loads.
 	entry := protocol.ModelEntry{
 		ID:      modelID,
 		Quant:   "smoke",
 		Context: defaultCtx,
 		Price:   protocol.Price{InPer1k: 1, OutPer1k: 1},
 		TierMin: "t1",
-		Files: []protocol.ModelFile{{
-			Name:   filepath.Base(modelPath),
-			SHA256: hex.EncodeToString(sum[:]),
-			Bytes:  size,
-			URL:    "https://lane.invalid/" + filepath.Base(modelPath),
-		}},
-		Artifacts: []protocol.ArtifactSet{{
-			Format: "gguf",
-			Files: []protocol.ModelFile{{
-				Name:   filepath.Base(modelPath),
-				SHA256: hex.EncodeToString(sum[:]),
-				Bytes:  size,
-			}},
-		}},
 	}
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -107,7 +87,7 @@ func mintGuild(identity, modelID, modelPath string) (*guild, error) {
 	); err != nil {
 		return fail(fmt.Errorf("accept catalog: %w", err))
 	}
-	if _, _, ok := store.Verified(modelID); !ok {
+	if !store.Verified(modelID) {
 		return fail(
 			fmt.Errorf("the lane's catalog did not verify %s", modelID),
 		)
@@ -231,14 +211,6 @@ func waitActive(sup *engine.Supervisor, timeout time.Duration) error {
 		state = c.State
 	}
 	return fmt.Errorf("state %q after %s", state, timeout)
-}
-
-func fileDigest(path string) ([sha256.Size]byte, int64, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return [sha256.Size]byte{}, 0, err
-	}
-	return sha256.Sum256(b), int64(len(b)), nil
 }
 
 // freePort picks a port for one child's 127.0.0.1 listen — the

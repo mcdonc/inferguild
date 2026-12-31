@@ -37,15 +37,12 @@ func truncationFrames(t *testing.T) []string {
 func fuzzProposalFrame(t *testing.T) string {
 	t.Helper()
 	b, err := Marshal(&ModelPropose{
-		Envelope:  env(TypeModelPropose, "m_prop"),
-		Model:     "mock-8b-q4",
-		Container: ContainerGGUF,
-		Quant:     "q4_0",
-		Context:   8192,
-		Engine:    "llama.cpp",
-		Files: []ModelFile{{
-			Name: "mock-8b-q4.gguf", SHA256: fuzzDigest, Bytes: 12345,
-		}},
+		Envelope: env(TypeModelPropose, "m_prop"),
+		Model:    "mock-8b-q4",
+		Quant:    "q4_0",
+		Context:  8192,
+		Engine:   "llama.cpp",
+		Params:   8,
 	})
 	if err != nil {
 		t.Fatalf("proposal: Marshal: %v", err)
@@ -270,8 +267,8 @@ func TestRoundTripEdgeValues(t *testing.T) {
 					"tiny": 5e-324, "zero": 0,
 				},
 				Models: []ModelSlot{{
-					ID: "雪花-8b", Digest: strings.Repeat("a", 64),
-					Assurance: AssuranceDeclared, SlotsFree: math.MaxInt32,
+					ID: "雪花-8b", Assurance: AssuranceDeclared,
+					SlotsFree: math.MaxInt32,
 				}},
 				Queue: QueueReport{Depth: math.MinInt32},
 			},
@@ -284,16 +281,19 @@ func TestRoundTripEdgeValues(t *testing.T) {
 				Signature:      "ed25519:" + strings.Repeat("s", 128),
 				Catalog: Catalog{Models: []ModelEntry{{
 					ID: "雪花-14b", Quant: "q4_k_m", Context: math.MaxInt32,
-					Price:     Price{InPer1k: math.MaxInt64, OutPer1k: math.MinInt64},
-					TierMin:   "t3",
-					Files:     []ModelFile{},
-					Artifacts: []ArtifactSet{{Format: ContainerSafetensors, Files: nil}},
-					Rates:     &EntryRates{Hash: &Price{InPer1k: 1, OutPer1k: 2}},
+					Price:   Price{InPer1k: math.MaxInt64, OutPer1k: math.MinInt64},
+					TierMin: "t3",
+					// Files and Artifacts stay on the struct (never
+					// populated, #536): nil is the edge that round-trips —
+					// "files":null is exactly the canonical byte an old
+					// daemon re-marshals.
+					Files:     nil,
+					Artifacts: nil,
+					Rates:     &EntryRates{Challenge: &Price{InPer1k: 1, OutPer1k: 2}},
 					Challenge: &ChallengeSpec{References: []ChallengeReference{{
 						Probe:    "p",
 						Logprobs: []float64{-math.MaxFloat64, 0, math.MaxFloat64},
 					}}},
-					AssuranceMin:    AssuranceHashVerified,
 					MaxOutputTokens: math.MaxInt32,
 					Reasoning:       true,
 				}}},
@@ -379,19 +379,14 @@ func TestRoundTripEdgeValues(t *testing.T) {
 			},
 		},
 		{
-			"model.propose edge files",
+			"model.propose edge declared facts",
 			&ModelPropose{
-				Envelope:  env(TypeModelPropose, "m"),
-				Model:     "雪花-8b",
-				Container: ContainerSafetensors,
-				Quant:     "q4_0",
-				Context:   math.MaxInt64,
-				Engine:    "llama.cpp",
-				Files: []ModelFile{{
-					Name:   "m.safetensors",
-					SHA256: strings.Repeat("F", 64),
-					Bytes:  math.MaxInt64,
-				}},
+				Envelope: env(TypeModelPropose, "m"),
+				Model:    "雪花-8b",
+				Quant:    "q4_0",
+				Context:  math.MaxInt64,
+				Engine:   "llama.cpp",
+				Params:   math.MaxInt64,
 			},
 		},
 		{
@@ -505,8 +500,8 @@ func TestVersionSkewOldClientFrames(t *testing.T) {
 		t.Fatalf("absent memory model is not discrete: %+v", c.GPU)
 	}
 	if c.Models[0].Assurance != "" ||
-		c.Models[0].EffectiveAssurance() != AssuranceHashVerified {
-		t.Fatalf("absent assurance is not hash-verified: %+v", c.Models[0])
+		c.Models[0].EffectiveAssurance() != AssuranceDeclared {
+		t.Fatalf("absent assurance is not declared: %+v", c.Models[0])
 	}
 
 	// A stream.done from before cached_prompt_tokens: the billed
@@ -549,9 +544,11 @@ func TestVersionSkewOldClientFrames(t *testing.T) {
 		t.Fatalf("blank engine identity has a build number")
 	}
 
-	// A catalog entry from before the newer signed fields: every
-	// optional half reads zero, and a slot's rung still floors at
-	// hash-verified through EffectiveAssurance.
+	// A catalog entry from before the newer signed fields: the
+	// optional halves read zero, and the retired fields (an old
+	// hall's files, the pre-collapse body) decode into the struct
+	// that still carries them — the canonical-domain pin's decode
+	// half.
 	m, err = Decode([]byte(
 		`{"v":1,"type":"catalog.update","mid":"m_4",` +
 			`"ts":"2025-01-01T00:00:00Z","catalog_version":1,` +
@@ -569,9 +566,9 @@ func TestVersionSkewOldClientFrames(t *testing.T) {
 		t.Fatalf("old catalog decoded to %T", m)
 	}
 	e := cu.Catalog.Models[0]
-	if len(e.Artifacts) != 0 || e.Rates != nil || e.Challenge != nil ||
-		e.AssuranceMin != "" || e.MaxOutputTokens != 0 || e.Reasoning {
-		t.Fatalf("newer catalog fields fabricated from an old entry: %+v", e)
+	if len(e.Files) != 1 || len(e.Artifacts) != 0 || e.Rates != nil ||
+		e.Challenge != nil || e.MaxOutputTokens != 0 || e.Reasoning {
+		t.Fatalf("old entry lost its files or gained new fields: %+v", e)
 	}
 
 	// A frame from a newer peer: v the handshake would refuse still

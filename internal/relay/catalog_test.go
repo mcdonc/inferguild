@@ -23,11 +23,7 @@ type fakeEntry struct {
 
 	hasFloor bool
 
-	digest string
-
 	rates *protocol.EntryRates
-
-	assurMin string
 
 	reasoning bool
 	maxOutput int
@@ -58,16 +54,6 @@ func (f *fakeRates) Rate(model, rung string) (protocol.Price, bool) {
 	return e.rates.Override(rung)
 }
 
-func (f *fakeRates) Advertised(model, digest string) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	e, ok := f.entries[model]
-	if !ok || e.digest == "" {
-		return false
-	}
-	return e.digest == digest
-}
-
 func (f *fakeRates) Floor(model string) (float64, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -76,16 +62,6 @@ func (f *fakeRates) Floor(model string) (float64, bool) {
 		return 0, false
 	}
 	return e.floor, true
-}
-
-func (f *fakeRates) AssuranceMin(model string) (string, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	e, ok := f.entries[model]
-	if !ok || e.assurMin == "" {
-		return "", false
-	}
-	return e.assurMin, true
 }
 
 func (f *fakeRates) Entries() []protocol.ModelEntry {
@@ -104,14 +80,6 @@ func (f *fakeRates) Entries() []protocol.ModelEntry {
 			Price: e.price, TierMin: "t3",
 			Reasoning:       e.reasoning,
 			MaxOutputTokens: e.maxOutput,
-			Files: []protocol.ModelFile{
-				{
-					Name:   "model.gguf",
-					SHA256: strings.Repeat("ab", 32),
-					Bytes:  1,
-					URL:    "https://weights",
-				},
-			},
 		})
 	}
 	return out
@@ -142,7 +110,6 @@ func TestManifestPriceBillsInOut(t *testing.T) {
 		"m-man": {
 			price:   protocol.Price{InPer1k: 600, OutPer1k: 300},
 			ceiling: 1e9,
-			digest:  "sha256:man",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -208,7 +175,6 @@ func TestManifestBandIsTheCeiling(t *testing.T) {
 		"m-man": {
 			price:   protocol.Price{InPer1k: 250, OutPer1k: 250},
 			ceiling: 1e-6,
-			digest:  "sha256:band",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -279,7 +245,6 @@ func TestUncatalogedModelIsUnroutableAndListedRoutes(t *testing.T) {
 		"m-man": {
 			price:   protocol.Price{InPer1k: 999, OutPer1k: 999},
 			ceiling: 999,
-			digest:  "sha256:man",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -297,12 +262,7 @@ func TestUncatalogedModelIsUnroutableAndListedRoutes(t *testing.T) {
 
 	n.advertiseSlots(protocol.NodeStateActive, []protocol.ModelSlot{
 		{ID: "m-q4", SlotsFree: 1, Assurance: protocol.AssuranceDeclared},
-		{
-			ID:        "m-man",
-			SlotsFree: 1,
-			Digest:    "sha256:man",
-			Assurance: protocol.AssuranceHashVerified,
-		},
+		{ID: "m-man", SlotsFree: 1, Assurance: protocol.AssuranceDeclared},
 	})
 	waitActive(t, h, "n_a")
 
@@ -349,7 +309,6 @@ func TestReloadRepricesWithoutRestart(t *testing.T) {
 		"m-man": {
 			price:   protocol.Price{InPer1k: 100, OutPer1k: 100},
 			ceiling: 1e9,
-			digest:  "sha256:reload",
 		},
 	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
@@ -403,7 +362,6 @@ func TestReloadRepricesWithoutRestart(t *testing.T) {
 		fakeEntry{
 			price:   protocol.Price{InPer1k: 300, OutPer1k: 300},
 			ceiling: 1e9,
-			digest:  "sha256:reload",
 		},
 	)
 

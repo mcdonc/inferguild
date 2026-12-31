@@ -3,9 +3,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"net/http"
@@ -453,18 +451,9 @@ func TestCatalogGateFaults(t *testing.T) {
 		t.Fatal("bad signature accepted")
 	}
 	// A good signature whose persist fails: the acceptance stands.
-	sum := sha256.Sum256([]byte("weights for mock-8b-q4"))
 	entry := protocol.ModelEntry{
 		ID: "mock-8b-q4", Quant: "q4_k_m", Context: 32768,
 		TierMin: "t3",
-		Artifacts: []protocol.ArtifactSet{{
-			Format: "gguf",
-			Files: []protocol.ModelFile{{
-				Name:   "mock-8b-q4.gguf",
-				SHA256: hex.EncodeToString(sum[:]),
-				Bytes:  8,
-			}},
-		}},
 	}
 	signed, serr := catalog.Sign(
 		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},

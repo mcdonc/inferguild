@@ -348,8 +348,8 @@ type Serving struct {
 	Models []string
 	// Rungs is each model's assurance rung, parallel to Models:
 	// the same word the capacity frame carries, read through
-	// EffectiveAssurance (a slot that claims no rung is
-	// hash-verified, §3's consumer rule). #481: the declared lane
+	// EffectiveAssurance (a slot that claims no rung reads
+	// declared, §3's consumer rule). #481: the declared lane
 	// stays visible — `guild status` prints the rung, never a
 	// silent lane change.
 	Rungs     []string

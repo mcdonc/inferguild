@@ -37,8 +37,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/mcdonc/inferguild/internal/catalog"
 )
 
 // The metadata files a release dir may hold beside the archives.
@@ -236,6 +234,28 @@ func dirFileNames(dir string) ([]string, error) {
 	return names, nil
 }
 
+// isSha256Hex reports whether s is a bare sha256 hex digest — 64
+// hex characters, case-insensitive: the word a SHA256SUMS line
+// carries before its two-space separator. A local rule, not
+// protocol's old manifest check — the manifest bytes left with the
+// hash rung (#536), and the release dir's checksums are this
+// package's own file hygiene.
+func isSha256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if ('0' <= c && c <= '9') ||
+			('a' <= c && c <= 'f') ||
+			('A' <= c && c <= 'F') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func readSums(dir string) (map[string]string, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
 	if err != nil {
@@ -256,7 +276,7 @@ func readSums(dir string) (map[string]string, error) {
 			)
 		}
 		hash, name, ok := strings.Cut(line, "  ")
-		if !ok || !catalog.IsSha256Hex(hash) || name == "" ||
+		if !ok || !isSha256Hex(hash) || name == "" ||
 			strings.Contains(name, "/") || name != filepath.Base(name) ||
 			name == "." || name == ".." || sums[name] != "" {
 			return nil, fmt.Errorf(

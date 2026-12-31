@@ -108,14 +108,19 @@ func (n *fakeNode) pump() {
 
 func (n *fakeNode) advertise(state, model string, slots int) {
 	n.advertiseSlots(state, []protocol.ModelSlot{{
-		ID: model, SlotsFree: slots, Assurance: protocol.AssuranceHashVerified,
+		ID: model, SlotsFree: slots, Assurance: protocol.AssuranceDeclared,
 	}})
 }
 
+// advertiseDigest is the legacy-shape helper: the capacity frame an
+// old daemon sends — the retired hash-verified word (and, on the
+// real wire, a digest field the decode now drops). The hub degrades
+// the word to declared in place, so every consumer reads declared.
 func (n *fakeNode) advertiseDigest(model string, slots int, digest string) {
+	_ = digest // the digest is ignored: the ad is unsigned (#536)
 	n.advertiseSlots(protocol.NodeStateActive, []protocol.ModelSlot{{
-		ID: model, SlotsFree: slots, Digest: digest,
-		Assurance: protocol.AssuranceHashVerified,
+		ID: model, SlotsFree: slots,
+		Assurance: protocol.AssuranceLegacyHashVerified,
 	}})
 }
 
@@ -131,8 +136,8 @@ func (n *fakeNode) advertiseBench(tokS float64) {
 		GPU:   protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
 		Bench: map[string]float64{"m-q4_tok_s": tokS},
 		Models: []protocol.ModelSlot{{
-			ID: "m-q4", SlotsFree: 2, Digest: "sha256:ok",
-			Assurance: protocol.AssuranceHashVerified,
+			ID: "m-q4", SlotsFree: 2,
+			Assurance: protocol.AssuranceLegacyHashVerified,
 		}},
 		Queue: protocol.QueueReport{},
 	})

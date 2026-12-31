@@ -527,9 +527,9 @@ func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 	o.assuranceFloor = fs.String(
 		"assurance-floor",
 		"declared",
-		"the moot's dispatch floor (#84): the assurance rung — declared, "+
-			"challenge-verified, hash-verified — a node's advertised model must meet "+
-			"before the relay sends it a job; declared routes every rung the ads "+
+		"the moot's dispatch floor (#84): the assurance rung — declared or "+
+			"challenge-verified — a node's advertised model must meet before "+
+			"the relay sends it a job; declared routes every rung the ads "+
 			"carry, and a requester may tighten it per request with the "+
 			"X-Guild-Assurance-Min header, never loosen it",
 	)

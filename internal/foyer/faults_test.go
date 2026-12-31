@@ -14,7 +14,7 @@ import (
 // TestPageHandlersRefusePost: every page handler answers a POST with
 // the method refusal and returns before rendering.
 func TestPageHandlersRefusePost(t *testing.T) {
-	cat, _ := fixtureCatalog(t)
+	cat := fixtureCatalog(t)
 	f := &foyer.Surface{
 		Hub: hub.New(hub.Config{}), Name: "hall", Catalog: cat,
 	}

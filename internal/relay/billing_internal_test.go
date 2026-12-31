@@ -28,10 +28,7 @@ func (c *rateCatalog) Rate(model, rung string) (protocol.Price, bool) {
 
 func (c *rateCatalog) Advertised(model, digest string) bool { return false }
 func (c *rateCatalog) Floor(model string) (float64, bool)   { return 0, false }
-func (c *rateCatalog) AssuranceMin(model string) (string, bool) {
-	return "", false
-}
-func (c *rateCatalog) Entries() []protocol.ModelEntry { return nil }
+func (c *rateCatalog) Entries() []protocol.ModelEntry       { return nil }
 
 func TestPriceForServesTheRungsRate(t *testing.T) {
 	b := &Billing{RateDefault: 7, Catalog: &rateCatalog{
@@ -47,7 +44,7 @@ func TestPriceForServesTheRungsRate(t *testing.T) {
 		{"m-q4", protocol.AssuranceDeclared, protocol.Price{InPer1k: 1, OutPer1k: 2}},
 		{"m-q4", protocol.AssuranceChallengeVerified,
 			protocol.Price{InPer1k: 3, OutPer1k: 6}},
-		{"m-q4", protocol.AssuranceHashVerified,
+		{"m-q4", protocol.AssuranceLegacyHashVerified,
 			protocol.Price{InPer1k: 1, OutPer1k: 2}},
 		{"m-q4", "", protocol.Price{InPer1k: 1, OutPer1k: 2}},
 		{"m-q4", "whatever", protocol.Price{InPer1k: 1, OutPer1k: 2}},
@@ -67,21 +64,25 @@ func TestPriceForServesTheRungsRate(t *testing.T) {
 }
 
 func TestWorstIsPerHalf(t *testing.T) {
+	// The challenge rung's override is the only one the worst case
+	// reads (#536): the hash rung's per-rung pricing went with the
+	// rung, and a map entry under the retired word is simply another
+	// key no lookup names.
 	b := &Billing{RateDefault: 1, Catalog: &rateCatalog{
 		price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 		rates: map[string]protocol.Price{
 			protocol.AssuranceChallengeVerified: {InPer1k: 5, OutPer1k: 3},
-			protocol.AssuranceHashVerified:      {InPer1k: 2, OutPer1k: 9},
 		},
 	}}
-	if got := b.worst("m-q4"); got != (protocol.Price{InPer1k: 5, OutPer1k: 9}) {
-		t.Fatalf("worst = %+v, want {5 9}", got)
+	if got := b.worst("m-q4"); got != (protocol.Price{InPer1k: 5, OutPer1k: 3}) {
+		t.Fatalf("worst = %+v, want {5 3}", got)
 	}
 
 	req := protocol.ChatRequest{MaxTokens: intp(3000)}
-	if got := b.estimate("m-q4", req); got != 27 {
+	if got := b.estimate("m-q4", req); got != 9 {
 		t.Fatalf(
-			"estimate = %d, want 27 (3,000 tokens at the worst out-per-K)",
+			"estimate = %d, want 9 (3,000 tokens at the challenge override's "+
+				"out-per-K)",
 			got,
 		)
 	}

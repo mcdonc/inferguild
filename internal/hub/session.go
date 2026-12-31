@@ -353,29 +353,32 @@ func duplicateModelSlots(c *protocol.Capacity) error {
 }
 
 func (s *session) capacityRungsValid(m *protocol.Capacity) bool {
-	for _, ms := range m.Models {
-		if !validAssurance(ms.Assurance) {
-			s.sendError(
-				protocol.CodeBadMessage,
-				"capacity models[].assurance must be hash-verified, challenge-verified,"+
-					" or declared",
-			)
-			return false
-		}
-		if ms.Assurance == protocol.AssuranceChallengeVerified {
+	for i := range m.Models {
+		ms := &m.Models[i]
+		switch ms.Assurance {
+		case protocol.AssuranceDeclared:
+			// The rung every attached model claims (#536).
+		case "", protocol.AssuranceLegacyHashVerified:
+			// The ladder collapsed to two rungs (#536): the wire's
+			// absent (the N−1 rule read it as the retired hash rung)
+			// and the legacy hash-verified word itself both degrade
+			// to declared in place — the digest a legacy frame also
+			// carried is ignored at decode (the ad is unsigned), and
+			// refusing the word would take an old node's models
+			// dark. The rewrite is what the registry stores, so the
+			// relay and every other consumer read declared.
+			ms.Assurance = protocol.AssuranceDeclared
+		case protocol.AssuranceChallengeVerified:
 			s.sendError(
 				protocol.CodeBadMessage,
 				"capacity models[].assurance challenge-verified is the guildhall's "+
 					"verdict to mint (§9) — a node never sends it",
 			)
 			return false
-		}
-		if ms.Assurance == "" {
+		default:
 			s.sendError(
 				protocol.CodeBadMessage,
-				"capacity models[].assurance is required — absent reads "+
-					"hash-verified, and only a node's own container hash backs that "+
-					"claim",
+				"capacity models[].assurance must be declared or challenge-verified",
 			)
 			return false
 		}
@@ -398,10 +401,6 @@ func validMemoryModel(m string) bool {
 
 func validEngineMode(m string) bool {
 	return m == "" || m == protocol.EngineModeAttached
-}
-
-func validAssurance(a string) bool {
-	return a == "" || protocol.AssuranceRank(a) >= 0
 }
 
 func (s *session) pingLoop() {

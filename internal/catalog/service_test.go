@@ -3,19 +3,15 @@ package catalog_test
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
-	"github.com/mcdonc/inferguild/protocol"
 )
 
 func openFixture(t *testing.T, v int) (*catalog.Service, string, []byte) {
@@ -74,10 +70,8 @@ func TestSnapshotIsACopy(t *testing.T) {
 	s, _, _ := openFixture(t, 1)
 	_, cat, _ := s.Snapshot()
 	cat.Models[0].Price.OutPer1k = 999
-	cat.Models[0].Files[0].SHA256 = "tampered"
 	_, cat2, _ := s.Snapshot()
-	if cat2.Models[0].Price.OutPer1k != 2 ||
-		cat2.Models[0].Files[0].SHA256 == "tampered" {
+	if cat2.Models[0].Price.OutPer1k != 2 {
 		t.Fatalf(
 			"a Snapshot caller's writes reached the published catalog: %+v",
 			cat2.Models[0],
@@ -160,35 +154,6 @@ func TestFloorAnswersTheSeam(t *testing.T) {
 	}
 	if _, ok := s.Floor("not-in-catalog"); ok {
 		t.Fatal("an unlisted model answered the floor seam")
-	}
-}
-
-func TestAssuranceMinAnswersTheSeam(t *testing.T) {
-	s, path, _ := openFixture(t, 1)
-	if rung, ok := s.AssuranceMin("mock-8b-q4"); ok || rung != "" {
-		t.Fatalf(
-			"an entry with no minimum answered the seam: (%q, %v)",
-			rung,
-			ok,
-		)
-	}
-	if _, ok := s.AssuranceMin("not-in-catalog"); ok {
-		t.Fatal("an unlisted model answered the assurance-min seam")
-	}
-
-	d := fixtureDoc(2)
-	d.Models[0].AssuranceMin = protocol.AssuranceHashVerified
-	writeDoc(t, path, d)
-	if _, err := s.Reload(); err != nil {
-		t.Fatalf("reload: %v", err)
-	}
-	rung, ok := s.AssuranceMin("mock-8b-q4")
-	if !ok || rung != protocol.AssuranceHashVerified {
-		t.Fatalf(
-			"rung = (%q, %v), want (hash-verified, true)",
-			rung,
-			ok,
-		)
 	}
 }
 
@@ -289,12 +254,12 @@ func TestRunWatchesTheFile(t *testing.T) {
 	go s.Run(ctx)
 
 	// The write happens after Run is polling; a same-instant mtime
-	// is fine — Reload reads the file, not the stat alone. The URL
-	// grows too, so the size half of the stat check moves even on a
-	// filesystem with coarse mtime granularity.
+	// is fine — Reload reads the file, not the stat alone. The
+	// context window grows too, so the size half of the stat check
+	// moves even on a filesystem with coarse mtime granularity.
 	time.Sleep(10 * time.Millisecond)
 	d := fixtureDoc(2)
-	d.Models[0].Files[0].URL += "-v2"
+	d.Models[0].Context += 1
 	writeDoc(t, path, d)
 
 	select {
@@ -376,107 +341,4 @@ func parsePub(t *testing.T, pemBytes []byte) ed25519.PublicKey {
 		t.Fatalf("public key is %T, want ed25519", pub)
 	}
 	return ed
-}
-
-func TestManifestDigestAndAdvertised(t *testing.T) {
-	s, _, _ := openFixture(t, 1)
-
-	d, ok := catalog.ManifestDigest(
-		&protocol.ModelEntry{Files: []protocol.ModelFile{{
-			Name: "mock-8b-q4.gguf", SHA256: strings.Repeat("9f2c", 16), Bytes: 1048576,
-		}}},
-	)
-	if !ok {
-		t.Fatal("a filed entry has no digest")
-	}
-	h := sha256.Sum256(
-		[]byte(
-			"mock-8b-q4.gguf\x00" + strings.Repeat(
-				"9f2c",
-				16,
-			) + "\x001048576\n",
-		),
-	)
-	if want := "sha256:" + hex.EncodeToString(h[:]); d != want {
-		t.Fatalf("digest = %q, want %q", d, want)
-	}
-	if _, ok := catalog.ManifestDigest(&protocol.ModelEntry{}); ok {
-		t.Fatal("a file-less entry has a digest")
-	}
-
-	if !s.Advertised("mock-8b-q4", d) {
-		t.Fatal("the manifest's own digest does not attest")
-	}
-	if !s.Advertised("mock-8b-q4", strings.ToUpper(d)) {
-		t.Fatal("digest case is significant — the wire is case-insensitive hex")
-	}
-	if s.Advertised("mock-8b-q4", "sha256:"+strings.Repeat("0", 64)) {
-		t.Fatal("a foreign digest attested")
-	}
-	if s.Advertised("not-in-catalog", d) {
-		t.Fatal("an unlisted model attested")
-	}
-	if s.Advertised("", "") {
-		t.Fatal("an empty model attested")
-	}
-}
-
-func TestAdvertisedAcrossArtifacts(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "catalog.json")
-	keyPath := filepath.Join(dir, "key.pem")
-	doc := fixtureDoc(1)
-	doc.Models[0].Artifacts = []protocol.ArtifactSet{
-		{Format: "safetensors", Files: []protocol.ModelFile{
-			{
-				Name:   "model.safetensors.index.json",
-				SHA256: strings.Repeat("11", 32),
-				Bytes:  1024,
-			},
-			{
-				Name:   "model-00001-of-00002.safetensors",
-				SHA256: strings.Repeat("22", 32),
-				Bytes:  4 << 30,
-			},
-		}},
-		{Format: "rad", Files: []protocol.ModelFile{
-			{
-				Name:   "mock-8b-q4.rad",
-				SHA256: strings.Repeat("44", 32),
-				Bytes:  5 << 30,
-			},
-		}},
-	}
-	b, err := json.Marshal(doc)
-	if err != nil {
-		t.Fatalf("marshal catalog: %v", err)
-	}
-	if err := os.WriteFile(path, b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := catalog.GenerateKey(keyPath); err != nil {
-		t.Fatal(err)
-	}
-	s, err := catalog.Open(catalog.Config{Path: path, KeyPath: keyPath})
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-
-	for _, c := range []struct {
-		what  string
-		files []protocol.ModelFile
-	}{{"the guild-built files set", doc.Models[0].Files},
-		{"the safetensors set", doc.Models[0].Artifacts[0].Files},
-		{"the .rad container", doc.Models[0].Artifacts[1].Files}} {
-		d, ok := catalog.FilesDigest(c.files)
-		if !ok {
-			t.Fatalf("%s: no digest", c.what)
-		}
-		if !s.Advertised("mock-8b-q4", d) {
-			t.Errorf("the %s's digest does not attest", c.what)
-		}
-	}
-	if s.Advertised("mock-8b-q4", "sha256:"+strings.Repeat("7", 64)) {
-		t.Fatal("a digest from an unsigned container attested")
-	}
 }

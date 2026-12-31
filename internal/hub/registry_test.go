@@ -132,8 +132,7 @@ func TestLastAdvertisedIsCapped(t *testing.T) {
 	for i := 0; i < wantCap+50; i++ {
 		big.Models = append(big.Models, protocol.ModelSlot{
 			ID:        fmt.Sprintf("m-%04d", i),
-			Digest:    "sha256:ab",
-			Assurance: protocol.AssuranceHashVerified,
+			Assurance: protocol.AssuranceDeclared,
 			SlotsFree: 1,
 		})
 	}

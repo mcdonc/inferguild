@@ -10,9 +10,7 @@ import (
 // alwaysOKVerifier claims every model verified.
 type alwaysOKVerifier struct{}
 
-func (alwaysOKVerifier) Verified(model string) (string, string, bool) {
-	return "sha256:stub", "t1", true
-}
+func (alwaysOKVerifier) Verified(model string) bool        { return true }
 func (alwaysOKVerifier) Generation() uint64                { return 1 }
 func (alwaysOKVerifier) Wait(context.Context, uint64) bool { return true }
 

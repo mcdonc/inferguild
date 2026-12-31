@@ -1,5 +1,5 @@
 {
- "note": "dev fixture, not real curation: files[].url names the shape \u00a74 requires (the guildhall, DESIGN's phase-0 source) but the guildhall serves no weights in phase 0 \u2014 the daemon declares the gguf container in dev/engine.json (dev/weights, beside the committed bytes) and hashes it in place against the artifacts set here before the model serves",
+ "note": "dev fixture, not real curation: the entry is the declared facts alone (#536) — no files, no artifacts, the catalog's word the whole claim — and the daemon verifies the id and words against this entry before the model serves",
  "version": 1,
  "models": [
   {
@@ -10,27 +10,7 @@
     "in_per_1k": 1,
     "out_per_1k": 2
    },
-   "tier_min": "t1",
-   "files": [
-    {
-     "name": "mock-8b-q4.gguf",
-     "sha256": "4ef42bccecd98b9fd93e7f8f5b04ff1eed0cbb831d73e2abd31c89182a4b98b7",
-     "bytes": 124,
-     "url": "http://127.0.0.1:8093/w/mock-8b-q4.gguf"
-    }
-   ],
-   "artifacts": [
-    {
-     "format": "gguf",
-     "files": [
-      {
-       "name": "mock-8b-q4.gguf",
-       "sha256": "4ef42bccecd98b9fd93e7f8f5b04ff1eed0cbb831d73e2abd31c89182a4b98b7",
-       "bytes": 124
-      }
-     ]
-    }
-   ]
+   "tier_min": "t1"
   }
  ]
 }

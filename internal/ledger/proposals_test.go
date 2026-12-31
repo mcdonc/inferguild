@@ -3,8 +3,6 @@ package ledger_test
 import (
 	"context"
 	"errors"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +13,7 @@ import (
 func proposeInto(
 	t *testing.T,
 	s *ledger.Store,
-	member, model, container, sha string,
+	member, model string,
 	contextWindow int,
 ) ledger.ModelProposal {
 	ctx := context.Background()
@@ -24,16 +22,13 @@ func proposeInto(
 		t.Fatalf("EnsureMember(%s): %v", member, err)
 	}
 	p := &protocol.ModelPropose{
-		Model:     model,
-		Container: container,
-		Quant:     "q4_k_m",
-		Context:   contextWindow,
-		Engine:    "llama.cpp",
-		Files: []protocol.ModelFile{
-			{Name: model + ".gguf", SHA256: sha, Bytes: 1000},
-		},
+		Model:   model,
+		Quant:   "q4_k_m",
+		Context: contextWindow,
+		Engine:  "llama.cpp",
+		Params:  8,
 	}
-	row, _, err := s.ProposeModel(ctx, member, "n_"+member, p, 0, 0,
+	row, _, err := s.ProposeModel(ctx, member, "n_"+member, p, 8, 0,
 		time.Now())
 	if err != nil {
 		t.Fatalf("propose %s/%s: %v", member, model, err)
@@ -41,12 +36,10 @@ func proposeInto(
 	return row
 }
 
-func shaOf(c byte) string { return strings.Repeat(string(c), 64) }
-
 func TestProposalLifecycle(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
-	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", 32768)
 
 	pending, err := s.PendingProposals(ctx)
 	if err != nil {
@@ -58,9 +51,9 @@ func TestProposalLifecycle(t *testing.T) {
 	if pending[0].Status != ledger.ProposalPending ||
 		pending[0].Member != "daemon" ||
 		pending[0].Model != "qwen3-14b-q4" ||
-		pending[0].Container != "gguf" ||
 		pending[0].Context != 32768 ||
-		len(pending[0].Files) != 1 {
+		pending[0].Container != "" ||
+		len(pending[0].Files) != 0 {
 		t.Fatalf("queued draft is wrong: %+v", pending[0])
 	}
 
@@ -112,11 +105,8 @@ func TestProposalDeclaredFacts(t *testing.T) {
 	}
 	frame := func() *protocol.ModelPropose {
 		return &protocol.ModelPropose{
-			Model: "qwen3-14b-q4", Container: "gguf", Quant: "q4_k_m",
+			Model: "qwen3-14b-q4", Quant: "q4_k_m",
 			Context: 32768, Engine: "llama.cpp",
-			Files: []protocol.ModelFile{{
-				Name: "qwen3-14b-q4.gguf", SHA256: shaOf('a'), Bytes: 1000,
-			}},
 		}
 	}
 
@@ -223,9 +213,8 @@ func TestProposalDeclaredFacts(t *testing.T) {
 func TestProposalReplacePinsNewestWord(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
-	proposeInto(t, s, "daemon", "glm-4.7-flash", "gguf", shaOf('a'), 32768)
-	proposeInto(t, s, "daemon", "glm-4.7-flash", "safetensors", shaOf('b'),
-		131072)
+	proposeInto(t, s, "daemon", "glm-4.7-flash", 32768)
+	proposeInto(t, s, "daemon", "glm-4.7-flash", 131072)
 
 	pending, err := s.PendingProposals(ctx)
 	if err != nil {
@@ -234,9 +223,7 @@ func TestProposalReplacePinsNewestWord(t *testing.T) {
 	if len(pending) != 1 {
 		t.Fatalf("queue holds %d drafts, want 1 (the replace)", len(pending))
 	}
-	if pending[0].Container != "safetensors" ||
-		pending[0].Context != 131072 ||
-		pending[0].Files[0].SHA256 != shaOf('b') {
+	if pending[0].Context != 131072 {
 		t.Fatalf("the replaced draft kept the old word: %+v", pending[0])
 	}
 
@@ -245,7 +232,7 @@ func TestProposalReplacePinsNewestWord(t *testing.T) {
 	); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	proposeInto(t, s, "daemon", "glm-4.7-flash", "gguf", shaOf('c'), 32768)
+	proposeInto(t, s, "daemon", "glm-4.7-flash", 32768)
 	pending, err = s.PendingProposals(ctx)
 	if err != nil {
 		t.Fatalf("list after re-propose: %v", err)
@@ -253,7 +240,7 @@ func TestProposalReplacePinsNewestWord(t *testing.T) {
 	if len(pending) != 1 {
 		t.Fatalf("queue holds %d drafts after the decision, want 1", len(pending))
 	}
-	if pending[0].Files[0].SHA256 != shaOf('c') {
+	if pending[0].Context != 32768 {
 		t.Fatalf("the fresh draft is wrong: %+v", pending[0])
 	}
 }
@@ -269,18 +256,15 @@ func TestProposalReplacedRow(t *testing.T) {
 	if err := s.EnsureMember(ctx, "daemon"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	frame := func(sha string, size int64) *protocol.ModelPropose {
+	frame := func(context int) *protocol.ModelPropose {
 		return &protocol.ModelPropose{
-			Model: "qwen3-14b-q4", Container: "gguf", Quant: "q4_k_m",
-			Context: 32768, Engine: "llama.cpp",
-			Files: []protocol.ModelFile{
-				{Name: "qwen3-14b-q4.gguf", SHA256: sha, Bytes: size},
-			},
+			Model: "qwen3-14b-q4", Quant: "q4_k_m",
+			Context: context, Engine: "llama.cpp",
 		}
 	}
 
 	written, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
-		frame(shaOf('a'), 1000), 0, 0, time.Now())
+		frame(32768), 0, 0, time.Now())
 	if err != nil {
 		t.Fatalf("propose: %v", err)
 	}
@@ -294,7 +278,7 @@ func TestProposalReplacedRow(t *testing.T) {
 	// The identical re-send replaces the standing row with the
 	// same content — the same word arriving again.
 	again, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
-		frame(shaOf('a'), 1000), 0, 0, time.Now().Add(time.Second))
+		frame(32768), 0, 0, time.Now().Add(time.Second))
 	if err != nil {
 		t.Fatalf("re-propose: %v", err)
 	}
@@ -305,8 +289,8 @@ func TestProposalReplacedRow(t *testing.T) {
 		t.Fatalf("the replace moved the row: standing %d, written %d, want %d",
 			replaced.ID, again.ID, written.ID)
 	}
-	if !slices.Equal(replaced.Files, again.Files) ||
-		replaced.Node != again.Node || replaced.Quant != again.Quant {
+	if replaced.Node != again.Node || replaced.Quant != again.Quant ||
+		replaced.Context != again.Context {
 		t.Fatalf("the identical re-send changed content:\nstanding %+v\nwritten  %+v",
 			replaced, again)
 	}
@@ -314,15 +298,15 @@ func TestProposalReplacedRow(t *testing.T) {
 	// The re-measured set replaces the standing row and answers the
 	// old content beside the new.
 	changed, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
-		frame(shaOf('b'), 2000), 0, 0, time.Now().Add(2*time.Second))
+		frame(131072), 0, 0, time.Now().Add(2*time.Second))
 	if err != nil {
 		t.Fatalf("re-measure: %v", err)
 	}
-	if replaced == nil || replaced.Files[0].SHA256 != shaOf('a') {
-		t.Fatalf("the changed re-send's replaced row lost the old set: %v", replaced)
+	if replaced == nil || replaced.Context != 32768 {
+		t.Fatalf("the changed re-send's replaced row lost the old word: %v", replaced)
 	}
-	if changed.Files[0].SHA256 != shaOf('b') || changed.Files[0].Bytes != 2000 {
-		t.Fatalf("the written row kept the old set: %+v", changed)
+	if changed.Context != 131072 {
+		t.Fatalf("the written row kept the old word: %+v", changed)
 	}
 
 	// A decision closes the draft; a re-proposal after it opens
@@ -333,7 +317,7 @@ func TestProposalReplacedRow(t *testing.T) {
 		t.Fatalf("approve: %v", err)
 	}
 	if _, replaced, err := s.ProposeModel(ctx, "daemon", "n_daemon",
-		frame(shaOf('c'), 3000), 0, 0, time.Now().Add(3*time.Second)); err != nil {
+		frame(65536), 0, 0, time.Now().Add(3*time.Second)); err != nil {
 		t.Fatalf("re-propose after decision: %v", err)
 	} else if replaced != nil {
 		t.Fatalf("the re-proposal after a decision replaced %v, want nil", replaced)
@@ -354,11 +338,8 @@ func TestProposalHealsAnUndecodableStandingRow(t *testing.T) {
 		t.Fatalf("EnsureMember: %v", err)
 	}
 	p := &protocol.ModelPropose{
-		Model: "qwen3-14b-q4", Container: "gguf", Quant: "q4_k_m",
+		Model: "qwen3-14b-q4", Quant: "q4_k_m",
 		Context: 32768, Engine: "llama.cpp",
-		Files: []protocol.ModelFile{
-			{Name: "qwen3-14b-q4.gguf", SHA256: shaOf('a'), Bytes: 1000},
-		},
 	}
 	if _, _, err := s.ProposeModel(ctx, "daemon", "n_daemon", p,
 		0, 0, time.Now()); err != nil {
@@ -377,12 +358,11 @@ func TestProposalHealsAnUndecodableStandingRow(t *testing.T) {
 	if replaced != nil {
 		t.Fatalf("the undecodable row answered as standing: %v", replaced)
 	}
-	if written.Files[0].SHA256 != shaOf('a') {
+	if written.Context != 32768 || len(written.Files) != 0 {
 		t.Fatalf("the healed row is wrong: %+v", written)
 	}
 	standing, err := s.PendingProposal(ctx, "daemon", "qwen3-14b-q4")
-	if err != nil || standing == nil ||
-		standing.Files[0].SHA256 != shaOf('a') {
+	if err != nil || standing == nil || standing.Context != 32768 {
 		t.Fatalf("the queue did not converge on the healed row: %v, %v",
 			standing, err)
 	}
@@ -395,7 +375,7 @@ func TestProposalHealsAnUndecodableStandingRow(t *testing.T) {
 func TestProposalDenyCarriesReason(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
-	proposeInto(t, s, "daemon", "mistral-7b-q4", "gguf", shaOf('a'), 32768)
+	proposeInto(t, s, "daemon", "mistral-7b-q4", 32768)
 
 	if _, err := s.DecideProposal(ctx,
 		"daemon", "mistral-7b-q4", ledger.ProposalDenied, "", "", time.Now(),
@@ -422,7 +402,7 @@ func TestProposalDenyCarriesReason(t *testing.T) {
 		t.Fatalf("the deny left no visible event: %+v", events)
 	}
 
-	proposeInto(t, s, "daemon", "mistral-7b-q4", "gguf", shaOf('d'), 8192)
+	proposeInto(t, s, "daemon", "mistral-7b-q4", 8192)
 	pending, err := s.PendingProposals(ctx)
 	if err != nil {
 		t.Fatalf("list: %v", err)
@@ -447,8 +427,8 @@ func TestProposalDenyCarriesReason(t *testing.T) {
 func TestProposalCollisionRead(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
-	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
-	proposeInto(t, s, "other", "qwen3-14b-q4", "gguf", shaOf('b'), 32768)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", 32768)
+	proposeInto(t, s, "other", "qwen3-14b-q4", 32768)
 
 	collide, err := s.PendingProposalsForModel(ctx, "qwen3-14b-q4")
 	if err != nil {
@@ -469,7 +449,7 @@ func TestProposalCollisionRead(t *testing.T) {
 func TestProposalDecidedRowIsImmutable(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
-	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", 32768)
 	if _, err := s.DecideProposal(ctx,
 		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "", "", time.Now(),
 	); err != nil {
@@ -496,7 +476,7 @@ func TestProposalDecidedRowIsImmutable(t *testing.T) {
 func TestCatalogOwnershipProvenance(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
-	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", 32768)
 
 	if _, err := s.DecideProposal(ctx,
 		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "",
@@ -533,7 +513,7 @@ func TestCatalogOwnershipProvenance(t *testing.T) {
 func TestCatalogOwnershipNoProvenanceNoOwner(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
-	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", 32768)
 
 	// An empty entry id records no provenance: the shape a
 	// pre-migration ledger holds.
@@ -587,7 +567,7 @@ func TestRecordModelDelisted(t *testing.T) {
 func TestDelistClearsOwnership(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
-	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", 32768)
 	if _, err := s.DecideProposal(ctx,
 		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "",
 		"qwen3-14b-q4", time.Now(),
@@ -637,7 +617,7 @@ func TestRecordModelDelistedEnsuresMember(t *testing.T) {
 func TestRecordModelDelistedFounderLeavesTraceOnOwner(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
-	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", 32768)
 	if _, err := s.DecideProposal(ctx,
 		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "",
 		"qwen3-14b-q4", time.Now(),
@@ -682,7 +662,7 @@ func TestRecordModelDelistedFounderLeavesTraceOnOwner(t *testing.T) {
 func TestRecordModelDelistedFounderIsOwner(t *testing.T) {
 	ctx := context.Background()
 	s := openStore(t)
-	proposeInto(t, s, "daemon", "qwen3-14b-q4", "gguf", shaOf('a'), 32768)
+	proposeInto(t, s, "daemon", "qwen3-14b-q4", 32768)
 	if _, err := s.DecideProposal(ctx,
 		"daemon", "qwen3-14b-q4", ledger.ProposalApproved, "",
 		"qwen3-14b-q4", time.Now(),

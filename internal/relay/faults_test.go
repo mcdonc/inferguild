@@ -524,9 +524,13 @@ func TestAssuranceFloorCapsAtTheRelaysOwn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d, want 200 — the declared ask falls back to the "+
-			"floor", resp.StatusCode)
+	// The ask cannot lower the moot's floor (#84), and the served
+	// slot is declared: the gate's honest answer is the 404.
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf(
+			"status %d, want 404 — the declared ask cannot lower the floor",
+			resp.StatusCode,
+		)
 	}
 }
 

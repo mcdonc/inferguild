@@ -21,7 +21,7 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-func fixtureCatalog(t *testing.T) (*catalog.Service, string) {
+func fixtureCatalog(t *testing.T) *catalog.Service {
 	t.Helper()
 	doc := catalog.Document{
 		Version: 1,
@@ -29,12 +29,6 @@ func fixtureCatalog(t *testing.T) (*catalog.Service, string) {
 			ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
 			Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			TierMin: "t1",
-			Files: []protocol.ModelFile{{
-				Name:   "mock-8b-q4.gguf",
-				SHA256: strings.Repeat("9f2c", 16),
-				Bytes:  1048576,
-				URL:    "https://hall.example/w/mock-8b-q4.gguf",
-			}},
 		}},
 	}
 	b, err := json.Marshal(doc)
@@ -56,11 +50,7 @@ func fixtureCatalog(t *testing.T) (*catalog.Service, string) {
 	if err != nil {
 		t.Fatalf("open catalog: %v", err)
 	}
-	digest, ok := catalog.ManifestDigest(&doc.Models[0])
-	if !ok {
-		t.Fatal("the fixture entry names no digest")
-	}
-	return s, digest
+	return s
 }
 
 func startFoyer(
@@ -239,7 +229,7 @@ func testAd(state string) *protocol.Capacity {
 }
 
 func TestFrontDoorRendersTheGuild(t *testing.T) {
-	cat, _ := fixtureCatalog(t)
+	cat := fixtureCatalog(t)
 	f := &foyer.Surface{
 		Hub:      hub.New(hub.Config{}),
 		Catalog:  cat,
@@ -381,7 +371,7 @@ func emptyCatalog(t *testing.T) *catalog.Service {
 }
 
 func TestFrontDoorPulseCountsHotNodes(t *testing.T) {
-	cat, digest := fixtureCatalog(t)
+	cat := fixtureCatalog(t)
 	h, srv := startFoyer(t,
 		func(cfg *hub.Config) {
 			cfg.Tokens = map[string]string{"n_t": "tok"}
@@ -396,7 +386,6 @@ func TestFrontDoorPulseCountsHotNodes(t *testing.T) {
 
 	c := dialNode(t, srv.URL, "n_t", "tok")
 	ad := testAd(protocol.NodeStateActive)
-	ad.Models[0].Digest = digest
 	ad.Queue.Depth = 2
 	c.send(ad)
 	testutil.Poll(t, "node n_t to reach active", 2*time.Second, func() bool {

@@ -897,12 +897,12 @@ func TestServingRungsMatchTheAd(t *testing.T) {
 	}
 	want := []string{
 		protocol.AssuranceDeclared,
-		protocol.AssuranceHashVerified,
+		protocol.AssuranceDeclared,
 	}
 	if len(sv.Rungs) != 2 || sv.Rungs[0] != want[0] || sv.Rungs[1] != want[1] {
 		t.Fatalf(
 			"Serving Rungs = %v, want %v (EffectiveAssurance: a slot "+
-				"that claims no rung is hash-verified)",
+				"that claims no rung reads declared)",
 			sv.Rungs, want,
 		)
 	}

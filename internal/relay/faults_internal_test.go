@@ -94,12 +94,6 @@ func TestPrettyModelSkipsEmptySegments(t *testing.T) {
 	}
 }
 
-func TestCatalogAdvertisedWithoutBilling(t *testing.T) {
-	if !catalogAdvertised(nil, "m-q4", "d") {
-		t.Fatal("a nil billing refused a model")
-	}
-}
-
 func TestBenchOfNodeWithoutCapacity(t *testing.T) {
 	if got := benchOf(hub.Node{}, "m-q4"); got != 0 {
 		t.Fatalf("benchOf without capacity = %f, want 0", got)

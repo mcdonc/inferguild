@@ -74,13 +74,12 @@ const DefaultHealthPath = "/health"
 // package keeps no import of the verifier (the same shape as
 // hub.Catalog).
 type Verifier interface {
-	// Verified reports model's verification: the manifest digest the
-	// advertisement carries (§3's models[].digest — empty at the
-	// declared rung, #84: no artifact was hashed), and the assurance
-	// rung the advertisement claims (§3's models[].assurance).
-	// Pure cache read — the heartbeat calls it every few seconds,
-	// and hashing is once per container.
-	Verified(model string) (digest, assurance string, ok bool)
+	// Verified reports model's verification: whether the accepted
+	// catalog vouches for the model. The advertisement a verified
+	// model gets is the declared rung (#536) — the verifier answers
+	// ok-only, and the slot claims declared. Pure cache read — the
+	// heartbeat calls it every few seconds.
+	Verified(model string) bool
 
 	// Generation is the current verification generation; Wait blocks
 	// until it passes gen or ctx ends. The probe loop waits here, so
@@ -301,9 +300,9 @@ func (s *Supervisor) Run(ctx context.Context) error {
 	s.endpoints = s.deriveEndpoints()
 	s.epSlots = make(map[string]int, len(s.endpoints))
 	s.mu.Unlock()
-	// The verifier's watch (#89): a catalog landing (or a container
-	// hash finishing) changes the verified set, and the next probe is
-	// what turns that into advertisement content.
+	// The verifier's watch (#89): a catalog landing changes the
+	// verified set, and the next probe is what turns that into
+	// advertisement content.
 	go s.watchVerify(ctx)
 
 	s.probe(ctx) // immediate first probe; the startup benchmark rides it
@@ -393,19 +392,17 @@ func (s *Supervisor) probe(ctx context.Context) {
 	// A moved verified set invalidates the benchmark too (#43): the
 	// rates measured the verified set as it was — a model that just
 	// verified has no rate, and a model that lost verification has a
-	// rate for a model that may no longer serve. Keyed on identity
-	// (id + digest), never on the live slot counts: slots move with
-	// every job the engine serves, and a slot-count change is not a
-	// reason to un-prove the node — a rate measured an hour ago is
-	// still the rate of the same verified artifact. Without this
-	// keying, a serving node flaps unhealthy under load: every slot
-	// movement would drop the bench, recompute would read "not yet
-	// passed", and §3 would bar routing until the re-bench landed.
+	// rate for a model that may no longer serve. Keyed on identity,
+	// never on the live slot counts: slots move with every job the
+	// engine serves, and a slot-count change is not a reason to
+	// un-prove the node — a rate measured an hour ago is still the
+	// rate of the same verified model. Without this keying, a
+	// serving node flaps unhealthy under load: every slot movement
+	// would drop the bench, recompute would read "not yet passed",
+	// and §3 would bar routing until the re-bench landed.
 	if !slices.EqualFunc(
 		s.models, models,
-		func(a, b protocol.ModelSlot) bool {
-			return a.ID == b.ID && a.Digest == b.Digest
-		},
+		func(a, b protocol.ModelSlot) bool { return a.ID == b.ID },
 	) || s.device != device {
 		s.bench, s.benchOK, s.benchErr = nil, false, ""
 	}
@@ -490,8 +487,7 @@ func (s *Supervisor) verifiedSlots(
 ) []protocol.ModelSlot {
 	var slots []protocol.ModelSlot
 	for _, m := range ms {
-		digest, assurance, ok := s.cfg.Verifier.Verified(m.ID)
-		if !ok {
+		if !s.cfg.Verifier.Verified(m.ID) {
 			continue
 		}
 		n := parallel // fallback: no /slots answer, no jobs yet
@@ -502,8 +498,7 @@ func (s *Supervisor) verifiedSlots(
 			slots,
 			protocol.ModelSlot{
 				ID:        m.ID,
-				Digest:    digest,
-				Assurance: assurance,
+				Assurance: protocol.AssuranceDeclared,
 				SlotsFree: n,
 			},
 		)

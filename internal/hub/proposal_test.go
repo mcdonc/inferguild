@@ -1,7 +1,6 @@
 package hub_test
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -15,18 +14,14 @@ func testProposal(model string) *protocol.ModelPropose {
 			V: protocol.Version, Type: protocol.TypeModelPropose,
 			MID: "m_prop", TS: time.Now().UTC(),
 		},
-		Model:     model,
-		Container: protocol.ContainerGGUF,
-		Quant:     "q4_k_m",
-		Context:   32768,
-		Engine:    "llama.cpp",
-		Files: []protocol.ModelFile{
-			{Name: model + ".gguf", SHA256: validHex, Bytes: 10485760000},
-		},
+		Model:       model,
+		Quant:       "q4_k_m",
+		Context:     32768,
+		Engine:      "llama.cpp",
+		Params:      14,
+		VRAMTotalMB: 24564,
 	}
 }
-
-var validHex = "9f2c6a1b" + strings.Repeat("0", 56)
 
 // proposalCapture is one draft the hub's OnProposal callback received.
 // The callback runs on the session's goroutine and the test asserts
@@ -127,26 +122,12 @@ func TestProposeRefusedShapes(t *testing.T) {
 	expectWelcome(t, c)
 
 	cases := map[string]func(*protocol.ModelPropose){
-		"empty model":    func(p *protocol.ModelPropose) { p.Model = "" },
-		"bad container":  func(p *protocol.ModelPropose) { p.Container = "onnx" },
-		"missing quant":  func(p *protocol.ModelPropose) { p.Quant = "" },
-		"zero context":   func(p *protocol.ModelPropose) { p.Context = 0 },
-		"missing engine": func(p *protocol.ModelPropose) { p.Engine = "" },
-		"no files": func(p *protocol.ModelPropose) {
-			p.Files = nil
-		},
-		"two gguf files": func(p *protocol.ModelPropose) {
-			p.Files = append(p.Files, p.Files[0])
-		},
-		"path separator": func(p *protocol.ModelPropose) {
-			p.Files[0].Name = "../escape.gguf"
-		},
-		"bad sha256": func(p *protocol.ModelPropose) {
-			p.Files[0].SHA256 = "not-hex"
-		},
-		"zero bytes": func(p *protocol.ModelPropose) {
-			p.Files[0].Bytes = 0
-		},
+		"empty model":     func(p *protocol.ModelPropose) { p.Model = "" },
+		"missing quant":   func(p *protocol.ModelPropose) { p.Quant = "" },
+		"zero context":    func(p *protocol.ModelPropose) { p.Context = 0 },
+		"missing engine":  func(p *protocol.ModelPropose) { p.Engine = "" },
+		"negative params": func(p *protocol.ModelPropose) { p.Params = -1 },
+		"negative vram":   func(p *protocol.ModelPropose) { p.VRAMTotalMB = -1 },
 	}
 	for name, breakIt := range cases {
 		p := testProposal("qwen3-14b-q4")

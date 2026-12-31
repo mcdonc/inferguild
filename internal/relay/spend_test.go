@@ -371,13 +371,7 @@ func TestSpendPricesAtTheServedRung(t *testing.T) {
 		}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceDeclared,
-		"",
-	)
+	advertiseRung(t, h, n, protocol.AssuranceDeclared)
 	waitActive(t, h, "n_a")
 	jobs := serveEvents(
 		n,

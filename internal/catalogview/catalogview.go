@@ -46,9 +46,10 @@ func New(version int, cat protocol.Catalog, signature string) View {
 }
 
 // Render writes the view: --json pretty-prints the whole signed
-// shape (a legacy entry's files and artifacts included — an agent
-// parses the full manifest), the default renders one row per model
-// with the fields a member or operator reads a price list for.
+// shape, the default renders one row per model with the fields a
+// member or operator reads a price list for. Entries carry no
+// assurance rung (#536): the entry's minimum left the signed body
+// with the hash rung, and no column stands in for it.
 // Models render in document order: the founder's curation, the
 // same order every other surface keeps.
 func Render(w io.Writer, v View, asJSON bool) error {
@@ -64,20 +65,13 @@ func Render(w io.Writer, v View, asJSON bool) error {
 		return enc.Encode(v)
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "MODEL\tQUANT\tCONTEXT\tPRICE\tTIER\tRUNG")
+	fmt.Fprintln(tw, "MODEL\tQUANT\tCONTEXT\tPRICE\tTIER")
 	for _, e := range v.Catalog.Models {
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%d:%d\t%s\t%s\n",
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%d:%d\t%s\n",
 			e.ID, e.Quant, e.Context,
 			e.Price.InPer1k, e.Price.OutPer1k,
-			e.TierMin, rung(e),
+			e.TierMin,
 		)
 	}
 	return tw.Flush()
-}
-
-func rung(e protocol.ModelEntry) string {
-	if e.AssuranceMin == "" {
-		return "-"
-	}
-	return e.AssuranceMin
 }

@@ -173,11 +173,8 @@ func TestProposeBeforeHelloIsRefused(t *testing.T) {
 			V: protocol.Version, Type: protocol.TypeModelPropose,
 			MID: "m_p1", TS: time.Now().UTC(),
 		},
-		Model: "m", Container: "gguf", Quant: "q4",
+		Model: "m", Quant: "q4",
 		Context: 8, Engine: "e",
-		Files: []protocol.ModelFile{{
-			Name: "m.gguf", SHA256: "a", Bytes: 1,
-		}},
 	}
 	c.send(t, propose)
 	expectError(t, c, protocol.CodeBadMessage)
@@ -224,13 +221,13 @@ func TestCapacityWithAnEmptyModelSlotIsTolerated(t *testing.T) {
 
 func slotOf(id string) protocol.ModelSlot {
 	return protocol.ModelSlot{
-		ID: id, Assurance: protocol.AssuranceHashVerified,
+		ID: id, Assurance: protocol.AssuranceDeclared,
 	}
 }
 
 func emptySlot() protocol.ModelSlot {
 	return protocol.ModelSlot{
-		ID: "", Assurance: protocol.AssuranceHashVerified,
+		ID: "", Assurance: protocol.AssuranceDeclared,
 	}
 }
 

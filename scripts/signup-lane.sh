@@ -35,7 +35,7 @@ founder_mtok=$(grep -o 'mt_[0-9a-f]*' "$tmp/founder-mtok.out") \
   || fail "the founder token mint printed no token"
 
 # The catalog the daemon pins (the lane's node loads a fixture
-# model only after the signature and the shard hash pass).
+# model only after the signature and the entry's words pass).
 go run ./guildhall catalog keygen -o "$tmp/key.pem" > "$tmp/pub.pem" 2>/dev/null
 cp dev/catalog.json "$tmp/catalog.json"
 

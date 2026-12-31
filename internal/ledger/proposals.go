@@ -132,10 +132,13 @@ func (s *Store) ProposeModel(
 	params, vramTotalMB int,
 	now time.Time,
 ) (ModelProposal, *ModelProposal, error) {
-	b, err := json.Marshal(p.Files)
-	if err != nil {
-		return ModelProposal{}, nil, fmt.Errorf("ledger: encode files: %w", err)
-	}
+	// The frame carries no bytes (#541): the wire sub-issue removed
+	// the container and file set from model.propose, so the row's
+	// own columns write the empty shape — "" and a JSON null, the
+	// same values the hall's intake wrote for a legacy frame's
+	// cleared set. Rows written before the collapse keep whatever
+	// they hold: a decided row is a record.
+	filesJSON := "null"
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var standing *ModelProposal
@@ -161,11 +164,11 @@ func (s *Store) ProposeModel(
 			Member:      member,
 			Node:        node,
 			Model:       p.Model,
-			Container:   p.Container,
+			Container:   "",
 			Quant:       p.Quant,
 			Context:     int64(p.Context),
 			Engine:      p.Engine,
-			Files:       string(b),
+			Files:       filesJSON,
 			Params:      int64(params),
 			VramTotalMb: int64(vramTotalMB),
 			ProposedAt:  formatTS(now),

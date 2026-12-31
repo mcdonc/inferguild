@@ -57,9 +57,9 @@ const defaultMaxAttempts = 2
 
 // HeaderAssuranceMin is the requester's per-request dispatch floor
 // (#84): the client's word for the weakest assurance rung it
-// accepts — declared, challenge-verified, hash-verified. Absent:
-// the moot's configured floor alone judges. A header, not a body
-// field — ChatRequest relays the body's fields to the engine
+// accepts — declared or challenge-verified (#536's two rungs).
+// Absent: the moot's configured floor alone judges. A header, not
+// a body field — ChatRequest relays the body's fields to the engine
 // uninterpreted, and the relay does not interpret the request it
 // forwards; policy is the envelope around it (the same shape as the
 // Authorization header's key).
@@ -195,14 +195,14 @@ type Config struct {
 	Billing *Billing
 
 	// AssuranceFloor is the moot's dispatch floor (#84, §3's
-	// models[].assurance): the rung name — declared,
-	// challenge-verified, hash-verified — below which no advertised
-	// model routes, whatever the requester asks. "" (and any unknown
-	// word) reads as declared: the boot flag is validated loudly at
-	// startup, so a garbage value here is library misuse, replaced
-	// not honored — the same shape as a non-positive MaxTokens. The
-	// declared default routes every rung the ads carry: a floor the
-	// moot never set refuses nothing.
+	// models[].assurance): the rung name — declared or
+	// challenge-verified (#536's two rungs) — below which no
+	// advertised model routes, whatever the requester asks. "" (and
+	// any unknown word) reads as declared: the boot flag is
+	// validated loudly at startup, so a garbage value here is
+	// library misuse, replaced not honored — the same shape as a
+	// non-positive MaxTokens. The declared default routes every rung
+	// the ads carry: a floor the moot never set refuses nothing.
 	AssuranceFloor string
 
 	// Challenges is the challenge rung's mint (#90, §9): the
@@ -574,7 +574,7 @@ func (r *Relay) requestAssuranceFloor(
 			http.StatusBadRequest,
 			"invalid_request_error",
 			"bad_request",
-			HeaderAssuranceMin+" must be declared, challenge-verified, or hash-verified",
+			HeaderAssuranceMin+" must be declared or challenge-verified",
 		)
 		return "", false
 	}

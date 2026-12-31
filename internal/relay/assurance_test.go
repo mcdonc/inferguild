@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,27 +15,26 @@ import (
 )
 
 // advertiseRung sends one capacity frame whose slot carries the
-// named rung and (for the hash lane) the manifest digest. Declared
-// slots come from an attached engine only (the hub refuses a
-// guild-built declared claim — #84's arrival cross-check), so the
-// frame carries the attached mode whenever the rung needs it. The
-// wait at the end makes the call deterministic: a POST after
-// advertiseRung reads this frame, never the previous one.
+// named rung. The wait at the end makes the call deterministic: a
+// POST after advertiseRung reads this frame, never the previous
+// one.
 func advertiseRung(
 	t *testing.T,
 	h *hub.Hub,
 	n *fakeNode,
-	rung, digest string,
+	rung string,
 ) {
-	engine := protocol.EngineReport{}
-	if rung == protocol.AssuranceDeclared {
-		engine = protocol.EngineReport{
-			Family: "vllm",
-			Mode:   protocol.EngineModeAttached,
-		}
-	}
 	slots := []protocol.ModelSlot{
-		{ID: "m-q4", Digest: digest, Assurance: rung, SlotsFree: 2},
+		{ID: "m-q4", Assurance: rung, SlotsFree: 2},
+	}
+	// The hub degrades a legacy word in place (#536), so the stored
+	// ad reads declared — the wait tracks the stored shape, never
+	// the sent one.
+	stored := []protocol.ModelSlot{
+		{ID: "m-q4", Assurance: rung, SlotsFree: 2},
+	}
+	if rung == "" || rung == protocol.AssuranceLegacyHashVerified {
+		stored[0].Assurance = protocol.AssuranceDeclared
 	}
 	n.send(&protocol.Capacity{
 		Envelope: protocol.Envelope{
@@ -45,21 +45,20 @@ func advertiseRung(
 		},
 		State:  protocol.NodeStateActive,
 		GPU:    protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
-		Engine: engine,
 		Models: slots,
 		Queue:  protocol.QueueReport{},
 	})
-	waitSlots(t, h, n.nodeID, slots)
+	waitSlots(t, h, n.nodeID, stored)
 }
 
 func expectNoDispatch(
 	t *testing.T,
 	srv *httptest.Server,
 	jobs chan *protocol.JobStart,
-	model, why string,
+	why string,
 ) {
 	t.Helper()
-	resp := postChat(t, srv, chatBody(model, "hi", true))
+	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusNotFound {
 		t.Fatalf(
 			"%s: status %d, want 404 model_not_found",
@@ -72,25 +71,11 @@ func expectNoDispatch(
 }
 
 func TestAssuranceFloorGatesDispatch(t *testing.T) {
-	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-q4": {
-			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-			ceiling: 1e9,
-			digest:  "sha256:ok",
-		},
-	}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
 		cfg.AssuranceFloor = protocol.AssuranceChallengeVerified
-		cfg.Billing = &relay.Billing{Catalog: cat}
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceDeclared,
-		"",
-	)
+	advertiseRung(t, h, n, protocol.AssuranceDeclared)
 	waitActive(t, h, "n_a")
 	jobs := serveEvents(
 		n,
@@ -102,132 +87,34 @@ func TestAssuranceFloorGatesDispatch(t *testing.T) {
 		t,
 		srv,
 		jobs,
-		"m-q4",
 		"a declared rung below the moot's floor",
 	)
-
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceHashVerified,
-		"sha256:ok",
-	)
-	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf(
-			"hash-verified at a challenge floor: status %d, want 200",
-			resp.StatusCode,
-		)
-	}
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatalf("drain SSE: %v", err)
-	}
-	select {
-	case <-jobs:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the hash-verified slot was never dispatched")
-	}
 }
 
 type fakeVerdicts struct{ pass bool }
 
 func (f *fakeVerdicts) Passing(nodeID, model string) bool { return f.pass }
 
-func TestEntryMinimumGatesDispatch(t *testing.T) {
-	verdicts := &fakeVerdicts{pass: true}
-	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-q4": {
-			price:    protocol.Price{InPer1k: 1, OutPer1k: 2},
-			ceiling:  1e9,
-			digest:   "sha256:ok",
-			assurMin: protocol.AssuranceHashVerified,
-		},
-	}}
-	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Challenges = verdicts
-		cfg.Billing = &relay.Billing{Catalog: cat}
-	})
-	n := dialFakeNode(t, srv, "n_a")
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceDeclared,
-		"",
-	)
-	waitActive(t, h, "n_a")
-	jobs := serveEvents(
-		n,
-		[]string{"hello guild"},
-		protocol.UsageReport{},
-	)
+// nodeVerdicts mints only the nodes its map names — the pin test
+// needs one node passing while another serves the same model
+// unminted.
+type nodeVerdicts struct {
+	mu   sync.Mutex
+	pass map[string]bool
+}
 
-	expectNoDispatch(
-		t,
-		srv,
-		jobs,
-		"m-q4",
-		"a declared rung under the entry's hash-verified minimum",
-	)
+func (f *nodeVerdicts) set(nodeIDs []string, pass bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, id := range nodeIDs {
+		f.pass[id] = pass
+	}
+}
 
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceHashVerified,
-		"sha256:ok",
-	)
-	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf(
-			"hash-verified under the entry's minimum: status %d, want 200",
-			resp.StatusCode,
-		)
-	}
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatalf("drain SSE: %v", err)
-	}
-	select {
-	case <-jobs:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the hash-verified slot was never dispatched")
-	}
-
-	// The leg where the two readings diverge: the gate judges the
-	// minted rung, not the ad's word. Under a challenge-verified
-	// entry minimum, an advertised declared slot refuses when judged
-	// by its ad (rank 0 < 1) and routes when judged by its mint
-	// (rank 1 ≥ 1, the verdict still passing). A regression to
-	// judging the advertised word would fail here.
-	cat.set("m-q4", fakeEntry{
-		price:    protocol.Price{InPer1k: 1, OutPer1k: 2},
-		ceiling:  1e9,
-		digest:   "sha256:ok",
-		assurMin: protocol.AssuranceChallengeVerified,
-	})
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceDeclared,
-		"",
-	)
-	resp = postChat(t, srv, chatBody("m-q4", "hi", true))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf(
-			"a minted challenge rung under the entry's minimum: status %d, want 200",
-			resp.StatusCode,
-		)
-	}
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatalf("drain SSE: %v", err)
-	}
-	select {
-	case <-jobs:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the minted slot was never dispatched")
-	}
+func (f *nodeVerdicts) Passing(nodeID, model string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pass[nodeID]
 }
 
 func TestChallengeVerdictMintsTheRung(t *testing.T) {
@@ -237,13 +124,7 @@ func TestChallengeVerdictMintsTheRung(t *testing.T) {
 		cfg.Challenges = verdicts
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceDeclared,
-		"",
-	)
+	advertiseRung(t, h, n, protocol.AssuranceDeclared)
 	waitActive(t, h, "n_a")
 	jobs := serveEvents(
 		n,
@@ -255,7 +136,6 @@ func TestChallengeVerdictMintsTheRung(t *testing.T) {
 		t,
 		srv,
 		jobs,
-		"m-q4",
 		"a declared rung with no challenge verdict",
 	)
 
@@ -277,46 +157,16 @@ func TestChallengeVerdictMintsTheRung(t *testing.T) {
 	}
 
 	verdicts.pass = false
-	expectNoDispatch(t, srv, jobs, "m-q4", "a lapsed challenge verdict")
-
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceHashVerified,
-		"sha256:ok",
-	)
-	resp = postChat(t, srv, chatBody("m-q4", "hi", true))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf(
-			"hash-verified without a verdict: status %d, want 200",
-			resp.StatusCode,
-		)
-	}
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatalf("drain SSE: %v", err)
-	}
+	expectNoDispatch(t, srv, jobs, "a lapsed challenge verdict")
 }
 
 func TestRequesterAssuranceFloor(t *testing.T) {
-	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-q4": {
-			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-			ceiling: 1e9,
-			digest:  "sha256:ok",
-		},
-	}}
+	verdicts := &fakeVerdicts{pass: false}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Billing = &relay.Billing{Catalog: cat}
+		cfg.Challenges = verdicts
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceHashVerified,
-		"sha256:ok",
-	)
+	advertiseRung(t, h, n, protocol.AssuranceDeclared)
 	waitActive(t, h, "n_a")
 	jobs := serveEvents(
 		n,
@@ -324,48 +174,39 @@ func TestRequesterAssuranceFloor(t *testing.T) {
 		protocol.UsageReport{},
 	)
 
+	// The requester's word tightens the floor past the slot's rung
+	// with no verdict behind it: the honest model_not_found.
 	resp := postChatAssurance(
 		t,
 		srv,
 		chatBody("m-q4", "hi", true),
-		protocol.AssuranceHashVerified,
+		protocol.AssuranceChallengeVerified,
+	)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf(
+			"declared under the requester's challenge floor: status %d, want 404",
+			resp.StatusCode,
+		)
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	noJob(t, jobs, "declared under the requester's challenge floor")
+
+	verdicts.pass = true
+	resp = postChatAssurance(
+		t,
+		srv,
+		chatBody("m-q4", "hi", true),
+		protocol.AssuranceChallengeVerified,
 	)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf(
-			"hash-verified at the hash floor: status %d, want 200",
+			"a minted slot under the requester's challenge floor: status %d, want 200",
 			resp.StatusCode,
 		)
 	}
 	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 		t.Fatalf("drain SSE: %v", err)
 	}
-	select {
-	case <-jobs:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the hash-verified slot was never dispatched")
-	}
-
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceDeclared,
-		"",
-	)
-	resp = postChatAssurance(
-		t,
-		srv,
-		chatBody("m-q4", "hi", true),
-		protocol.AssuranceHashVerified,
-	)
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf(
-			"a declared rung under the requester's hash floor: status %d, want 404",
-			resp.StatusCode,
-		)
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-	noJob(t, jobs, "a declared rung under the requester's hash floor")
 
 	resp = postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
@@ -384,13 +225,7 @@ func TestRequesterFloorCannotLoosenMootFloor(t *testing.T) {
 		cfg.AssuranceFloor = protocol.AssuranceChallengeVerified
 	})
 	n := dialFakeNode(t, srv, "n_a")
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceDeclared,
-		"",
-	)
+	advertiseRung(t, h, n, protocol.AssuranceDeclared)
 	waitActive(t, h, "n_a")
 	jobs := serveEvents(
 		n,
@@ -402,15 +237,20 @@ func TestRequesterFloorCannotLoosenMootFloor(t *testing.T) {
 		t,
 		srv,
 		jobs,
-		"m-q4",
 		"the requester's word cannot lower the moot's floor",
 	)
 }
 
+// TestGarbageAssuranceHeaderIs400 pins the header's vocabulary
+// (#536): declared and challenge-verified are the words; the
+// retired hash-verified rung is garbage like any typo, because a
+// client asking for it is asking for a guarantee no node can
+// claim.
 func TestGarbageAssuranceHeaderIs400(t *testing.T) {
 	_, srv := startRelay(t, nil)
 	for _, word := range []string{
 		"attested",
+		"hash-verified",
 		"HASH-VERIFIED",
 		"hash_verified",
 		"hash-verifed",
@@ -427,16 +267,49 @@ func TestGarbageAssuranceHeaderIs400(t *testing.T) {
 	}
 }
 
-func TestDeclaredSlotRoutesWithoutDigest(t *testing.T) {
+// TestLegacyRungDegradesAndRoutes pins the transition's relay half
+// (#536): an ad carrying the retired hash-verified word — the frame
+// an old daemon still sends — lands in the registry as declared
+// (the hub rewrote it in place), routes at the declared floor, and
+// the dispatch reaches the node. No refusal, no delist.
+func TestLegacyRungDegradesAndRoutes(t *testing.T) {
 	h, srv := startRelay(t, nil)
 	n := dialFakeNode(t, srv, "n_a")
-	advertiseRung(
-		t,
-		h,
+	advertiseRung(t, h, n, protocol.AssuranceLegacyHashVerified)
+	waitActive(t, h, "n_a")
+	jobs := serveEvents(
 		n,
-		protocol.AssuranceDeclared,
-		"",
+		[]string{"hello guild"},
+		protocol.UsageReport{},
 	)
+
+	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf(
+			"legacy rung: status %d, want 200 — the hub degraded it to declared",
+			resp.StatusCode,
+		)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("drain SSE: %v", err)
+	}
+	select {
+	case <-jobs:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the degraded slot was never dispatched")
+	}
+	// The registry holds the rewritten word, not the legacy one.
+	nState, _ := h.Get("n_a")
+	if c := nState.Capacity; c == nil ||
+		c.Models[0].Assurance != protocol.AssuranceDeclared {
+		t.Fatalf("the stored ad kept the legacy word: %+v", c.Models)
+	}
+}
+
+func TestDeclaredSlotRoutes(t *testing.T) {
+	h, srv := startRelay(t, nil)
+	n := dialFakeNode(t, srv, "n_a")
+	advertiseRung(t, h, n, protocol.AssuranceDeclared)
 	waitActive(t, h, "n_a")
 	jobs := serveEvents(
 		n,
@@ -464,108 +337,13 @@ func TestDeclaredSlotRoutesWithoutDigest(t *testing.T) {
 	}
 }
 
-func TestHashRungNeedsAttestedDigest(t *testing.T) {
-	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-q4": {
-			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-			ceiling: 1e9,
-			digest:  "sha256:ok",
-		},
-	}}
-	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Billing = &relay.Billing{Catalog: cat}
-	})
-	n := dialFakeNode(t, srv, "n_a")
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceHashVerified,
-		"",
-	)
-	waitActive(t, h, "n_a")
-	jobs := serveEvents(
-		n,
-		[]string{"hello guild"},
-		protocol.UsageReport{},
-	)
-
-	expectNoDispatch(
-		t,
-		srv,
-		jobs,
-		"m-q4",
-		"a hash-verified claim with no digest",
-	)
-
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceHashVerified,
-		"sha256:lying",
-	)
-	expectNoDispatch(
-		t,
-		srv,
-		jobs,
-		"m-q4",
-		"a hash-verified claim with a foreign digest",
-	)
-
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceHashVerified,
-		"sha256:ok",
-	)
-	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("attested hash slot: status %d, want 200", resp.StatusCode)
-	}
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatalf("drain SSE: %v", err)
-	}
-
-	advertiseRung(
-		t,
-		h,
-		n,
-		protocol.AssuranceDeclared,
-		"",
-	)
-	resp = postChat(t, srv, chatBody("m-q4", "hi", true))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf(
-			"declared slot beside a catalog: status %d, want 200",
-			resp.StatusCode,
-		)
-	}
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatalf("drain SSE: %v", err)
-	}
-}
-
 func TestAssuranceFloorMovesThePin(t *testing.T) {
-	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-q4": {
-			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-			ceiling: 1e9,
-			digest:  "sha256:ok",
-		},
-	}}
+	verdicts := &nodeVerdicts{pass: map[string]bool{}}
 	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.Billing = &relay.Billing{Catalog: cat}
+		cfg.Challenges = verdicts
 	})
 	nB := dialFakeNode(t, srv, "n_b")
-	advertiseRung(
-		t,
-		h,
-		nB,
-		protocol.AssuranceDeclared,
-		"",
-	)
+	advertiseRung(t, h, nB, protocol.AssuranceDeclared)
 	waitActive(t, h, "n_b")
 	jobsB := serveEvents(nB, []string{"one"}, protocol.UsageReport{})
 
@@ -582,14 +360,11 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 		t.Fatal("the pin's home was never dispatched")
 	}
 
+	// The verdicts mint only n_a: the floored request must leave the
+	// declared home and land on the minted node.
+	verdicts.set([]string{"n_a"}, true)
 	nA := dialFakeNode(t, srv, "n_a")
-	advertiseRung(
-		t,
-		h,
-		nA,
-		protocol.AssuranceHashVerified,
-		"sha256:ok",
-	)
+	advertiseRung(t, h, nA, protocol.AssuranceDeclared)
 	waitActive(t, h, "n_a")
 	jobsA := serveEvents(nA, []string{"two"}, protocol.UsageReport{})
 
@@ -597,7 +372,7 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 		t,
 		srv,
 		chatBody("m-q4", "hi", true),
-		protocol.AssuranceHashVerified,
+		protocol.AssuranceChallengeVerified,
 	)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("floored request: status %d, want 200", resp.StatusCode)
@@ -608,12 +383,12 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 	select {
 	case j := <-jobsA:
 		if j.Job == "" {
-			t.Fatal("the hash-verified node saw an empty job id")
+			t.Fatal("the minted node saw an empty job id")
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("the floored request never reached the hash-verified node")
+		t.Fatal("the floored request never reached the minted node")
 	}
-	noJob(t, jobsB, "the declared home under a hash floor")
+	noJob(t, jobsB, "the declared home under a challenge floor")
 
 	resp = postChat(t, srv, chatBody("m-q4", "hi", true))
 	if resp.StatusCode != http.StatusOK {
@@ -627,132 +402,6 @@ func TestAssuranceFloorMovesThePin(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("the broken pin did not re-scan from the registry order")
 	}
-}
-
-func TestMixedRungSlotsGateAndRoute(t *testing.T) {
-	cat := &fakeRates{entries: map[string]fakeEntry{
-		"m-q4": {
-			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-			ceiling: 1e9,
-			digest:  "sha256:ok",
-		},
-		"m-q4x": {
-			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-			ceiling: 1e9,
-			digest:  "sha256:ok2",
-		},
-	}}
-	h, srv := startRelay(t, func(cfg *relay.Config) {
-		cfg.AssuranceFloor = protocol.AssuranceHashVerified
-		cfg.Billing = &relay.Billing{Catalog: cat}
-	})
-	n := dialFakeNode(t, srv, "n_a")
-
-	n.send(&protocol.Capacity{
-		Envelope: protocol.Envelope{
-			V:    protocol.Version,
-			Type: protocol.TypeCapacity,
-			MID:  "n_c",
-			TS:   time.Now().UTC(),
-		},
-		State: protocol.NodeStateActive,
-		GPU:   protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
-		Engine: protocol.EngineReport{
-			Family: "vllm",
-			Mode:   protocol.EngineModeAttached,
-		},
-		Models: []protocol.ModelSlot{
-			{ID: "m-q4", Assurance: protocol.AssuranceDeclared, SlotsFree: 1},
-			{
-				ID:        "m-q4x",
-				Digest:    "sha256:ok2",
-				Assurance: protocol.AssuranceHashVerified,
-				SlotsFree: 1,
-			},
-		},
-		Queue: protocol.QueueReport{},
-	})
-	waitSlots(t, h, "n_a", []protocol.ModelSlot{
-		{ID: "m-q4", Assurance: protocol.AssuranceDeclared, SlotsFree: 1},
-		{
-			ID:        "m-q4x",
-			Digest:    "sha256:ok2",
-			Assurance: protocol.AssuranceHashVerified,
-			SlotsFree: 1,
-		},
-	})
-	waitActive(t, h, "n_a")
-	jobs := serveEvents(
-		n,
-		[]string{"hello guild"},
-		protocol.UsageReport{},
-	)
-
-	resp := postChat(t, srv, chatBody("m-q4", "hi", true))
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf(
-			"declared model under a hash floor: status %d, want 404 — the gate "+
-				"refuses the slot",
-			resp.StatusCode,
-		)
-	}
-	_, _ = io.Copy(io.Discard, resp.Body)
-
-	resp = postChat(t, srv, chatBody("m-q4x", "hi", true))
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf(
-			"attested model under a hash floor: status %d, want 200 via the "+
-				"attested slot",
-			resp.StatusCode,
-		)
-	}
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
-		t.Fatalf("drain SSE: %v", err)
-	}
-	select {
-	case <-jobs:
-	case <-time.After(2 * time.Second):
-		t.Fatal("the attested slot was never dispatched")
-	}
-
-	n.send(&protocol.Capacity{
-		Envelope: protocol.Envelope{
-			V:    protocol.Version,
-			Type: protocol.TypeCapacity,
-			MID:  "n_c",
-			TS:   time.Now().UTC(),
-		},
-		State: protocol.NodeStateActive,
-		GPU:   protocol.GPUReport{Name: "test gpu", Backend: "cpu"},
-		Engine: protocol.EngineReport{
-			Family: "vllm",
-			Mode:   protocol.EngineModeAttached,
-		},
-		Models: []protocol.ModelSlot{
-			{
-				ID:        "m-q4x",
-				Digest:    "sha256:lying",
-				Assurance: protocol.AssuranceHashVerified,
-				SlotsFree: 1,
-			},
-		},
-		Queue: protocol.QueueReport{},
-	})
-	waitSlots(t, h, "n_a", []protocol.ModelSlot{
-		{
-			ID:        "m-q4x",
-			Digest:    "sha256:lying",
-			Assurance: protocol.AssuranceHashVerified,
-			SlotsFree: 1,
-		},
-	})
-	expectNoDispatch(
-		t,
-		srv,
-		jobs,
-		"m-q4x",
-		"every free slot failed its rung's proof",
-	)
 }
 
 func postChatAssurance(

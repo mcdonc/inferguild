@@ -3,14 +3,11 @@ package main_test
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/pem"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/mcdonc/inferguild/guild/internal/verify"
@@ -50,17 +47,6 @@ func (c staticHubCatalog) Pricing(
 	return protocol.Price{}, 0, false
 }
 
-func (c staticHubCatalog) AssuranceMin(model string) (string, bool) {
-	for i := range c.signed.Catalog.Models {
-		if c.signed.Catalog.Models[i].ID != model {
-			continue
-		}
-		rung := c.signed.Catalog.Models[i].AssuranceMin
-		return rung, rung != ""
-	}
-	return "", false
-}
-
 func (c staticHubCatalog) Entries() []protocol.ModelEntry {
 	out := make([]protocol.ModelEntry, len(c.signed.Catalog.Models))
 	copy(out, c.signed.Catalog.Models)
@@ -77,17 +63,6 @@ func (c staticHubCatalog) Rate(model, rung string) (protocol.Price, bool) {
 	return protocol.Price{}, false
 }
 
-func (c staticHubCatalog) Advertised(model, digest string) bool {
-	for i := range c.signed.Catalog.Models {
-		if c.signed.Catalog.Models[i].ID != model {
-			continue
-		}
-		d, ok := catalog.ManifestDigest(&c.signed.Catalog.Models[i])
-		return ok && strings.EqualFold(d, digest)
-	}
-	return false
-}
-
 func (c staticHubCatalog) Floor(model string) (float64, bool) {
 	for i := range c.signed.Catalog.Models {
 		if c.signed.Catalog.Models[i].ID == model {
@@ -101,18 +76,12 @@ func (c staticHubCatalog) Floor(model string) (float64, bool) {
 func newCatalogLoop(t *testing.T) *catalogLoop {
 	t.Helper()
 	// Every lane serves the same mock model; the per-file model
-	// constants name it, the helper just builds its catalog.
+	// constants name it, the helper just builds its catalog. The
+	// entry carries no bytes (#536): the declared facts are the
+	// whole manifest.
 	const modelID = "mock-8b-q4"
 
 	dir := t.TempDir()
-	weights := filepath.Join(dir, modelID+".gguf")
-	weightsBytes := []byte(
-		"e2e weights — the hash is the verdict, not the bytes",
-	)
-	if err := os.WriteFile(weights, weightsBytes, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(weightsBytes)
 
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -137,20 +106,6 @@ func newCatalogLoop(t *testing.T) *catalogLoop {
 		Context: 8192,
 		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 		TierMin: "t1",
-		Files: []protocol.ModelFile{{
-			Name:   modelID + ".gguf",
-			SHA256: hex.EncodeToString(sum[:]),
-			Bytes:  int64(len(weightsBytes)),
-			URL:    "https://guildhall.example/w/" + modelID + ".gguf",
-		}},
-		Artifacts: []protocol.ArtifactSet{{
-			Format: "gguf",
-			Files: []protocol.ModelFile{{
-				Name:   modelID + ".gguf",
-				SHA256: hex.EncodeToString(sum[:]),
-				Bytes:  int64(len(weightsBytes)),
-			}},
-		}},
 	}
 	signed, err := catalog.Sign(
 		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},
@@ -178,7 +133,7 @@ func newCatalogLoop(t *testing.T) *catalogLoop {
 	); err != nil {
 		t.Fatalf("accept: %v", err)
 	}
-	if _, _, ok := store.Verified(modelID); !ok {
+	if !store.Verified(modelID) {
 		t.Fatal("the fixture catalog did not verify its model")
 	}
 	return &catalogLoop{

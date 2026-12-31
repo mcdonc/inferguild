@@ -276,11 +276,7 @@ func (c *logCapture) summary() string {
 
 type acceptAllVerifier struct{}
 
-func (acceptAllVerifier) Verified(
-	model string,
-) (digest, assurance string, ok bool) {
-	return "sha256:stub", protocol.AssuranceHashVerified, true
-}
+func (acceptAllVerifier) Verified(model string) bool { return true }
 
 func (acceptAllVerifier) Generation() uint64 { return 1 }
 

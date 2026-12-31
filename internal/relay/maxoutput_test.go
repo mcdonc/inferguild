@@ -16,14 +16,12 @@ func thinkerCatalog() *fakeRates {
 		"m-think": {
 			price:     protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling:   1e9,
-			digest:    "sha256:think",
 			reasoning: true,
 			maxOutput: 32768,
 		},
 		"m-plain": {
 			price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 			ceiling: 1e9,
-			digest:  "sha256:plain",
 		},
 	}}
 }
@@ -51,9 +49,10 @@ func TestCapDispatchesVerbatim(t *testing.T) {
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseDigest("m-think", 1, "sha256:think")
 	waitActive(t, h, "n_a")
+	// The stored ad reads declared: the hub degraded the legacy
+	// hash-verified word in place (#536).
 	waitSlots(t, h, "n_a", []protocol.ModelSlot{{
-		ID: "m-think", SlotsFree: 1, Digest: "sha256:think",
-		Assurance: protocol.AssuranceHashVerified,
+		ID: "m-think", SlotsFree: 1, Assurance: protocol.AssuranceDeclared,
 	}})
 	jobs := serveEvents(
 		n,
@@ -114,7 +113,7 @@ func TestNoCatalogStillVerbatim(t *testing.T) {
 	n.advertise(protocol.NodeStateActive, "m-q4", 1)
 	waitActive(t, h, "n_a")
 	waitSlots(t, h, "n_a", []protocol.ModelSlot{{
-		ID: "m-q4", SlotsFree: 1, Assurance: protocol.AssuranceHashVerified,
+		ID: "m-q4", SlotsFree: 1, Assurance: protocol.AssuranceDeclared,
 	}})
 	jobs := serveEvents(
 		n,
@@ -139,17 +138,17 @@ func TestModelsCarriesOutputCap(t *testing.T) {
 	})
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseQueued(protocol.NodeStateActive, 3, []protocol.ModelSlot{
-		{ID: "m-think", SlotsFree: 1, Digest: "sha256:think",
-			Assurance: protocol.AssuranceHashVerified},
-		{ID: "m-plain", SlotsFree: 1, Digest: "sha256:plain",
-			Assurance: protocol.AssuranceHashVerified},
+		{ID: "m-think", SlotsFree: 1,
+			Assurance: protocol.AssuranceLegacyHashVerified},
+		{ID: "m-plain", SlotsFree: 1,
+			Assurance: protocol.AssuranceLegacyHashVerified},
 	})
 	waitActive(t, h, "n_a")
+	// The stored ad reads declared: the hub degraded the legacy
+	// hash-verified word in place (#536).
 	waitSlots(t, h, "n_a", []protocol.ModelSlot{
-		{ID: "m-think", SlotsFree: 1, Digest: "sha256:think",
-			Assurance: protocol.AssuranceHashVerified},
-		{ID: "m-plain", SlotsFree: 1, Digest: "sha256:plain",
-			Assurance: protocol.AssuranceHashVerified},
+		{ID: "m-think", SlotsFree: 1, Assurance: protocol.AssuranceDeclared},
+		{ID: "m-plain", SlotsFree: 1, Assurance: protocol.AssuranceDeclared},
 	})
 	list := getModels(t, srv)
 	think := entryOf(t, list, "m-think")
@@ -187,9 +186,10 @@ func TestAliasFoldsVerbatim(t *testing.T) {
 	n := dialFakeNode(t, srv, "n_a")
 	n.advertiseDigest("m-think", 1, "sha256:think")
 	waitActive(t, h, "n_a")
+	// The stored ad reads declared: the hub degraded the legacy
+	// hash-verified word in place (#536).
 	waitSlots(t, h, "n_a", []protocol.ModelSlot{{
-		ID: "m-think", SlotsFree: 1, Digest: "sha256:think",
-		Assurance: protocol.AssuranceHashVerified,
+		ID: "m-think", SlotsFree: 1, Assurance: protocol.AssuranceDeclared,
 	}})
 	jobs := serveEvents(
 		n,

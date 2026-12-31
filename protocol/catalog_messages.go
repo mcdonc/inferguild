@@ -1,15 +1,12 @@
 package protocol
 
-import (
-	"fmt"
-	"strings"
-)
+import "fmt"
 
 // CatalogUpdate is the guildhall's full Book-of-Rates snapshot, sent
 // on connect and on every change (§4 — catalogs are small). The
-// daemon MUST verify the signature and every file hash before loading
-// (verification itself is a later subissue; here signature is an
-// opaque string, e.g. "ed25519:...").
+// daemon MUST verify the signature before loading (verification
+// itself is a later subissue; here signature is an opaque string,
+// e.g. "ed25519:...").
 type CatalogUpdate struct {
 	Envelope
 	CatalogVersion int     `json:"catalog_version"`
@@ -22,108 +19,33 @@ type Catalog struct {
 	Models []ModelEntry `json:"models"`
 }
 
-// Container formats an ArtifactSet may name (§4). GGUF is the
-// single-file container llama.cpp loads. Rad is the Radiance
-// swap-on-demand engine's container — also one file per model.
-// Safetensors is vLLM's weights format: an index plus the shards it
-// names, hashed as one set because the engine loads them as one
-// set (#89 — the attached-node containers the ladder's hash rung
-// can reach). Exl2, exl3, and nvfp4 are the quant formats whose
-// weights also travel as safetensors files (#143): an exl2 dir is
-// the index plus its output.safetensors shards, an exl3 dir adds
-// quantization_config.json, an nvfp4 dir carries hf_quant_config.json
-// beside the shards — each hashed as one set, the same rule
-// safetensors follows.
-const (
-	ContainerGGUF        = "gguf"
-	ContainerRad         = "rad"
-	ContainerSafetensors = "safetensors"
-	ContainerEXL2        = "exl2"
-	ContainerEXL3        = "exl3"
-	ContainerNVFP4       = "nvfp4"
-)
-
-// The marker-quant formats' quant config: the file whose bytes say
-// how the shards decode (#143). It is part of the set — measured
-// first by the daemon's lane, required by both validators.
-const (
-	MarkerEXL3  = "quantization_config.json"
-	MarkerNVFP4 = "hf_quant_config.json"
-)
-
-// quantMarkers maps the marker-quant formats to the config file
-// their set must carry.
-var quantMarkers = map[string]string{
-	ContainerEXL3:  MarkerEXL3,
-	ContainerNVFP4: MarkerNVFP4,
-}
-
-// ValidateMarkerSet checks a marker-quant set's shape (#143): the
-// format's quant config is part of the set, and the set carries at
-// least one safetensors shard. The daemon's measuring lane produces
-// exactly this shape; both validators hold the line, so a
-// hand-edited entry cannot sign a quant set that never measured the
-// quant scheme, nor one that names a config and no weights.
-func ValidateMarkerSet(format string, files []ModelFile) error {
-	marker, ok := quantMarkers[format]
-	if !ok {
-		return nil
-	}
-	hasMarker := false
-	shards := 0
-	for _, f := range files {
-		name := strings.ToLower(f.Name)
-		if name == marker {
-			hasMarker = true
-		}
-		if strings.HasSuffix(name, ".safetensors") {
-			shards++
-		}
-	}
-	if !hasMarker {
-		return fmt.Errorf(
-			"%s set carries no %s — the quant config is part of the set",
-			format, marker,
-		)
-	}
-	if shards == 0 {
-		return fmt.Errorf(
-			"%s set carries no safetensors shard — a quant set names weights",
-			format,
-		)
-	}
-	return nil
-}
-
 // ModelEntry is one catalog model. TierMin is a performance class
-// (VRAM band + expected tok/s band), not a vendor name.
-// Artifacts carries the attached-node containers (#89): the same
-// model identity as Files, in the formats the members' own engines
-// load — an entry is identity-level, one id naming every container
-// the guild stands behind for that model.
+// (VRAM band + expected tok/s band), not a vendor name. The entry
+// carries no bytes (#536): the ladder's hash rung is gone, so no
+// manifest names weights, and the declared facts — quant, context,
+// tier — are the whole routing contract. Files and Artifacts stay
+// in the struct, never populated: the signed catalog's canonical
+// domain must not move, or an old daemon refuses the whole body
+// (the #390 trap) — an old-struct re-marshal of a files-less entry
+// emits `"files":null`, and the new hall emits exactly that, so the
+// signature verifies and the old daemon delists its own
+// container-lane models instead of the whole catalog. A catalog
+// whose entries still populate either field is refused at load
+// (internal/catalog's Validate names the strip).
 type ModelEntry struct {
-	ID        string         `json:"id"`
-	Quant     string         `json:"quant"`
-	Context   int            `json:"context"`
-	Price     Price          `json:"price"`
-	TierMin   string         `json:"tier_min"`
-	Files     []ModelFile    `json:"files"`
+	ID      string      `json:"id"`
+	Quant   string      `json:"quant"`
+	Context int         `json:"context"`
+	Price   Price       `json:"price"`
+	TierMin string      `json:"tier_min"`
+	Files   []ModelFile `json:"files"`
+	// Artifacts is the retired hash lane's attached-node container
+	// list (#89). Never populated (#536); the field stays so the
+	// canonical bytes of a files-less entry match an old daemon's
+	// re-marshal.
 	Artifacts []ArtifactSet  `json:"artifacts,omitempty"`
 	Rates     *EntryRates    `json:"rates,omitempty"`
 	Challenge *ChallengeSpec `json:"challenge,omitempty"`
-	// AssuranceMin is the entry's minimum routing rung (#118): a
-	// slot reaches this model only when its minted assurance rung is
-	// at or above the named one, enforced in the guildhall's dispatch
-	// gates alongside the policy floor (#84) and the digest gate
-	// (#44). Empty names no entry-level requirement: the declared
-	// rung suffices, subject to the floors above it. An entry set to
-	// hash-verified routes only where the weights hashed in place on
-	// the serving node, so a weights-less shim (a proxy fronting a
-	// commercial subscription, or any engine that holds no cataloged
-	// artifact) can never route the model however it advertises. The
-	// field is part of the signed body: weakening it is a new
-	// signature and a version bump, a loud visible edit.
-	AssuranceMin string `json:"assurance_min,omitempty"`
 	// MaxOutputTokens is the entry's output cap (#236): the tokens
 	// one reply may spend, published so every client offers the same
 	// ceiling instead of guessing one. It is the single owner of the
@@ -160,17 +82,15 @@ type ModelEntry struct {
 
 // EntryRates is the per-rung pricing (#92): what a slot bills at
 // when its assurance rung is the named one. The entry's base Price
-// is the declared rung's rate; an override here serves a stronger
-// rung — the challenge-verified capture earned the guild's verdict,
-// the hash-verified bytes carried the manifest's digest, and the
-// guild may price the stronger guarantee differently. An absent
-// override serves the base Price, so a founder prices per rung
-// only where the guild's policy says the rung is worth a different
-// number. Published to nodes and clients with the rest of the
-// entry — pricing is the public contract.
+// is the declared rung's rate; the challenge override here serves
+// the stronger rung — the challenge-verified capture earned the
+// guild's verdict, and the guild may price the stronger guarantee
+// differently. An absent override serves the base Price, so a
+// founder prices the rung only where the guild's policy says the
+// rung is worth a different number. Published to nodes and clients
+// with the rest of the entry — pricing is the public contract.
 type EntryRates struct {
 	Challenge *Price `json:"challenge,omitempty"`
-	Hash      *Price `json:"hash,omitempty"`
 }
 
 // Override returns the rung's rate override: the price the entry
@@ -182,15 +102,8 @@ func (r *EntryRates) Override(rung string) (Price, bool) {
 	if r == nil {
 		return Price{}, false
 	}
-	switch rung {
-	case AssuranceChallengeVerified:
-		if r.Challenge != nil {
-			return *r.Challenge, true
-		}
-	case AssuranceHashVerified:
-		if r.Hash != nil {
-			return *r.Hash, true
-		}
+	if rung == AssuranceChallengeVerified && r.Challenge != nil {
+		return *r.Challenge, true
 	}
 	return Price{}, false
 }
@@ -224,17 +137,11 @@ type ChallengeReference struct {
 	Logprobs []float64 `json:"logprobs,omitempty"`
 }
 
-// ArtifactSet is one attached-node container's manifest (#89): the
-// format, and the content-addressed files that make the artifact up
-// — one container file for gguf and rad, the index plus its shards
-// for safetensors. The set is the hash rung's contract for an
-// attached engine: a member declares which container their engine
-// loads and where it lies on disk, and the daemon hashes the set in
-// place against these lines. Set files carry no URL obligation —
-// the daemon never fetches an attached set (the engine already
-// holds the weights, and fetched bytes would vouch for weights the
-// engine never loaded); the canonical source is the member's
-// declaration, not the guild's transport.
+// ArtifactSet is the retired hash lane's attached-node container
+// shape (#89): the format, and the content-addressed files that
+// made the artifact up. Never populated (#536); the type stays so
+// the struct field above decodes an old hall's frame without
+// moving the canonical bytes.
 type ArtifactSet struct {
 	Format string      `json:"format"`
 	Files  []ModelFile `json:"files"`

@@ -9,22 +9,22 @@
 // posture, so this package is the counter to the cheapest cheat in
 // the system (an 8B under a 32B's name).
 //
+// The entries carry no bytes (#536): the ladder's hash rung is
+// gone, and an entry's declared facts — id, quant, context, tier —
+// are the whole contract. The files and artifacts fields stay on
+// the wire struct so the signed body's canonical domain does not
+// move; a catalog that still populates them is refused at load.
+//
 // The split of duties: the Service here loads, validates, and signs
 // the document and watches the file for the founder's edits; the
 // hub publishes the signed snapshot (welcome's catalog_version, §1;
 // catalog.update on connect and on change, §4); the relay reads
 // prices and plausibility bands from the manifest entries — the
 // seams #34 and #36 stood in for. The daemon's half — verify the
-// signature and every file hash before loading — is the next
-// issue; here the signature is minted and round-trip-verified in
-// tests.
+// signature before loading — is the next issue; here the signature
+// is minted and round-trip-verified in tests.
 //
-// Curation anchors: tier_min draws from the tier table below, and
-// the Artifacts container sets (#89) are the formats the guild
-// stands behind — gguf, rad, safetensors, exl2, exl3, and nvfp4,
-// the containers the
-// members' engines load (#110: the guild curates model identities,
-// never engines).
+// Curation anchors: tier_min draws from the tier table below.
 package catalog
 
 import (
@@ -150,18 +150,13 @@ type Document struct {
 // Validate checks the curation invariants: the version exists and
 // is at least 1 (0 is welcome's no-catalog placeholder), ids are
 // unique, prices are non-negative integer groats, the tier is one
-// of the table's classes, and every model is content-addressed —
-// through its top-level files, through its attached containers
-// (#89), or both. A declared (appliance) entry (#481) is the
-// exception: it names no container and carries no files. A
-// top-level file names a 64-hex sha256, a size,
-// and a source; a container set carries the same per-file contract
-// minus the URL (attached sets are hashed where they lie, never
-// fetched). The entry's minimum routing rung (#118), when set, must
-// be a ladder rung word, and the reasoning budget hint (#114), when
-// set, fits the entry's own context. The point is the same as
-// identity's file loader: a bad catalog fails at startup, loudly,
-// not at the first node that trusts it.
+// of the table's classes, and every model entry carries no bytes —
+// no top-level files, no artifact set (#536: the hash rung is
+// gone, the catalog's word is the whole claim, and the founder's
+// own file is the migration's hand). The reasoning budget hint
+// (#114), when set, fits the entry's own context. The point is the
+// same as identity's file loader: a bad catalog fails at startup,
+// loudly, not at the first node that trusts it.
 func Validate(d Document) error {
 	if d.Version < 1 {
 		return fmt.Errorf(
@@ -213,9 +208,8 @@ func Validate(d Document) error {
 		// curation typo out — so they run as a table. A new per-entry
 		// invariant joins the list, not the branch chain.
 		for _, check := range []func(*protocol.ModelEntry) error{
-			validateFiles, validateArtifacts, validateRates,
-			validateChallenge, validateAssuranceMin, validateMaxOutput,
-			validateTokSCeiling,
+			validateNoBytes, validateRates, validateChallenge,
+			validateMaxOutput, validateTokSCeiling,
 		} {
 			if err := check(m); err != nil {
 				return err
@@ -225,19 +219,34 @@ func Validate(d Document) error {
 	return nil
 }
 
-func validateAssuranceMin(m *protocol.ModelEntry) error {
-	switch m.AssuranceMin {
-	case "", protocol.AssuranceDeclared,
-		protocol.AssuranceChallengeVerified,
-		protocol.AssuranceHashVerified:
-		return nil
+// validateNoBytes holds the ladder collapse's migration line
+// (#536): a catalog entry carries no manifest and no artifact set.
+// The wire fields stay on the struct so the signed body's
+// canonical domain does not move, but the founder's file is the
+// migration's hand — an entry that still populates either field is
+// refused with the strip named, and the founder edits the file
+// (removing the files and artifacts blocks), never the code. A
+// signed manifest here would also be a body the new daemon's
+// verify refuses, so refusing at load keeps the hall from
+// publishing a catalog its own nodes reject.
+func validateNoBytes(m *protocol.ModelEntry) error {
+	if len(m.Files) > 0 {
+		return fmt.Errorf(
+			"catalog: model %q still carries %d files — the hash rung is gone "+
+				"(#536); strip the files block from the entry",
+			m.ID,
+			len(m.Files),
+		)
 	}
-	return fmt.Errorf(
-		"catalog: model %q names assurance_min %q — not one of the ladder's "+
-			"rungs (declared, challenge-verified, hash-verified)",
-		m.ID,
-		m.AssuranceMin,
-	)
+	if len(m.Artifacts) > 0 {
+		return fmt.Errorf(
+			"catalog: model %q still carries %d artifact sets — the hash rung "+
+				"is gone (#536); strip the artifacts block from the entry",
+			m.ID,
+			len(m.Artifacts),
+		)
+	}
+	return nil
 }
 
 func validateMaxOutput(m *protocol.ModelEntry) error {
@@ -291,24 +300,15 @@ func validateTokSCeiling(m *protocol.ModelEntry) error {
 }
 
 func validateRates(m *protocol.ModelEntry) error {
-	if m.Rates == nil {
+	if m.Rates == nil || m.Rates.Challenge == nil {
 		return nil
 	}
-	for name, p := range map[string]*protocol.Price{
-		"challenge": m.Rates.Challenge,
-		"hash":      m.Rates.Hash,
-	} {
-		if p == nil {
-			continue
-		}
-		if p.InPer1k < 0 || p.OutPer1k < 0 {
-			return fmt.Errorf(
-				"catalog: model %q has a negative %s rate — groats per K-token never "+
-					"pay members to spend",
-				m.ID,
-				name,
-			)
-		}
+	if p := m.Rates.Challenge; p.InPer1k < 0 || p.OutPer1k < 0 {
+		return fmt.Errorf(
+			"catalog: model %q has a negative challenge rate — groats per "+
+				"K-token never pay members to spend",
+			m.ID,
+		)
 	}
 	return nil
 }
@@ -372,145 +372,6 @@ func validateChallenge(m *protocol.ModelEntry) error {
 		}
 	}
 	return nil
-}
-
-func validateArtifacts(m *protocol.ModelEntry) error {
-	formats := make(map[string]bool, len(m.Artifacts))
-	for k := range m.Artifacts {
-		a := &m.Artifacts[k]
-		switch a.Format {
-		case protocol.ContainerGGUF,
-			protocol.ContainerRad,
-			protocol.ContainerSafetensors,
-			protocol.ContainerEXL2,
-			protocol.ContainerEXL3,
-			protocol.ContainerNVFP4:
-			if formats[a.Format] {
-				return fmt.Errorf(
-					"catalog: model %q carries two %s artifact sets — one set per format, "+
-						"or the hash rung's verdict is ambiguous",
-					m.ID,
-					a.Format,
-				)
-			}
-			formats[a.Format] = true
-		default:
-			return fmt.Errorf(
-				"catalog: model %q names artifact format %q — the containers the guild "+
-					"stands behind are gguf, rad, safetensors, exl2, exl3, and nvfp4",
-				m.ID,
-				a.Format,
-			)
-		}
-		switch a.Format {
-		case protocol.ContainerGGUF, protocol.ContainerRad:
-			if len(a.Files) != 1 {
-				return fmt.Errorf(
-					"catalog: model %q carries %d files in its %s set — a container is one "+
-						"file",
-					m.ID,
-					len(a.Files),
-					a.Format,
-				)
-			}
-		default:
-			if len(a.Files) == 0 {
-				return fmt.Errorf(
-					"catalog: model %q carries no files in its %s set — a "+
-						"manifest is content-addressed or it is nothing",
-					m.ID,
-					a.Format,
-				)
-			}
-		}
-		if err := protocol.ValidateMarkerSet(a.Format, a.Files); err != nil {
-			return fmt.Errorf("catalog: model %q: %w", m.ID, err)
-		}
-		for j := range a.Files {
-			if err := validateFile(m.ID, j, &a.Files[j], false); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func validateFiles(m *protocol.ModelEntry) error {
-	if len(m.Files) == 0 {
-		// The entry carries no top-level files. An artifacts-only
-		// entry is content-addressed through its sets
-		// (validateArtifacts judges those). A declared
-		// (appliance) entry (#481) carries no artifact at all, and
-		// the rung alone is its claim. Either way there is nothing
-		// here to validate.
-		return nil
-	}
-	for j := range m.Files {
-		if err := validateFile(m.ID, j, &m.Files[j], true); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func validateFile(
-	id string,
-	j int,
-	f *protocol.ModelFile,
-	urlRequired bool,
-) error {
-	if err := ValidShardName(f.Name); err != nil {
-		return fmt.Errorf("catalog: model %q file %d: %w", id, j, err)
-	}
-	if !IsSha256Hex(f.SHA256) {
-		return fmt.Errorf(
-			"catalog: model %q file %q sha256 %q is not 64 hex characters",
-			id,
-			f.Name,
-			f.SHA256,
-		)
-	}
-	if f.Bytes <= 0 {
-		return fmt.Errorf(
-			"catalog: model %q file %q has bytes %d — a shard has a size",
-			id,
-			f.Name,
-			f.Bytes,
-		)
-	}
-	if urlRequired && f.URL == "" {
-		return fmt.Errorf(
-			"catalog: model %q file %q has no url — the daemon needs a source to "+
-				"fetch and hash against",
-			id,
-			f.Name,
-		)
-	}
-	return nil
-}
-
-// ValidShardName is the manifest file-name rule (protocol's
-// ValidateShardName): any name that is not a bare file name is
-// refused — separators would walk out of the weights directory
-// through filepath.Join (the drive colon included, on the windows
-// build), and NUL or newline would forge the manifest digest's
-// field and record separators. The rule lives in protocol because
-// both ends need it: Validate refuses such a name before the guild
-// signs it, and the daemon re-checks at verify time — the signature
-// is trusted for who said a thing, not for how it was spelled. The
-// proposal path (§11) holds the same line.
-func ValidShardName(name string) error {
-	return protocol.ValidateShardName(name)
-}
-
-// IsSha256Hex reports whether s is a bare sha256 hex digest — §4's
-// files[].sha256 shape (64 hex characters, case-insensitive; the
-// capacity ad's digest carries the "sha256:" prefix, the manifest
-// does not). The check is protocol's IsSha256: one rule, shared by
-// the catalog validation here, the daemon's verify-time re-check,
-// and the proposal path (§11).
-func IsSha256Hex(s string) bool {
-	return protocol.IsSha256(s)
 }
 
 // Load reads and validates the catalog file at path.
@@ -595,11 +456,18 @@ func Sign(d Document, key ed25519.PrivateKey) (Signed, error) {
 
 // Verify checks a Signed against the guild's public key: the
 // signature must be a well-formed ed25519 signature over the
-// canonical form of exactly this version and catalog. A tampered
-// body, a moved version, an unsigned catalog, or the wrong key
+// canonical form of exactly this version and catalog, and the body
+// must carry no manifest — an entry that still populates files or
+// artifacts is a pre-collapse catalog, refused whole whatever its
+// signature says (#536). A tampered body, a moved version, an
+// unsigned catalog, the wrong key, or a manifest left in the file
 // fails — the round trip Sign → Verify is what this issue pins;
 // the daemon's verify-before-load lands the same check on the
-// receiving side.
+// receiving side. The manifest refusal is the transition window's
+// other half: a new daemon on an old hall whose catalog still
+// names weights refuses the body and delists, and the window
+// closes when the hall upgrades and re-signs. Documented, not
+// prevented.
 func Verify(s Signed, pub ed25519.PublicKey) error {
 	if len(pub) != ed25519.PublicKeySize {
 		return fmt.Errorf(
@@ -629,6 +497,11 @@ func Verify(s Signed, pub ed25519.PublicKey) error {
 		return fmt.Errorf(
 			"catalog: signature does not verify — tampered catalog or wrong key",
 		)
+	}
+	for i := range s.Catalog.Models {
+		if err := validateNoBytes(&s.Catalog.Models[i]); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -258,14 +258,8 @@ func TestValidationRefusesAnOversizeProbe(t *testing.T) {
 }
 
 // TestDefensiveZeroAnswers pins the guards a validated document
-// cannot trip: a nil manifest and a challenge-free entry.
+// cannot trip: an unlisted model's seams.
 func TestDefensiveZeroAnswers(t *testing.T) {
-	if d, ok := catalog.ManifestDigest(nil); ok || d != "" {
-		t.Fatalf("ManifestDigest(nil) = %q, %v", d, ok)
-	}
-	if d, ok := catalog.FilesDigest(nil); ok || d != "" {
-		t.Fatalf("FilesDigest(nil) = %q, %v", d, ok)
-	}
 	s, _, _ := openFixture(t, 9)
 	if _, ok := s.Rate("no-such-model",
 		protocol.AssuranceChallengeVerified); ok {
@@ -320,18 +314,18 @@ func TestWatchRefusesABrokenTree(t *testing.T) {
 	}
 }
 
-// TestSnapshotDeepCopiesRates pins the copy: a caller mutating a
-// snapshot's overrides leaves the held catalog's prices alone.
+// TestSnapshotDeepCopiesEntries pins the copy: a caller mutating a
+// snapshot's entries leaves the held catalog alone.
 func TestSnapshotDeepCopiesRates(t *testing.T) {
 	s, _, _ := openFixture(t, 13)
 	_, cat, _ := s.Snapshot()
 	if len(cat.Models) != 1 {
 		t.Fatalf("snapshot holds %d models", len(cat.Models))
 	}
-	cat.Models[0].Files[0].Name = "mutated"
+	cat.Models[0].ID = "mutated"
 	_, fresh, _ := s.Snapshot()
-	if fresh.Models[0].Files[0].Name == "mutated" {
-		t.Fatal("the snapshot's file list aliases the held catalog")
+	if fresh.Models[0].ID == "mutated" {
+		t.Fatal("the snapshot's model list aliases the held catalog")
 	}
 }
 
@@ -371,7 +365,6 @@ func TestSnapshotDeepCopiesOverrides(t *testing.T) {
 	doc := fixtureDoc(1)
 	doc.Models[0].Rates = &protocol.EntryRates{
 		Challenge: &protocol.Price{InPer1k: 5, OutPer1k: 10},
-		Hash:      &protocol.Price{InPer1k: 6, OutPer1k: 12},
 	}
 	b, err := json.Marshal(doc)
 	if err != nil {
@@ -391,22 +384,14 @@ func TestSnapshotDeepCopiesOverrides(t *testing.T) {
 	}
 
 	_, cat, _ := s.Snapshot()
-	if cat.Models[0].Rates == nil ||
-		cat.Models[0].Rates.Challenge == nil ||
-		cat.Models[0].Rates.Hash == nil {
-		t.Fatal("the snapshot dropped the entry's rate overrides")
+	if cat.Models[0].Rates == nil || cat.Models[0].Rates.Challenge == nil {
+		t.Fatal("the snapshot dropped the entry's rate override")
 	}
 	*cat.Models[0].Rates.Challenge = protocol.Price{}
-	*cat.Models[0].Rates.Hash = protocol.Price{}
 
 	if p, ok := s.Rate(
 		"mock-8b-q4", protocol.AssuranceChallengeVerified,
 	); !ok || p != (protocol.Price{InPer1k: 5, OutPer1k: 10}) {
-		t.Fatalf("the snapshot's mutation reached the held rate: %v", p)
-	}
-	if p, ok := s.Rate(
-		"mock-8b-q4", protocol.AssuranceHashVerified,
-	); !ok || p != (protocol.Price{InPer1k: 6, OutPer1k: 12}) {
 		t.Fatalf("the snapshot's mutation reached the held rate: %v", p)
 	}
 }

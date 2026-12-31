@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -65,13 +64,6 @@ func daemonDir(t *testing.T) string {
 		ID: "m-7b", Quant: "q4_0", Context: 8192,
 		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
 		TierMin: "t1",
-		Artifacts: []protocol.ArtifactSet{{
-			Format: "gguf",
-			Files: []protocol.ModelFile{{
-				Name: "m-7b.gguf", SHA256: strings.Repeat("ab", 32),
-				Bytes: 1,
-			}},
-		}},
 	}
 	doc := catalog.Document{Version: 2, Models: []protocol.ModelEntry{entry}}
 	b, err := json.Marshal(doc)
@@ -252,8 +244,8 @@ func TestRunServerBootsAndServesUntilSignal(t *testing.T) {
 			VRAMFreeMB:  50,
 		},
 		Bench: map[string]float64{"m-7b_tok_s": 31},
-		Models: []protocol.ModelSlot{{ID: "m-7b", Digest: "sha256:ab",
-			Assurance: protocol.AssuranceHashVerified, SlotsFree: 2}},
+		Models: []protocol.ModelSlot{{ID: "m-7b",
+			Assurance: protocol.AssuranceLegacyHashVerified, SlotsFree: 2}},
 		Queue: protocol.QueueReport{Depth: 1},
 	}
 	cb, err := protocol.Marshal(cap)
