@@ -253,8 +253,8 @@ system     net groat supply +5.0     ·   treasury cash $6.00
   (#536: declared, or challenge-verified by the guildhall's
   verdict), and is local-first.
 - **Router:** model → node matching with locality (hot models stay
-  loaded, sessions pin to the node holding the KV cache),
-  credit-weighted queueing — see [Routing](#routing).
+  loaded, sessions pin to the node holding the KV cache) — see
+  [Routing](#routing).
 - **Model catalog** (the "Book of Rates"): guild-approved models with
   performance-class quantization profiles (e.g. qwen3-14b-q4 for any
   16–24GB card), published as a signed document of words (#536: the
@@ -803,7 +803,8 @@ Capability-matching lives in three other layers:
 
 The commitment tracker (#270) measures uptime while advertised, the
 interruption rate, and ad churn over a rolling thirty-day window. The
-board shows the measure. The pick does not weigh it.
+board shows the uptime and interruption numbers. The pick does not
+weigh it.
 
 Side benefit: a ~200W small box is a genuinely efficient home for the
 small models it can hold. Matching those models to modest cards

@@ -86,10 +86,11 @@ The guild runs on the rules of a gift economy, not a market.
    any home router.
 3. **The hall routes.** A request arrives at the guildhall, and the
    hall routes it to a member's machine. Members' copies of the same
-   model wind up together in a pool, and the hall spreads load across
-   the pool. The hall also prefers to send a conversation back to the
-   machine that already holds its model in memory, so a hot model
-   keeps answering without a reload.
+   model wind up together in a pool, and the hall sends each request
+   to the first machine in the pool with room for it. The hall also
+   prefers to send a conversation back to the machine that already
+   holds its model in memory, so a hot model keeps answering without
+   a reload.
 4. **Your own computer always wins.** The daemon never holds your GPU
    hostage. When your own work needs it, tell the daemon to step
    aside (`guild pause`): it stops taking guild work within moments,
