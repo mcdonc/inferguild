@@ -1019,6 +1019,13 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
+<li>The guild daemon's engine-config load strips the hash lane's
+  retired <code>container</code>, <code>path</code>, and <code>file</code> fields with a warning
+  instead of refusing to boot (#566): a pre-#539 config no longer
+  crash-loops the daemon — and blocks the <code>nixos-rebuild switch</code>
+  that would fix it. The delist directive strips them too, healing
+  the file; <code>guild setup write</code>'s boot-path validation still refuses
+  them, so the write path does not write dead fields.</li>
 <li>The hall's catalog load strips the retired <code>files</code> and
   <code>artifacts</code> blocks with a warning instead of refusing to start
   (#563): a pre-collapse state file no longer crash-loops the
