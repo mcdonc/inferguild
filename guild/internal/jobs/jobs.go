@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mcdonc/inferguild/guild/internal/mdns"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -78,7 +79,13 @@ func noRedirect(
 // New builds a Runner, completing cfg's zero fields.
 func New(cfg Config) *Runner {
 	if cfg.Client == nil {
-		cfg.Client = &http.Client{CheckRedirect: noRedirect}
+		// #522: the engine's url may carry an mDNS host; the job's
+		// dialer resolves it over the LAN before the system resolver
+		// gets it.
+		cfg.Client = &http.Client{
+			CheckRedirect: noRedirect,
+			Transport:     mdns.Transport(),
+		}
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now

@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/guild/internal/gpu"
+	"github.com/mcdonc/inferguild/guild/internal/mdns"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -269,9 +270,16 @@ func New(cfg Config) *Supervisor {
 	}
 	family, version := protocol.ParseEngineIdentity(cfg.Identity)
 	return &Supervisor{
-		cfg:     cfg,
-		log:     cfg.Log,
-		http:    &http.Client{CheckRedirect: noRedirect},
+		cfg: cfg,
+		log: cfg.Log,
+		// The engine's url may name the engine by an mDNS host (the
+		// .local name an appliance answers under, #522): the probes'
+		// dialer resolves such names over the LAN before the system
+		// resolver gets them.
+		http: &http.Client{
+			CheckRedirect: noRedirect,
+			Transport:     mdns.Transport(),
+		},
 		state:   protocol.NodeStateUnhealthy,
 		changes: make(chan struct{}, 1),
 

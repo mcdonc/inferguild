@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mcdonc/inferguild/guild/internal/mdns"
 )
 
 // setupProbeTimeout bounds one HTTP probe of the engine. A health
@@ -213,8 +215,12 @@ func setupGetJSON(url string, v any, apiKey string) error {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 	client := &http.Client{
-		Timeout:       setupProbeTimeout,
+		Timeout: setupProbeTimeout,
+		// #522: the probed url may carry an mDNS host; the setup
+		// verb's dialer resolves it over the LAN before the system
+		// resolver gets it.
 		CheckRedirect: noRedirect,
+		Transport:     mdns.Transport(),
 	}
 	resp, err := client.Do(req)
 	if err != nil {

@@ -84,6 +84,14 @@ model per process — either or both.
 The url may point at a local engine or a remote one (#458). The
 config load checks only that the url holds a host.
 
+The url may point at the engine through an mDNS host: the `.local`
+name an appliance box answers under (#522). Plain DNS carries no
+answer for such a name, and Go's resolver reads the name server
+only. The daemon asks the LAN's mDNS group first, connects to the
+address the engine answers from, and keeps the `.local` name as the
+request's Host header. A url the name server already answers for is
+unaffected.
+
 ```json
 {
   "identity": "vllm 0.8",
