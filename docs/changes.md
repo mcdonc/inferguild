@@ -76,6 +76,11 @@ tagged `vX.Y.Z`.
   entry still gets the refusal, which now says the command the
   founder runs.
 
+- `guildhall member list` shows the founding cohort (#516). A member
+  whose elevation mark is set carries a trailing `founding cohort`
+  tag. The rest of the line is unchanged. The founder reads the
+  cohort from the CLI instead of querying the ledger.
+
 ### Removed
 
 - The login page's explanatory paragraphs (#503). The page shows

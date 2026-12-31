@@ -326,6 +326,40 @@ func TestMemberListProvenance(t *testing.T) {
 	}
 }
 
+func TestMemberListMarksTheFoundingCohort(t *testing.T) {
+	srv, led, _, ledgerPath, fkey := signupHall(t)
+	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
+	sc, page := htmlDo(t, srv, "", http.MethodPost,
+		"/signup/"+code, "name=cy&agree=yes")
+	if sc != http.StatusOK {
+		t.Fatalf("POST signup: %d %s", sc, page)
+	}
+	if err := led.Elevate(context.Background(), "cy",
+		"the assembly's decision"); err != nil {
+		t.Fatalf("Elevate(cy): %v", err)
+	}
+
+	exit, out, _ := execGuildhall(t, "member", "list",
+		"--ledger", ledgerPath)
+	if exit != 0 {
+		t.Errorf("member list exit = %d", exit)
+	}
+	// cy is of the founding cohort: the tag trails the line, and the
+	// provenance and accepted columns stay as they were.
+	if !strings.Contains(out,
+		"cy\tinvited by founder (the founder's own invitation)\taccepted ") {
+		t.Errorf("member list lacks cy's provenance:\n%s", out)
+	}
+	if !strings.Contains(out, "\tfounding cohort\n") {
+		t.Errorf("member list lacks the trailing cohort tag:\n%s", out)
+	}
+	// The founder is not of the cohort: the line is unchanged.
+	if !strings.Contains(out,
+		"founder\tno attested invitation (founder mint or token issue)\n") {
+		t.Errorf("member list changed the founder's line:\n%s", out)
+	}
+}
+
 func TestSignupGrantsExactlyOnceUnderRace(t *testing.T) {
 	srv, led, _, _, fkey := signupHall(t)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")

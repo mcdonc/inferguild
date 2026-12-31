@@ -82,16 +82,27 @@ func runMemberList(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		byName[grants[i].Invitee] = &grants[i]
 	}
 	for _, m := range members {
+		cohort := ""
+		_, elevated, known, ferr := s.MemberFacts(ctx, m)
+		if ferr != nil {
+			log.Error("guildhall: member list: reading member facts",
+				"member", m, "err", ferr)
+			return 1
+		}
+		if known && elevated {
+			cohort = "\tfounding cohort"
+		}
 		if g, ok := byName[m]; ok {
 			vouched := g.Sponsor + " and " + g.Cosigner
 			if g.Sponsor == g.Cosigner {
 				vouched = g.Sponsor + " (the founder's own invitation)"
 			}
-			fmt.Printf("%s\tinvited by %s\taccepted %s\n",
-				m, vouched, g.GrantedAt)
+			fmt.Printf("%s\tinvited by %s\taccepted %s%s\n",
+				m, vouched, g.GrantedAt, cohort)
 			continue
 		}
-		fmt.Printf("%s\tno attested invitation (founder mint or token issue)\n", m)
+		fmt.Printf("%s\tno attested invitation (founder mint or token issue)%s\n",
+			m, cohort)
 	}
 	return 0
 }
