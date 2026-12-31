@@ -953,6 +953,11 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
+<li>The docs link in the invite mail and the foyer (#513): the mail
+  points invitees at the published docs, and the foyer front page
+  links them too. The URL is one fixed address for every hall, not
+  per-hall config. A test pins the copies of the URL to one
+  another.</li>
 <li>The member roster (#509): <code>guild members</code> lists the guild's current
   members — the name and who vouched for each. The hall answers
   <code>GET /members</code> to any valid member token: visibility is not
