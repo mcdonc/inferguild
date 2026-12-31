@@ -9,8 +9,10 @@ You do not write a proposal. The daemon does.
 
 Attach a model the catalog does not have yet. The daemon drafts
 the entry from the facts you stated at attach: the id, the quant,
-the context window, the parameter count, and the serving box's
-VRAM. Nothing is measured and nothing is hashed. The hall reads
+the context window, and the parameter count. Nothing is measured
+and nothing is hashed. The serving box's VRAM completes the draft.
+A local box's VRAM comes from the OS probe, and a remote box's
+comes from the declared gpu. The hall reads
 the tier and the price from those facts, and the founder blesses
 or overrides them.
 

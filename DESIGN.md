@@ -437,7 +437,10 @@ replaced served the same binary again. It:
 
 The NixOS module (#76) writes the same shape declaratively: the
 dedicated user, the hardened unit, and the attach config rendered
-into the store — no engine derivation in the closure at all.
+into the store — no engine derivation in the closure at all. The
+module's model options still require the retired container and
+path fields, so its rendered config is one the daemon refuses at
+load. Fixing that is the module's own change, still open (#536).
 
 Local-first signals, for the member's take-back and beyond (phase 0
 ships `guild pause` + engine slot pressure, both portable;
@@ -976,10 +979,10 @@ ToS exposure is the member's own contract, not the guild's
 enforcement problem. No structural backstop remains: the ladder's
 entry floor (#118) retired with the hash rung (#536), and a proxy
 holds the declared word like any member. What stands is the
-bless itself — the founder's word, recorded against a persistent
-identity — and the assembly's AUP. The closing principle holds its
-shape: **the guild only vouches for what it can judge.** A
-contribution is the member's hardware and answers, both judgeable
+bless itself: the founder's word, recorded against a persistent
+identity. The assembly's AUP stands beside it. The closing principle
+holds its shape: **the guild only vouches for what it can judge.**
+A contribution is the member's hardware and answers, both judgeable
 in the open. A subscription hides both.
 
 **The categorical wall: CSAM.** One narrow class has no shades of gray

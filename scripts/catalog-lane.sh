@@ -3,7 +3,7 @@
 # binaries: keygen, boot with --catalog/--catalog-key, catalog.update
 # on connect, the daemon's verify-before-load (signature against
 # the pinned public half, the entry's words checked), a chat
-# request billed at the manifest price, and a catalog edit
+# request billed at the entry's price, and a catalog edit
 # republished without a restart. Requires the devenv shell: the
 # Go toolchain is nix-provisioned.
 set -euo pipefail
@@ -58,7 +58,7 @@ grep -q "catalog verified" "$tmp/guild.log" \
   || { echo "FAIL: daemon never verified the catalog"; cat "$tmp/guild.log"; exit 1; }
 
 # 4. a chat request through the whole stack: served, metered, and
-# posted at the manifest's in/out halves (1/2 groats per K).
+# posted at the entry's in/out halves (1/2 groats per K).
 up=""
 for _ in $(seq 1 200); do
   code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8099/v1/chat/completions \

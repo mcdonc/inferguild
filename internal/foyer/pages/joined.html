@@ -51,8 +51,9 @@ above. The address is remembered, so you log in once.</li>
 {{if .Attach}}
 <p>Use the guild binary you fetched to attach the machine. The
 member token comes from the guild config you saved. Fill in the
-model facts: the id, the quant, the context window, and the
-parameter count where you know it:</p>
+model facts: the id, the quant, and the context window. Add
+<code>--params</code> with the model's parameter count, in
+millions, when you know it:</p>
 <pre>{{.Attach}}</pre>
 <p>An appliance box (an Olares One) takes no installs. Run the
 daemon on another machine that can reach the box, and state the

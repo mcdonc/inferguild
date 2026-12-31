@@ -35,7 +35,7 @@ let
           linkBase = "https://guild.example.com";
           founder = "founder";
           operatorUsers = [ "chrism" ];
-          assuranceFloor = "hash-verified";
+          assuranceFloor = "challenge-verified";
           smtpAddress = "127.0.0.1:25";
           smtpFrom = "hall@g.example";
           notifyEmail = "founder@g.example";
@@ -247,7 +247,7 @@ assert configHas configText "rate" "'1'";
 assert configHas configText "floor" "'-100'";
 assert configHas configText "max-tokens" "'2048'";
 assert configHas configText "max-tok-s" "'1000000.000000'";
-assert configHas configText "assurance-floor" "hash-verified";
+assert configHas configText "assurance-floor" "challenge-verified";
 assert configHas configText "smtp-addr" "'127.0.0.1:25'";
 assert configHas configText "smtp-from" "hall@g.example";
 assert configHas configText "notify-email" "founder@g.example";

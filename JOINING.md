@@ -493,13 +493,13 @@ friends run on hardware they already own.
 | ---- | ---------------------------- |
 | invite + house rules | two signatures before a code exists — [PROTOCOL §10](PROTOCOL.md#10-invitations--the-attestation-lifecycle); private guild, real identity, AUP — [DESIGN: lawfulness](DESIGN.md#lawfulness) |
 | use-only membership | an API key per app + the floor — [DESIGN: economics](DESIGN.md#economics-v1--mutual-credit-spend-into-debt) |
-| one path at install | attach your engine — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
+| one path at install | attach your engine — [ENGINES: attach mode](ENGINES.md#attach-mode), [DESIGN: engine distribution](DESIGN.md#engine-distribution) |
 | `guild attach` | validation before writes, the engine config, the member-token mint — [PROTOCOL §2](PROTOCOL.md#2-node-identity--the-attach-command) |
 | "yes, that's my machine" | `guild attach`'s member-token mint — [PROTOCOL §2](PROTOCOL.md#2-node-identity--the-attach-command) |
 | your model goes live | the proposal queue: the daemon drafts, the founder blesses — [PROTOCOL §11](PROTOCOL.md#11-model-proposals--daemon--guildhall) |
 | adding another computer | one node per box by convention, all owned by the one member account — [DESIGN: node anatomy](DESIGN.md#node-anatomy) |
 | a model the guild vouches for | the two-rung assurance ladder (#536): the config's claimed words checked against the signed entry (#147), the challenge verdict above them — [PROTOCOL §4](PROTOCOL.md#4-catalog--guildhall--daemon) |
-| named weights on an attached model | the declared facts the config claims, checked against the entry — [ENGINES: attach mode](ENGINES.md#attach-mode-an-engine-the-member-already-runs) |
+| named weights on an attached model | the declared facts the config claims, checked against the entry — [ENGINES: attach mode](ENGINES.md#attach-mode) |
 | the club's test questions | signed, rotating challenges and spot checks — [PROTOCOL §9](PROTOCOL.md#9-challenges--guildhall--daemon) |
 | "offered only where your word is enough" | the assurance ladder and the dispatch floor — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--daemon--guildhall) |
 | steps aside on your command | local-first pause — [PROTOCOL §3](PROTOCOL.md#3-capacity-advertisement--daemon--guildhall) |

@@ -253,8 +253,7 @@ func (s *Surface) attachLine() string {
 		return ""
 	}
 	return "./guild attach --engine-url http://127.0.0.1:8000 \\\n" +
-		"  --model <model-id> --quant <quant> --context <tokens> \\\n" +
-		"  --params <millions>"
+		"  --model <model-id> --quant <quant> --context <tokens>"
 }
 
 // signupData is the signup page's render: the attestation (who

@@ -76,8 +76,12 @@ patches, or updates the engine.
 
 ## Attach mode
 
-The installer and the NixOS module both write the same attach
-config. The engine is the map (#81): a shared top-level url that
+The installer writes the attach config this section describes.
+The NixOS module renders one too, with a gap: its model options
+still require the retired `container` and `path` fields, and the
+daemon refuses those fields at load. The installer is the working
+path until the module catches up (#536). The engine is the map
+(#81): a shared top-level url that
 models resolve to, or a per-model url for engines that serve one
 model per process — either or both.
 
@@ -163,7 +167,7 @@ machine. When a remote engine reports no device of its own, the
 advertisement's gpu object carries the daemon machine's hardware,
 not the engine's. A stated gpu replaces that fallback (#481, and
 #539 made it optional for every config): a config whose gpu object
-names the serving box's facts labels the node with them, and the
+states the serving box's facts labels the node with them, and the
 OS probe never labels a node that states one.
 A URL that stops answering drops its own ids
 from the advertisement, and the node goes unhealthy with it.
@@ -233,10 +237,10 @@ routes to the model:
 }
 ```
 
-  A config that names the retired hash lane's fields — `container`,
-  `path`, or `file` — refuses at load, and the refusal names the
-  fix: delete them. The daemon never hashes weights anymore
-  (#539), so the fields claim nothing.
+  A config that still carries the retired hash lane's fields
+  (`container`, `path`, or `file`) refuses at load. The refusal
+  message states the fix: delete them. The daemon never hashes
+  weights anymore (#539), so the fields claim nothing.
 - **challenge-verified** — the engine currently passes the guild's
   signed behavioral challenge (#9). The guildhall's verdict to
   mint; a node never sends it.

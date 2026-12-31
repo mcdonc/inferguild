@@ -478,8 +478,8 @@ func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 		"catalog",
 		"",
 		"path to the founder-curated catalog file (JSON: version + model "+
-			"manifests, PROTOCOL.md §4; loaded, signed, and published to nodes as "+
-			"catalog.update — a model with a manifest entry is priced and banded by it)",
+			"entries, PROTOCOL.md §4; loaded, signed, and published to nodes as "+
+			"catalog.update — a model with a catalog entry is priced and banded by it)",
 	)
 	o.catalogKeyPath = fs.String(
 		"catalog-key",
@@ -563,7 +563,7 @@ func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 			"catalog entry: a measured delivery rate above it flags the job "+
 			"for review (0: unjudged). The default is the test tier, "+
 			"generous enough that the mock engine's instant replies pass; "+
-			"a model with a manifest entry is banded at its performance-class "+
+			"a model with a catalog entry is banded at its performance-class "+
 			"tier instead",
 	)
 	o.linkBase = fs.String(

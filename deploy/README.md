@@ -94,8 +94,8 @@ A new entry no longer starts with the founder's CLI and a number
 pasted over chat. A member's daemon sends `model.propose`
 (PROTOCOL §11) with the declared facts; the draft lands in the
 hall's queue with every technical field pre-filled. The founder
-reads the queue, adds the two fields that are guild policy — tier
-and price, with defaults derived from the declared facts — and
+reads the queue, adds the two fields that are guild policy (tier
+and price, with defaults derived from the declared facts), and
 blesses it:
 
 ```
@@ -121,12 +121,12 @@ the member's model simply stays out of the offer.
 
 Two rules the founder keeps in mind. A proposal's declared facts
 must agree with the cataloged id when one exists: the quant and
-the context are the facts a collision turns on. And a collision —
-a proposal whose declared facts disagree with a cataloged id, or
-two members proposing one id with different facts — refuses the
-approval: resolve by deny, or bless under a namespaced
-id with `--as`. Nothing routes without the signature; the queue
-never blesses itself.
+the context are the facts a collision turns on. And a collision
+refuses the approval. A collision is a proposal whose declared
+facts disagree with a cataloged id, or two members proposing one
+id with different facts. Resolve it by deny, or bless under a
+namespaced id with `--as`. Nothing routes without the signature;
+the queue never blesses itself.
 
 The founder still writes entries by hand when a model should exist
 before any member serves it (a mirror URL, an answer key, a
@@ -142,7 +142,7 @@ emails the founder one notice: who proposed what, the declared
 facts, and the approve line.
 
 ```
-Subject: inferguild: catalog blessing pending — daemon / qwen3-14b-q4
+Subject: inferguild: catalog blessing pending - daemon / qwen3-14b-q4
 
 A catalog proposal waits for your blessing.
 
@@ -202,7 +202,7 @@ it; there is nothing to configure. When the founder approves, the
 hall emails the member at the address on file:
 
 ```
-Subject: inferguild: blessed — qwen3-14b-q4
+Subject: inferguild: blessed - qwen3-14b-q4
 
 Your catalog proposal is blessed.
 
@@ -223,7 +223,7 @@ entry.
 When the founder denies, the reason travels with the verdict:
 
 ```
-Subject: inferguild: not blessed — qwen3-14b-q4
+Subject: inferguild: not blessed - qwen3-14b-q4
 
 Your catalog proposal was denied.
 
