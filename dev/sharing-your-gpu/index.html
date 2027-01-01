@@ -1356,7 +1356,9 @@ looks like this:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>guild<span class="w"> </span>serve<span class="w"> </span>--hall<span class="w"> </span>https://guildhall.example<span class="w"> </span>--state<span class="w"> </span>~/.local/state/guild
 </span></code></pre></div>
 <p>The state directory holds the identity, the engine config, and the
-pinned key. Run the daemon under systemd so it starts at boot.</p>
+pinned key. On Linux, run the daemon under systemd so it starts at
+boot. On macOS and Windows, run <code>guild serve</code> in a terminal, or
+keep it up under a service of your own.</p>
 <h2 id="how-much-the-daemon-takes">How much the daemon takes<a class="headerlink" href="#how-much-the-daemon-takes" title="Permanent link">&para;</a></h2>
 <p>The daemon takes at most as many jobs at once as your engine
 reports it can run. The rest are turned away. The hall routes
