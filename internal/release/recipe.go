@@ -199,8 +199,8 @@ guild's accepted catalog entry when one exists: a word
 contradiction refuses. Exit 0 means the daemon will boot this.
 ` + "`setup schema`" + ` prints the config's whole shape when a field
 is unclear. A new model reaches the daemon at its next restart —
-Linux: systemctl restart guild; macOS: launchctl
-kickstart -k system/guild; Windows: restart the task that runs
+Linux: systemctl restart guild; macOS: stop and rerun
+` + "`guild serve`" + `; Windows: restart the task that runs
 the daemon.
 
 ## 5. Run
