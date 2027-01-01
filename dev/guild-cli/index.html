@@ -1106,7 +1106,8 @@ when it is not.</p>
 </tbody>
 </table>
 <p>The serving verbs read the state directory, <code>~/.local/state/guild</code>
-by default. <code>--state &lt;dir&gt;</code> selects another. Both also read the
+by default, or <code>$XDG_STATE_HOME/guild</code> when that variable is set.
+<code>--state &lt;dir&gt;</code> selects another. Both also read the
 config file's <code>hall</code>, the way the member verbs do.</p>
 <h2 id="invitations">Invitations<a class="headerlink" href="#invitations" title="Permanent link">&para;</a></h2>
 <p><code>guild invite</code> has five subcommands.</p>
