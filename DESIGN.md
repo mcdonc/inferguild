@@ -5,7 +5,7 @@
 > routing, privacy, lawfulness, client integration, federation,
 > roadmap, and prior art. Vocabulary (daemon, guildhall, groats, floor,
 > assembly) is defined in the
-> [README glossary](README.md#glossary).
+> [glossary](https://mcdonc.github.io/inferguild/glossary/).
 
 ## What inferguild is (and is not)
 
