@@ -228,6 +228,40 @@ func TestAttachParallelFlagLands(t *testing.T) {
 	}
 }
 
+// TestAttachIdentityDefaultFillsAnEmptyIdentity pins #562: the
+// "attached" default stands in when the config does not carry an
+// identity yet — the file absent, or an empty identity standing in
+// it. A config that carries a label keeps its own.
+func TestAttachIdentityDefaultFillsAnEmptyIdentity(t *testing.T) {
+	e := newAttachEnv(t)
+	enginePath := filepath.Join(e.state, "engine.json")
+	if err := os.WriteFile(enginePath,
+		[]byte(`{"identity":"","url":"http://127.0.0.1:8000","models":[]}`),
+		0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, errOut := e.run(t); code != 0 {
+		t.Fatalf("empty-identity attach: exit %d, stderr %s", code, errOut)
+	}
+	if cfg := readEngineFile(t, e); cfg.Identity != "attached" {
+		t.Errorf("identity = %q, want the default", cfg.Identity)
+	}
+	// A config that carries a label keeps its own: the default
+	// never overwrites a standing identity.
+	e2 := newAttachEnv(t)
+	if err := os.WriteFile(filepath.Join(e2.state, "engine.json"),
+		[]byte(`{"identity":"vllm 0.8","url":"http://127.0.0.1:8000",`+
+			`"models":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, errOut := e2.run(t); code != 0 {
+		t.Fatalf("standing-identity attach: exit %d, stderr %s", code, errOut)
+	}
+	if cfg := readEngineFile(t, e2); cfg.Identity != "vllm 0.8" {
+		t.Errorf("identity = %q, want the config's own label", cfg.Identity)
+	}
+}
+
 // TestAttachNoModelParallelChangesStandingConfig pins #531's
 // re-point half through the CLI: a no-model run stating only
 // --parallel changes the standing config's value, notes the

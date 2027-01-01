@@ -158,7 +158,17 @@ func attachConfig(
 		return 2
 	}
 	if model != "" && identity == "" {
-		if _, err := os.Stat(enginePath); err != nil {
+		// The default label stands in when the config does not
+		// carry one yet: the file absent, or an empty identity
+		// standing in it (#562). A config that carries a label
+		// keeps its own — writeConfig never overwrites a
+		// standing identity.
+		cfg, err := readOrEmptyConfig(enginePath)
+		if err != nil {
+			log.Error("guild: attach", "err", err)
+			return 1
+		}
+		if cfg.Identity == "" {
 			identity = "attached"
 		}
 	}

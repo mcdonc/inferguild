@@ -224,6 +224,27 @@ func TestWriteConfigNoIdentity(t *testing.T) {
 	}
 }
 
+// writeConfig's boot-path refusal: a label outside printable ASCII
+// never reaches the disk (#562).
+func TestWriteConfigNonASCIIIdentity(t *testing.T) {
+	dir := t.TempDir()
+	_, err := writeConfig(writeInput{
+		id:         "m",
+		quant:      "q4_0",
+		context:    8192,
+		engineURL:  "http://e",
+		identity:   "llama.cpp β",
+		state:      dir,
+		enginePath: filepath.Join(dir, "engine.json"),
+	})
+	if err == nil || !strings.Contains(err.Error(), "printable ASCII") {
+		t.Fatalf("non-ascii identity: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "engine.json")); statErr == nil {
+		t.Error("the config was written despite the refusal")
+	}
+}
+
 // dialPath's custom-path arm: a socket that is not the state dir's
 // default travels as given.
 func TestDialPathCustom(t *testing.T) {

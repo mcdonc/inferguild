@@ -352,6 +352,13 @@ func (f engineFile) checkModes(path string) error {
 			"engine config %s: no identity (hello.daemon.engine must be honest)",
 			path,
 		)
+	case !printableASCII(f.Identity):
+		return fmt.Errorf(
+			"engine config %s: identity is not printable ASCII — "+
+				"edit the label in the file, or remove the file "+
+				"and re-attach (hello.daemon.engine must be honest)",
+			path,
+		)
 	case len(f.Command) > 0:
 		return fmt.Errorf(
 			"engine config %s: command is refused — attach-only (#110): the daemon "+
@@ -374,6 +381,18 @@ func (f engineFile) checkModes(path string) error {
 		)
 	}
 	return nil
+}
+
+// printableASCII reports whether s holds only printable ASCII,
+// 0x20 through 0x7e. The label's contract (ENGINES.md): the
+// advertisement carries the label's words to every guild.
+func printableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 func (f engineFile) validateModels(path string) error {

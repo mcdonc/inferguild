@@ -193,7 +193,9 @@ needs root. The daemon runs as you, on a state directory you own.
 Attach runs as the same user (you, or the account you made for
 the daemon). The state directory lives in your home:
 `~/.local/state/guild` on Linux and
-`%USERPROFILE%\.local\state\guild` on Windows. It is the daemon's whole
+`%USERPROFILE%\.local\state\guild` on Windows. When
+`$XDG_STATE_HOME` is set, the state directory is
+`$XDG_STATE_HOME/guild` instead. It is the daemon's whole
 configuration after attach: `node.json` holds the identity,
 `engine.json` the engine config, and `catalog.pub` the pinned
 trust root. The pin stands once: a re-run keeps it. Upgrading
