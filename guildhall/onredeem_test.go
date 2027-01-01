@@ -216,15 +216,74 @@ func TestOnRedeemHookStaysSilentOnRefusal(t *testing.T) {
 	srv, _, fkey, _ := hookHall(t, hook)
 	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
 
+	// The refusal: the typed name is not the attested invitee, so
+	// the redeem is refused before the grant and the hook must not
+	// run.
 	sc, body := plainDo(t, srv, http.MethodPost,
 		"/signup/"+code, "name=mallory&agree=yes")
 	if sc != http.StatusForbidden {
 		t.Fatalf("name mismatch: %d %s", sc, body)
 	}
-	// The refusal returned before the grant, so no goroutine ever
-	// started: the argv file cannot arrive, now or later.
-	if _, err := os.Stat(argvPath); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("the hook ran for a refused redeem: %v", err)
+
+	// The same code then redeems cleanly. Pinning the hook at
+	// exactly one run's six lines proves both that the harness
+	// observes hook writes and that the refusal added none: a hook
+	// that fired on the refusal would leave twelve, and the wait
+	// for six would never land.
+	sc, body = plainDo(t, srv, http.MethodPost,
+		"/signup/"+code, "name=cy&agree=yes")
+	if sc != http.StatusCreated {
+		t.Fatalf("the clean redeem after a refusal: %d %s", sc, body)
+	}
+	want := []string{
+		"--member", "cy", "--email", "cy@example.com", "--code", code,
+	}
+	if got := waitHookArgv(t, argvPath); !slices.Equal(got, want) {
+		t.Fatalf("hook argv = %q, want one run's worth %q", got, want)
+	}
+}
+
+func TestOnRedeemHookRunsOncePerRedemption(t *testing.T) {
+	argvPath := filepath.Join(t.TempDir(), "argv.txt")
+	hook := hookScript(t, "printf '%s\\n' \"$@\" >> "+argvPath)
+	srv, _, fkey, _ := hookHall(t, hook)
+	code := selfInvite(t, srv, fkey, "cy", "cy@example.com")
+
+	// Door one: the signup page's mint redeems the code and fires
+	// the hook exactly once.
+	sc, body := plainDo(t, srv, http.MethodPost,
+		"/signup/"+code, "name=cy&agree=yes")
+	if sc != http.StatusCreated {
+		t.Fatalf("signup redeem: %d %s", sc, body)
+	}
+	want := []string{
+		"--member", "cy", "--email", "cy@example.com", "--code", code,
+	}
+	if got := waitHookArgv(t, argvPath); !slices.Equal(got, want) {
+		t.Fatalf("the first door's hook = %q, want %q", got, want)
+	}
+
+	// Door two: the member API's redeem route sees the spent code
+	// and refuses before the grant, so the hook must not run again.
+	sc, body = inviteDo(t, srv, "", http.MethodPost,
+		"/invite/"+code+"/redeem", `{"name":"cy"}`)
+	if sc != http.StatusNotFound {
+		t.Fatalf("the spent code: %d %s; want the unknown-code refusal",
+			sc, body)
+	}
+
+	// Settle past the point any wrongly-fired second run would
+	// have written (door one's run lands in well under this), then
+	// pin the file at the first door's single run.
+	time.Sleep(200 * time.Millisecond)
+	b, err := os.ReadFile(argvPath)
+	if err != nil {
+		t.Fatalf("read argv: %v", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+	if !slices.Equal(lines, want) {
+		t.Fatalf("the hook ran %d times for one redemption: %q",
+			len(lines), lines)
 	}
 }
 

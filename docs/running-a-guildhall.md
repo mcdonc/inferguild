@@ -148,8 +148,8 @@ The hall runs the command directly, with no shell. A name or
 address carrying shell characters cannot inject. The hook fires on
 either redeem path: the signup page and `guild join`. The command
 runs once per redeem, after the membership commits. A failing hook
-never fails the redeem. The hall logs the outcome, stderr included.
-Put retries in the command, not the hall.
+never fails the redeem. The hall logs the outcome. A failure also
+logs the command's stderr. Put retries in the command, not the hall.
 
 The boot check refuses a command that is not executable. A typo
 fails at startup instead of the first redeem.
