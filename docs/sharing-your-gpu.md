@@ -187,7 +187,9 @@ guild serve --hall https://guildhall.example --state ~/.local/state/guild
 ```
 
 The state directory holds the identity, the engine config, and the
-pinned key. Run the daemon under systemd so it starts at boot.
+pinned key. On Linux, run the daemon under systemd so it starts at
+boot. On macOS and Windows, run `guild serve` in a terminal, or
+keep it up under a service of your own.
 
 ## How much the daemon takes
 

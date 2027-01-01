@@ -353,4 +353,6 @@ now refuses any file it does not know.
   runner says so.
 - The guild never fetches, moves, or stores member weights, and
   nothing hashes them anymore (#539).
-- Windows serving nodes are not packaged.
+- Windows serving nodes have no service install. The release
+  set ships their binaries, and the member runs the daemon
+  themselves.
