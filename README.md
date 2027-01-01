@@ -150,8 +150,8 @@ The guild runs on the rules of a gift economy, not a market.
 └──────▲──────────────────────────────────────▲───────────────┘
        │ outbound WebSocket (no ports, no VPN) │
   ┌────┴─────┐                          ┌─────┴────┐
-  │ node A │ ◄── later: direct ──────► │ node B │
-  │ 4090 box │     peer-to-peer link     │ 4090 box │
+  │ node A │                           │ node B │
+  │ 4090 box │                          │ 4090 box │
   └──────────┘                          └──────────┘
 ```
 
