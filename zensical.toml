@@ -20,9 +20,11 @@ repo_url = "https://github.com/mcdonc/inferguild"
 repo_name = "mcdonc/inferguild"
 copyright = "Copyright &copy; 2026 Chris McDonough"
 
-# The member's reading order: the journey first, then the money,
-# then the club, then the reference pages. index.md is the home.
+# The member's reading order: the context first, then the journey,
+# then the money, then the club, then the reference pages. index.md
+# is the home.
 nav = [
+  { "Introduction" = "introduction.md" },
   { "Getting an invite" = "getting-an-invite.md" },
   { "Using the API" = "using-the-api.md" },
   { "Checking your balance" = "checking-your-balance.md" },

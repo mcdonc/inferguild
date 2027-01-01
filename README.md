@@ -21,53 +21,6 @@ whom. No money changes hands.
 > The wire protocol: [PROTOCOL.md](PROTOCOL.md).
 > Engines (bring your own — the attach contract): [ENGINES.md](ENGINES.md).
 
-## Status
-
-Go rationale: a single binary is easier to distribute to club members
-than a Python distribution. Go is not necessarily a hard requirement.
-
-Most problematic issues right now:
-
-- balancing and fairness (the common box, drafts, earning groats,
-  gifting groats, reliability).
-- reliability
-- complexity
-
-## The spirit: a gift economy
-
-The guild runs on the rules of a gift economy, not a market.
-
-- **A group of friends, not a business.** There is no operator, no
-  payment processor, and no legal department.
-- **Less beholden to the labs.** Frontier inference is consolidating
-  into a few companies. A guild depends on none of their prices,
-  their payment processors, or their product decisions.
-- **No hardware necessary.** A member doesn't need to serve up a model
-  to be a guild member. He can draw from the common box or accept a
-  gift of groats from a friend so as not to drop to his floor.
-- **Local and guild hardware first.** Do the heavy, everyday work on
-  local or guild GPUs. Reach for frontier models sparingly, when the
-  job truly needs them.
-- **Efficiency through difference.** Members' idle hours often
-  coincide with each other's demand hours. My GPU sleeps while you
-  work; yours serves while I sleep. Pooling across time zones and
-  machines keeps more silicon busy than any one owner could — the
-  babysitting-co-op trick, applied to silicon.
-- **Electricity, not margin.** The real cost is electricity on
-  machines people already own — roughly $0.30 per million tokens, at
-  parity with the cheapest hosted APIs, with no margin and no capital
-  to pay off.
-- **Lend what is spare.** You may offer your GPU and the models on it
-  to the club. When your own work needs it, `guild pause` removes the
-  offering transparently. Members lend dead hours, never live ones.
-- **No request goes unserved.** Availability allowing, the guild aims
-  to answer every request from some member's hardware.
-- **Membership is personal.** A current member invites a newcomer,
-  and a second member cosigns. The total number of members is capped,
-  so the group keeps knowing each other.
-- **Privacy as far as technology allows, and no farther.** The honest
-  limits are written down rather than promised away.
-
 ## How it works
 
 1. **One API.** Anything that speaks the OpenAI chat API can use the
@@ -141,19 +94,6 @@ The guild runs on the rules of a gift economy, not a market.
 
 ## The parts
 
-```
-  clients ── HTTPS, OpenAI-compatible ──┐
-                                       ▼
-┌────────── GUILDHALL (one trusted member, a $5 VPS) ─────────┐
-│  member API · model catalog · routing · the ledger          │
-└──────▲──────────────────────────────────────▲───────────────┘
-       │ outbound WebSocket (no ports, no VPN) │
-  ┌────┴─────┐                          ┌─────┴────┐
-  │ node A │                           │ node B │
-  │ 4090 box │                          │ 4090 box │
-  └──────────┘                          └──────────┘
-```
-
 | Part          | What it is                                              |
 | ------------- | ------------------------------------------------------- |
 | guild         | the member-side command: the member verbs and the serving daemon, one binary |
@@ -169,10 +109,7 @@ The guild runs on the rules of a gift economy, not a market.
 
 - **The member whose machine serves your request can see it.** No
   encryption fixes that on home GPUs today. Phase 0 routes every
-  request the same way. Sensitivity-tier routing is a phase 1 feature:
-  each request would carry a *local* (never leaves your machine),
-  *trusted* (only members you vouch for), or *open* (any member) tier,
-  so you choose how far that view reaches.
+  request the same way.
 - The daemon has no logging code at all. "No logs" is an absence in
   the program, not a promise in a config file. The tests keep it
   absent: a canary job's markers must never appear in a log line, on
@@ -181,11 +118,7 @@ The guild runs on the rules of a gift economy, not a market.
 - The guild is **private, not anonymous**: members are protected from
   *each other*, not from lawful process. The guildhall never stores
   content — in its first version it relays streams without keeping
-  them, and later it won't even see them — publishes a transparency
-  report, and can identify a member under a valid court order, which
-  is also what keeps investigators away from volunteers' doors.
-- One hard line, no shades of gray: an always-on narrow classifier
-  refuses and reports categorically illegal content (CSAM above all).
+  them, and later it won't even see them.
 
 The full threat table, the disclosure ladder, and the deferred pieces:
 [DESIGN.md — privacy](DESIGN.md#privacy-model) and

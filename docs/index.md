@@ -12,6 +12,7 @@ helped whom. No money changes hands.
 
 ## Start here
 
+- [Introduction](introduction.md). What the guild is, and why.
 - [Getting an invite](getting-an-invite.md). How membership starts.
 - [Using the API](using-the-api.md). Your first request.
 - [Checking your balance](checking-your-balance.md). How to read
