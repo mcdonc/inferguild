@@ -89,11 +89,11 @@ type Billing struct {
 	// estimate's price, the verdict's ceiling, the post's price
 	// each read the Book of Rates as it stands when that decision
 	// runs, so a reload reprices without a restart. A reload
-	// mid-job can therefore
-	// price the estimate at the old catalog and the post at the
-	// new: separate decisions, not one atomic read (a job priced
-	// atomically across a live catalog would need a snapshot
-	// captured at dispatch — not worth the state in phase 0).
+	// mid-job can therefore price the estimate at the old catalog
+	// and the post at the new: separate decisions, not one atomic
+	// read. A job priced atomically across a live catalog would
+	// need a snapshot captured at dispatch — not worth the state
+	// in phase 0.
 	// nil: the flag seam alone.
 	Catalog Catalog
 }

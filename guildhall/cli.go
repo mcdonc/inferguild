@@ -563,7 +563,12 @@ func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 			"catalog entry: a measured delivery rate above it flags the job "+
 			"for review (0: unjudged). The default is generous enough that "+
 			"the mock engine's instant replies pass; a model with a catalog "+
-			"entry is banded at its own ceiling instead",
+			"entry is banded at its own ceiling instead — the catalog's "+
+			"flat default (1200) when the entry sets none, replaced in "+
+			"either direction where the founder typed one. The flag "+
+			"default sits higher "+
+			"still (1e6): the flag seam serves uncataloged models, and "+
+			"only the impossible should flag there",
 	)
 	o.linkBase = fs.String(
 		"link-base",

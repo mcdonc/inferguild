@@ -73,12 +73,14 @@ func TestStoreRefusesOldShapeCatalog(t *testing.T) {
 
 	oldEntries := deepCopyEntries(f.entries)
 	oldEntries[0].Files = legacyFiles()
-	// The old hall's bytes carry its tier_min; the new body the
-	// store decodes carries none. The bytes refuse at the
-	// signature check — the re-marshal puts the old field back —
-	// but the strip refusal the test pins fires at Validate,
-	// before any signature arithmetic, on the decoded body's
-	// files. Both refusals keep the accepted catalog in force.
+	// The old hall's bytes carry its tier_min; the store's
+	// re-marshal of the decoded body drops the field (the new
+	// struct no longer holds it), so the bytes differ from what
+	// the old hall signed and Verify's signature check fails —
+	// the whole catalog is refused and the accepted one stays in
+	// force. The files-strip arm this test once pinned is
+	// unreachable from a real old hall now: its bytes can no
+	// longer verify, so the strip is never reached.
 	models := make([]oldEntry, len(oldEntries))
 	for i := range oldEntries {
 		b, err := json.Marshal(oldEntries[i])

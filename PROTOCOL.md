@@ -383,12 +383,13 @@ One compatibility field, retired (#577):
   member's own fact.)
 
 One rollout consequence, the mirror of #390's: a hall upgraded
-first signs bodies no pre-#577 daemon can verify — the daemon
-re-marshals the decoded frame without `tier_min`, the bytes
-differ from what the hall signed, and the signature check
-refuses each new catalog version wholesale. The daemon keeps its
-last accepted catalog until it upgrades: documented, not
-prevented. The fleet upgrades before a #577 hall publishes.
+first signs bodies no pre-#577 daemon can verify. The old
+daemon's struct still carries `tier_min`, so its re-marshal of
+the decoded frame puts the old field back — bytes that differ
+from the field-less body the hall signed — and the signature
+check refuses each new catalog version wholesale. The daemon
+keeps its last accepted catalog until it upgrades: documented,
+not prevented. The fleet upgrades before a #577 hall publishes.
 
 The catalog has two local side-effects on the hall itself. The
 first is the founder's doorbell (#121): a hall configured with
