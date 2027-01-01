@@ -185,9 +185,10 @@ at it:
 ```
 
 The command reads your member token from
-`$GUILD_TOKEN`, the config's token or tokenfile, or a pipe, mints this
-machine's node identity, writes the engine config, and pins the
-club's catalog trust root from the hall's public release route.
+`$GUILD_TOKEN`, the config's token or tokenfile, or a pipe,
+writes the engine config, pins the club's catalog trust root from
+the hall's public release route, and mints this machine's node
+identity.
 One command takes a bare machine to a serving node. Nothing here
 needs root. The daemon runs as you, on a state directory you own.
 Attach runs as the same user (you, or the account you made for
@@ -397,8 +398,8 @@ user owns the state dir, and nothing needs sudo.
    Add `--params <millions>` when you know the model's parameter
    count.
    The member token is read from `$GUILD_TOKEN`, the
-   config's token or tokenfile, or a pipe; the machine's identity
-   is minted and the config written through the same validators
+   config's token or tokenfile, or a pipe; the config is written
+   and the machine's identity minted through the same validators
    the daemon boots with. Idempotent; a re-run is safe, and an
    existing config's models are kept. One model per run — a
    machine serving several runs it again per model. Each run's

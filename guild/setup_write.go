@@ -709,7 +709,6 @@ func specFor(cfg *engineFile, id string) (engine.ModelSpec, int) {
 }
 
 // compareEntry judges the declared facts against the accepted
-// compareEntry judges the declared facts against the accepted
 // entry's. One lane (#539): the words are the whole contract. The
 // context matches exactly — the entry's number is the routing
 // contract the relay's token bands derive from (#147). A divergent
