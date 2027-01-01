@@ -13,9 +13,7 @@ import (
 // getting-an-invite chapter's. The docs site is one fixed URL
 // for every hall, not per-hall config, and the copies drift
 // without a guard. The guard scrapes the constant's text out of
-// mail.go, then checks the other files carry that URL. The shape
-// follows TestReadmeAndGlossaryTellOneStory: read the files,
-// compare the copy each carries.
+// mail.go, then checks the other files carry that URL.
 func TestDocsURLIsOneURL(t *testing.T) {
 	mail, err := os.ReadFile("../../internal/invite/mail.go")
 	if err != nil {
