@@ -112,19 +112,22 @@ The guild runs on the rules of a gift economy, not a market.
    groats they released over the last ninety days, and `guild tab`
    shows your whole record: balance, limit, entries, and proposals.
 6. **Only checked models are served.** The club keeps a signed catalog
-   (the **Book of Rates**): which models, which quantizations, which
-   GPUs they fit, and the price. A machine may only serve catalog
-   models, and each offer carries its own kind of check. A new model
-   starts as a proposal: the daemon on a member's machine measures the
-   weights, drafts the entry, and the founder blesses it. The model
-   joins the offer with the next catalog update. Naming the weights
-   folder an attached engine loads lets the daemon verify the files
-   byte by byte against the catalog. The weights never leave the
-   member's hands. The model also keeps answering the club's periodic
-   test questions against the real model's reference answers. A model
-   standing on its member's word alone is offered only where the
-   asker accepts that. So `qwen3-32b-q4` is a guarantee, not a label,
-   and the catalog says which one.
+   (the **Book of Rates**): which models, which quants, which tiers
+   they fit, and the price. A machine may only serve catalog models.
+   A new model starts as a proposal. The daemon drafts the entry from
+   the facts the member states at attach: the id, the quant, the
+   context window, the parameter count, and the box's VRAM. The
+   founder blesses the draft, and the model joins the offer with the
+   next catalog update. The club also checks that an engine answers
+   like the model it claims
+   to serve: the hall sends signed test questions now and then and
+   compares the answers against the real model's reference answers.
+   Each model holds a rung. **Declared** is the member's word for what
+   their engine serves. **Challenge-verified** means the engine passes
+   the test questions right now. The hall routes a model only when its
+   rung meets the hall's floor, and an asker may demand a higher rung
+   per request. So `qwen3-32b-q4` is a guarantee, not a label, and
+   `guild status` shows which rung your model holds.
 7. **Members set the rules.** Prices, floors, the catalog, and policy
    are decided at the members' meeting (the **assembly**). A trusted
    member runs the software that carries them out — the guildhall, a
@@ -160,7 +163,7 @@ The guild runs on the rules of a gift economy, not a market.
 | groats        | the ledger's units — spend into debt, earn back         |
 | floor         | how negative your balance may go, set by the assembly   |
 | common box    | the club's account — surplus sweeps in, members at their floor draw out |
-| Book of Rates | the signed model catalog: files, quants, prices         |
+| Book of Rates | the signed model catalog: models, quants, tiers, prices |
 | assembly      | the members' meeting — sets prices, floors, rules       |
 
 ## Privacy and law, honestly
@@ -194,10 +197,9 @@ The full threat table, the disclosure ladder, and the deferred pieces:
 - **Phase 0 — the spike:** a few weekends of Go — guildhall, daemon,
   and the ledger. 5–20 friends, two or three models, manual trust.
   [The checklist.](https://github.com/mcdonc/inferguild/issues/1)
-- **Phase 1:** hardening — trust tiers, spot checks, the challenge
-  rung, leak canaries. macOS support moves here too: the
-  LaunchDaemon install path and the Mac pass over the docs
-  (#107's installer work starts there).
+- **Phase 1:** hardening — trust tiers, leak canaries. macOS support
+  moves here too: the LaunchDaemon install path and the Mac pass over
+  the docs (#107's installer work starts there).
   Phase 0's documented install path is Linux. The release set
   itself already carries Linux, Apple Silicon, and Windows
   builds (#418), and the download docs cover all three.
