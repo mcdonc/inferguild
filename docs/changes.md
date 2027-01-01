@@ -7,6 +7,12 @@ tagged `vX.Y.Z`.
 ## \[Unreleased]
 
 ### Added
+- The joined page links the docs (#575): the welcome page after an
+  invite is accepted carries a link to the published docs near the
+  top, above the member token. The URL is the same fixed address the
+  invite mail and the foyer front page carry. The one-URL guard pins
+  the joined page's copy too.
+
 - The on-redeem hook (#573): `--on-redeem-cmd` configures a command
   the hall runs after a successful invite redemption. The hall
   passes the member's name, email, and invite code as separate argv

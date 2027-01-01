@@ -137,6 +137,8 @@ func TestSignupFormMints(t *testing.T) {
 	}
 	for _, want := range []string{
 		"welcome to Longhall, cy",
+		`<a href="https://mcdonc.github.io/inferguild/">` +
+			`mcdonc.github.io/inferguild/</a>`,
 		"mt_one",
 		"shown once, and never again",
 		"hall: http://127.0.0.1:8080",
