@@ -201,9 +201,11 @@ catches the squeeze.
 
 The installer runs on Linux and on Apple Silicon Macs (#107): a Mac
 attaches its own engine (llama-server, Ollama, oMLX) and runs the
-daemon as a LaunchDaemon. Intel Macs are refused at the door. The
-guild's engines build for aarch64-darwin only, so attach on Intel
-would be a second unsupported shape to package and test.
+daemon itself. The repo carries no macOS service install. A Mac
+member runs `guild serve` in the foreground, or keeps it up under
+a launchd agent of their own. The release set carries no Intel Mac
+build, so attach on Intel would be a second unsupported shape to
+package and test.
 
 Windows machines download from the same release set (#418): the
 Windows tarball holds `guild.exe`. The verbs are the same, and the

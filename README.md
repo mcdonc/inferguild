@@ -196,12 +196,12 @@ The full threat table, the disclosure ladder, and the deferred pieces:
 - **Phase 0 — the spike:** a few weekends of Go — guildhall, daemon,
   and the ledger. 5–20 friends, two or three models, manual trust.
   [The checklist.](https://github.com/mcdonc/inferguild/issues/1)
-- **Phase 1:** hardening — trust tiers, leak canaries. macOS support
-  moves here too: the LaunchDaemon install path and the Mac pass over
-  the docs (#107's installer work starts there).
-  Phase 0's documented install path is Linux. The release set
-  itself already carries Linux, Apple Silicon, and Windows
-  builds (#418), and the download docs cover all three.
+- **Phase 1:** hardening — trust tiers, leak canaries. The release
+  set itself already carries Linux, Apple Silicon, and Windows
+  builds (#418), and the download docs cover all three. The repo
+  carries no macOS service install. A Mac member runs the daemon
+  themselves, in the foreground or under a launchd agent of their
+  own.
 - **Phase 2:** direct peer-to-peer transport, so the guildhall stops
   relaying content.
 - **Phase 3 (optional):** 70B+ models sharded across machines,
