@@ -281,8 +281,7 @@ func TestRoundTripEdgeValues(t *testing.T) {
 				Signature:      "ed25519:" + strings.Repeat("s", 128),
 				Catalog: Catalog{Models: []ModelEntry{{
 					ID: "雪花-14b", Quant: "q4_k_m", Context: math.MaxInt32,
-					Price:   Price{InPer1k: math.MaxInt64, OutPer1k: math.MinInt64},
-					TierMin: "t3",
+					Price: Price{InPer1k: math.MaxInt64, OutPer1k: math.MinInt64},
 					// Files and Artifacts stay on the struct (never
 					// populated, #536): nil is the edge that round-trips —
 					// "files":null is exactly the canonical byte an old
@@ -554,7 +553,7 @@ func TestVersionSkewOldClientFrames(t *testing.T) {
 			`"ts":"2025-01-01T00:00:00Z","catalog_version":1,` +
 			`"signature":"ed25519:s",` +
 			`"catalog":{"models":[{"id":"m-q4","quant":"q4","context":8192,` +
-			`"price":{"in_per_1k":6,"out_per_1k":60},"tier_min":"t3",` +
+			`"price":{"in_per_1k":6,"out_per_1k":60},` +
 			`"files":[{"name":"m.gguf","sha256":"` + fuzzDigest + `",` +
 			`"bytes":1,"url":"https://hall.example/w"}]}]}}`,
 	))

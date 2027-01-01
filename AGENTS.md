@@ -32,6 +32,37 @@ statement the list does not hold. Cover new statements with tests.
 Only structurally unreachable arms belong in the exclusions file,
 each with its reason recorded there.
 
+## Retiring a signed wire field: keep the field, empty
+
+The catalog's signature covers canonical JSON that the receiver
+re-marshals through its own struct (PROTOCOL §4). Deleting a field
+from `protocol.ModelEntry` moves those bytes: an old daemon's
+re-marshal emits a field the new hall signed without, the
+signature fails, and every catalog.update is refused wholesale.
+The catalog freezes fleet-wide behind a hall upgrade, and the hall
+sees nothing — the push has no NACK.
+
+Retire the way #536 retired `files`/`artifacts` and #577 retired
+`tier_min`:
+
+- Keep the field on the wire struct in its old slot with its old
+  tag (`omitempty` moves bytes too). Never populate it; nothing
+  reads it.
+- `Load` strips a populated value with a warning and the file
+  heals on the next write (#563); `Validate`/`Sign` refuse one, so
+  the hall never mints dead bytes. Daemon-side `Verify` stays
+  lenient: a new daemon must keep verifying an old hall while the
+  hall upgrades last. Weights were the exception (#542).
+- Pin both directions in tests: the old-struct re-marshal equals
+  the new canonical bytes, and the store accepts an old hall's
+  populated body. Old-shape test structs keep the retired field —
+  a gutted old struct pins nothing.
+
+This rule covers the signed body only; unsigned frames tolerate
+drift through the unknown-field rule. Deleting the field outright
+is a deliberate break: it needs a rollout-consequence paragraph in
+PROTOCOL.md and a compat test pinning the refusal.
+
 ## Docs prose: plain sentences
 
 The root chapters and `docs/` read as machine-written when every sentence carries

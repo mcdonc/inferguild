@@ -52,10 +52,9 @@ const (
 // quant, context, engine, the measured file set), and the
 // lifecycle. Files decodes to the proposal's own shape; the row
 // stores it as JSON. Reason is the deny's required word; empty on
-// approval. Params and VRAMTotalMB are the declared facts the
-// tier suggestion will read at approve time (#536, once the hall
-// lands it): the member's word, zero when unstated — the honest
-// value, never a guess.
+// approval. Params and VRAMTotalMB are the member's declared facts
+// about the hardware that serves the draft (#536): the member's
+// word, zero when unstated — the honest value, never a guess.
 type ModelProposal struct {
 	ID          int64
 	Member      string
@@ -107,8 +106,7 @@ func proposalOf(r queries.ModelProposal) (ModelProposal, error) {
 // never touched, and a second draft after a decision opens fresh.
 // now stamps the row.
 //
-// params and vramTotalMB are the declared facts (#536) the tier
-// suggestion will read at approve time, once the hall lands it:
+// params and vramTotalMB are the draft's declared facts (#536):
 // the parameter count and the serving-box VRAM, the member's
 // word. Zero is the honest unstated value; the daemon lane (#539)
 // puts them on the frame and the hall's intake passes them

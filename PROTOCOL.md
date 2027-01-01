@@ -291,7 +291,7 @@ on every change (catalogs are small):
      {"id": "qwen3-14b-q4", "quant": "q4_k_m",
       "context": 32768,
       "price": {"in_per_1k": 6, "out_per_1k": 60},
-      "tier_min": "t3",
+      "tier_min": "",
       "files": null}
    ]
  }}
@@ -350,13 +350,12 @@ every per-model fact.
 
 `tok_s_ceiling` carries the entry's plausibility ceiling (#390):
 the delivered tokens per second above which an answer is flagged
-for review (#36, #336). The tier band is the default. An entry's
-own ceiling replaces it when positive, raise or lower. A MoE with
-few active parameters serves far faster than its VRAM class
-suggests, and the entry's ceiling carries the honest number for
-that shape. The value never falls below the tier's floor —
-admission pins nodes at or above the floor, and a sub-floor
-ceiling flags every job that runs above it.
+for review (#36, #336). The default is the hall's flat ceiling,
+set far above honest hardware's decode rate. An entry's own
+ceiling replaces it when positive, raise or lower. A MoE with
+few active parameters serves far faster than its class suggests,
+and the entry's ceiling carries the honest number for that
+shape.
 
 One rollout consequence: a catalog that carries the field is
 refused wholesale by pre-#390 daemons. The daemon decodes the
@@ -375,15 +374,23 @@ on the guildhall side only. What a node sees is the probe (§9's
 dispatch) and the verdict; the answer stays with the Book of
 Rates.
 
-One compatibility field, enforced at both ends:
+One compatibility field, retired (#577):
 
-- `tier_min` is a **performance class** (VRAM band + expected tok/s
-  band), not a vendor name. An entry's `tok_s_ceiling` replaces the
-  band's fast end (#390). AMD, Intel, NVIDIA, and Apple nodes are
-  commensurable by measurement. (The retired `engine_build_min`
-  floor — the pinned bundle's build, gating guild-built nodes —
-  left with the distribution, #110: what an attached engine
-  supports is the member's own fact.)
+- `tier_min`, the tier-table name, is retired: the tier table is
+  gone, nothing populates the field, and the value is always the
+  empty string. The field stays on the wire — the same rule
+  `files` and `artifacts` keep (#536) — so the signed body's
+  canonical domain does not move: a pre-#577 daemon's re-marshal
+  of a new catalog emits `"tier_min":""`, exactly the bytes the
+  new hall signed, and the signature verifies. An old daemon
+  keeps accepting new catalogs across a hall upgrade — new models
+  go live, price edits and delists propagate, nothing freezes.
+  A hall that still populates the field has a pre-upgrade
+  founder file; its Load strips the value with a warning, and
+  the file heals on the next write. (The retired
+  `engine_build_min` floor — the pinned bundle's build, gating
+  guild-built nodes — left with the distribution, #110: what an
+  attached engine supports is the member's own fact.)
 
 The catalog has two local side-effects on the hall itself. The
 first is the founder's doorbell (#121): a hall configured with
@@ -622,8 +629,7 @@ mean deltas, the token count within the band's ratio. A probe
 without a reference is judged structurally alone. A reference
 without a band fails closed: an unmapped quant has no verdict to
 earn. The founder sharpens the verdict by recording references;
-the bands are the guild's table, generous by the tier table's
-rule. A verdict stands only for the set id it answered, so a
+the bands are the guild's table, generous by design. A verdict stands only for the set id it answered, so a
 rotation lapses every rung earned under the old id and the nodes
 earn it again.
 
@@ -895,21 +901,20 @@ or when a stated fact changes.
   `qwen3-14b-q4` already carries its quant. Carry the context the
   same way.
 - `quant`, `context`: the member's claimed serving facts. They pass
-  verbatim into the drafted entry. Lies need no trust: the runtime
-  gates police them (§6's plausibility ceiling, the admission
-  floor).
-- `params`: the model's parameter count, the tier suggestion's
-  declared fact (#536). Optional; zero is the honest unstated
-  value, never negative.
+  verbatim into the drafted entry. Lies need no trust: the
+  plausibility ceiling (§6) is the backstop, and the founder
+  reviews flagged jobs.
+- `params`: the model's parameter count, the member's declared
+  fact (#536). Optional; zero is the honest unstated value, never
+  negative.
 - `vram_total_mb`: the serving box's VRAM in MB — the declared
   gpu's value (#481) for an appliance member, the OS probe's
   measurement for a local one. Optional; zero is the honest
   unstated value, never negative.
 - `engine`: the engine family that serves the id.
 
-The frame carries no tier and no price — those are guild policy,
-never member input, and the approval carries them, not the
-proposal. It carries no bytes (#536): no container, no file set,
+The frame carries no price — that is guild policy, never member
+input, and the approval carries it, not the proposal. It carries no bytes (#536): no container, no file set,
 no digest — a blessed entry names no manifest, its rung is the
 member's declared word, and the challenge (§9) is what lifts it.
 Older daemons (pre-#541) send a measured shape — the same frame
@@ -930,15 +935,12 @@ the draft in place. The queue is untrusted input
 rendered for a human decision: the signature stays founder-side,
 and the approval line shows exactly what is being blessed —
 member, id, quant, context, params, VRAM, engine family. The
-approval inputs are tier and price only. The defaults derive from
-the declared facts (#540): the parameter count and the serving-box
-VRAM pick the tier, with the context window and the quant family
-as the tiebreakers, and the price is that
-class's column in the tier table, with the out half at twice the
-in half and a doubling for the high-precision families. No
-technical field is founder-typed. The `--tier` and `--price`
-flags stay as the override, and the founder reaches for them only
-when a suggestion looks wrong. The surface is
+approval input is the price alone. The default is the hall's flat
+rate (#577): 5 groats per 1k input tokens, 10 per 1k output,
+stamped into the entry at bless time. No technical field is
+founder-typed. The `--price` flag stays as the override, and the
+founder reaches for it only when the flat number looks wrong for
+a model. The surface is
 the founder's CLI over HTTP: `guild catalog proposals`, `guild
 catalog approve <member> <model>`, `guild catalog deny <member>
 <model> --reason "..."` — the founder's member token on every call
@@ -952,8 +954,8 @@ re-signs and republishes catalog.update (§4), and the proposing
 daemon verifies the now-signed entry's words against its config
 and starts serving. No founder-machine step, and no restart on the
 node. Both outcomes mail the member (§4's verdict mail, #126):
-the approval at the blessed id, tier, and price, the deny with
-its reason. A deny's node model stays unrouted, and the member
+the approval at the blessed id and price, the deny with its
+reason. A deny's node model stays unrouted, and the member
 sees the honest state in `guild status` — the model is simply
 not in the offer.
 

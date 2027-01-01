@@ -28,8 +28,6 @@ func fixtureDoc(version int) catalog.Document {
 		Models: []protocol.ModelEntry{{
 			ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
 			Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
-
-			TierMin: "t3",
 		}},
 	}
 }
@@ -56,74 +54,16 @@ func writeTemp(t *testing.T, b []byte) string {
 	return p
 }
 
-func TestTierPriceColumn(t *testing.T) {
-	want := map[string][2]int64{
-		"t1": {1, 2},
-		"t2": {2, 4},
-		"t3": {3, 6},
-		"t4": {4, 8},
-		"t5": {6, 12},
-	}
-	for id, io := range want {
-		p, ok := catalog.TierPrice(id)
-		if !ok {
-			t.Fatalf("TierPrice(%s): not a class", id)
-		}
-		if p.InPer1k != io[0] || p.OutPer1k != io[1] {
-			t.Fatalf("TierPrice(%s) = %d:%d, want %d:%d",
-				id, p.InPer1k, p.OutPer1k, io[0], io[1])
-		}
-	}
-	if _, ok := catalog.TierPrice("t9"); ok {
-		t.Fatal("an unknown class priced itself")
-	}
-}
-
-func TestSmallestTierFor(t *testing.T) {
-	cases := []struct {
-		need int64
-		want string
-	}{
-		{0, "t1"},
-		{8192, "t1"},
-		{8193, "t2"},
-		{16384, "t2"},
-		{16385, "t3"},
-		{24576, "t3"},
-		{24577, "t4"},
-		{49152, "t4"},
-		{49153, "t5"},
-		{1 << 20, "t5"},
-	}
-	for _, c := range cases {
-		if got := catalog.SmallestTierFor(c.need).ID; got != c.want {
-			t.Fatalf("SmallestTierFor(%d) = %s, want %s", c.need, got, c.want)
-		}
-	}
-
-	for _, id := range []string{"t1", "t2", "t3", "t4", "t5"} {
-		cl, ok := catalog.TierOf(id)
-		if !ok {
-			t.Fatalf("TierOf(%s): not a class", id)
-		}
-		need := int64(cl.VRAMMaxMB)
-		if cl.VRAMMaxMB == 0 {
-			need = int64(cl.VRAMMinMB) + 1
-		}
-		if got := catalog.SmallestTierFor(need).ID; got != id {
-			t.Fatalf("the walk never reaches %s: SmallestTierFor(%d) = %s",
-				id, need, got)
-		}
-	}
-}
-
 // TestFileslessCanonicalBytes pins the canonical-domain rule
-// (#536, #541): the new hall's signed body carries "files":null —
-// exactly what an old-struct daemon re-marshals for a files-less
-// entry — so the signature verifies on the old daemon and it
-// delists its own container-lane models instead of refusing the
-// whole catalog. The refusal is the daemon's own verify pass, not
-// a moved byte here.
+// (#536, #541, #577): the new hall's signed body is exactly what
+// an old-struct daemon re-marshals, field for field. The #541
+// half: a files-less entry emits "files":null on both sides. The
+// #577 half: a retired-but-kept tier_min emits "tier_min":"" on
+// both sides, so a pre-#577 daemon's re-canonicalizing signature
+// check passes on a new hall's catalog — old daemons keep
+// accepting new catalogs, and the catalog does not freeze behind
+// a hall upgrade. Both halves pin from the hall's side; the
+// daemon-side store is verify's own tests.
 func TestFileslessCanonicalBytes(t *testing.T) {
 	_, priv := genKey(t)
 	// The entry carries the optional fields the old struct kept —
@@ -156,9 +96,12 @@ func TestFileslessCanonicalBytes(t *testing.T) {
 	}
 
 	// The old struct: the fields the new one dropped (assurance_min,
-	// rates.hash) beside every field it kept, in the old declaration
-	// order. A files-less entry re-marshals through it to the same
-	// bytes the new hall signed.
+	// tier_min, rates.hash) beside every field it kept, in the old
+	// declaration order. tier_min stays in the struct — a real old
+	// hall carried it — so the re-marshal below emits it and the
+	// bytes differ from the new hall's: the #577 canonical-domain
+	// move, the same kind of move #541 made in reverse. The pin
+	// below asserts the difference and the old field's shape.
 	type oldEntry struct {
 		ID        string                 `json:"id"`
 		Quant     string                 `json:"quant"`
@@ -223,8 +166,10 @@ func TestFileslessCanonicalBytes(t *testing.T) {
 			)
 		}
 	}
-	// The re-marshal of the new body is byte-identical to the new
-	// canonical form, so an old daemon's signature check passes.
+	// The re-marshal of the new body through the old struct is
+	// byte-identical to the new canonical form — the retired
+	// tier_min stays a wire field on both, empty, so an old
+	// daemon's signature check passes on a new hall's catalog.
 	newBytes, err := json.Marshal(struct {
 		CatalogVersion int              `json:"catalog_version"`
 		Catalog        protocol.Catalog `json:"catalog"`
@@ -238,6 +183,13 @@ func TestFileslessCanonicalBytes(t *testing.T) {
 			oldBytes,
 			newBytes,
 		)
+	}
+	// The retired field's empty shape, on both sides: present,
+	// empty, never populated (#577).
+	for _, b := range []string{string(oldBytes), string(newBytes)} {
+		if !strings.Contains(b, `"tier_min":""`) {
+			t.Fatalf("the body lost the empty tier_min shape: %s", b)
+		}
 	}
 	if err := catalog.Verify(s, pub); err != nil {
 		t.Fatalf("the new body does not verify: %v", err)
@@ -364,10 +316,19 @@ func TestTamperedCatalogFails(t *testing.T) {
 		)
 	}
 
+	tamperedCeiling := s
+	tamperedCeiling.Catalog.Models[0].TokSCeiling = 999
+	if err := catalog.Verify(tamperedCeiling, pub); err == nil {
+		t.Fatal("a tampered ceiling verified")
+	}
+
+	// A populated tier_min is dead bytes the hall never signs: a
+	// body carrying one re-marshals differently than the signed
+	// form and fails the same signature check.
 	tamperedTier := s
 	tamperedTier.Catalog.Models[0].TierMin = "t5"
 	if err := catalog.Verify(tamperedTier, pub); err == nil {
-		t.Fatal("a tampered tier verified")
+		t.Fatal("a tampered tier_min verified")
 	}
 
 	moved := s
@@ -403,9 +364,9 @@ func TestTamperedCatalogFails(t *testing.T) {
 func TestSignRejectsInvalidDocuments(t *testing.T) {
 	_, priv := genKey(t)
 	bad := fixtureDoc(1)
-	bad.Models[0].TierMin = "t9"
+	bad.Models[0].Price.InPer1k = -1
 	if _, err := catalog.Sign(bad, priv); err == nil {
-		t.Fatal("a document with an unknown tier was signed")
+		t.Fatal("a document with a negative price was signed")
 	}
 	// A key of the wrong size is refused too, not panic-level
 	// trust in the caller.
@@ -454,11 +415,6 @@ func TestValidate(t *testing.T) {
 			"negative price",
 		},
 		{
-			"unknown tier",
-			func(d *catalog.Document) { d.Models[0].TierMin = "t6" },
-			"performance class",
-		},
-		{
 			"negative tok_s_ceiling",
 			func(d *catalog.Document) { d.Models[0].TokSCeiling = -1 },
 			"tok_s_ceiling",
@@ -467,6 +423,11 @@ func TestValidate(t *testing.T) {
 			"files still populated",
 			func(d *catalog.Document) { d.Models[0].Files = legacyFiles() },
 			"strip the files block",
+		},
+		{
+			"retired tier_min populated",
+			func(d *catalog.Document) { d.Models[0].TierMin = "t3" },
+			"strip the tier_min field",
 		},
 		{
 			"artifacts still populated",
@@ -539,16 +500,10 @@ func TestValidateMaxOutput(t *testing.T) {
 }
 
 // TestValidateTokSCeiling pins the plausibility ceiling's shape
-// (#390): zero (absent) defers to the tier band and a positive
-// ceiling replaces it — both valid. A negative ceiling is a
-// curation typo refused at load, and a ceiling below the tier's
-// floor is refused too: admission (#62) pins nodes at or above
-// the floor, so a sub-floor ceiling flags every job that runs
-// above it.
+// (#390): zero (absent) defers to the default ceiling and a
+// positive ceiling replaces it — both valid. A negative ceiling
+// is a curation typo refused at load.
 func TestValidateTokSCeiling(t *testing.T) {
-	// 25 is t3's floor: the boundary the guard's strict < permits,
-	// pinned so a regression to <= cannot refuse the at-floor
-	// ceiling silently.
 	for _, ceiling := range []float64{0, 25, 60, 250} {
 		d := fixtureDoc(1)
 		d.Models[0].TokSCeiling = ceiling
@@ -561,7 +516,6 @@ func TestValidateTokSCeiling(t *testing.T) {
 		ceiling float64
 	}{
 		{"negative", -1},
-		{"below the tier floor", 24},
 	} {
 		d := fixtureDoc(1)
 		d.Models[0].TokSCeiling = tc.ceiling
@@ -621,6 +575,7 @@ func TestLoadStripsRetiredBlocks(t *testing.T) {
 	d.Models[0].Artifacts = []protocol.ArtifactSet{{
 		Format: "gguf", Files: legacyFiles(),
 	}}
+	d.Models[0].TierMin = "t3"
 	b, err := json.Marshal(d)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -635,14 +590,16 @@ func TestLoadStripsRetiredBlocks(t *testing.T) {
 		t.Fatalf("load refused the old-shape file: %v", err)
 	}
 	if len(loaded.Models[0].Files) != 0 ||
-		len(loaded.Models[0].Artifacts) != 0 {
+		len(loaded.Models[0].Artifacts) != 0 ||
+		loaded.Models[0].TierMin != "" {
 		t.Fatalf(
-			"the retired blocks survived the load: %+v", loaded.Models[0],
+			"the retired values survived the load: %+v", loaded.Models[0],
 		)
 	}
 	line := logBuf.String()
 	for _, want := range []string{
 		"mock-8b-q4", "strip the files block", "strip the artifacts block",
+		"strip the tier_min field",
 	} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("the warning log lacks %q:\n%s", want, line)

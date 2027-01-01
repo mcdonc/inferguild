@@ -21,16 +21,14 @@ func seedSnapshot(t *testing.T) string {
 		Catalog: protocol.Catalog{Models: []protocol.ModelEntry{
 			{
 				ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
-				Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-				TierMin: "t1",
+				Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 				Artifacts: []protocol.ArtifactSet{
 					{Format: "gguf"},
 				},
 			},
 			{
 				ID: "glm-4.7-flash", Quant: "q3_k_xl", Context: 131072,
-				Price:   protocol.Price{InPer1k: 3, OutPer1k: 6},
-				TierMin: "t2",
+				Price: protocol.Price{InPer1k: 3, OutPer1k: 6},
 			},
 		}},
 	}
@@ -58,8 +56,8 @@ func TestGuildCatalogTable(t *testing.T) {
 	}
 	out := buf.String()
 	for _, col := range []string{
-		"mock-8b-q4", "1:2", "t1",
-		"glm-4.7-flash", "3:6", "t2",
+		"mock-8b-q4", "1:2",
+		"glm-4.7-flash", "3:6",
 	} {
 		if !strings.Contains(out, col) {
 			t.Fatalf("table lacks %q:\n%s", col, out)

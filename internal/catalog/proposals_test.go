@@ -21,8 +21,7 @@ func TestValidateRefusesBytes(t *testing.T) {
 	}
 	entry := protocol.ModelEntry{
 		ID: "qwen3-14b-q4", Quant: "q4_k_m", Context: 32768,
-		Price:   protocol.Price{InPer1k: 2, OutPer1k: 4},
-		TierMin: "t2",
+		Price: protocol.Price{InPer1k: 2, OutPer1k: 4},
 	}
 	withFiles := entry
 	withFiles.Files = files
@@ -52,12 +51,12 @@ func TestValidateRefusesBytes(t *testing.T) {
 
 func TestDraftEntry(t *testing.T) {
 	price := protocol.Price{InPer1k: 2, OutPer1k: 4}
-	e := DraftEntry("qwen3-14b-q4", "q4_k_m", 32768, "t2", price)
+	e := DraftEntry("qwen3-14b-q4", "q4_k_m", 32768, price)
 	if e.ID != "qwen3-14b-q4" || e.Quant != "q4_k_m" || e.Context != 32768 {
 		t.Fatalf("draft lost the identity: %+v", e)
 	}
-	if e.TierMin != "t2" || e.Price != price {
-		t.Fatalf("draft lost the policy: tier %q price %+v", e.TierMin, e.Price)
+	if e.Price != price {
+		t.Fatalf("draft lost the policy: price %+v", e.Price)
 	}
 	// The entry carries no bytes (#540): no artifact set, no files.
 	if len(e.Artifacts) != 0 || len(e.Files) != 0 {

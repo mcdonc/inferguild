@@ -9,7 +9,7 @@ package main
 // $GUILD_TOKEN, the config's token or tokenfile (#226, #330), piped
 // stdin, or the masked prompt, never argv. The
 // hall holds the queue and the signing key; the verbs supply the
-// founder's two policy fields (tier and price) and nothing else.
+// founder's policy field (the price) and nothing else.
 // "guildhall catalog keygen" stays local — the signing key's mint
 // never transits the API.
 
@@ -30,8 +30,8 @@ import (
 // subcommands of `guild catalog`. The pair-behind-flags two-pass
 // parse the hand-written dispatch carried is gone: cobra's parser
 // takes the flags wherever they sit and the member and model as
-// positionals, so `catalog approve alice model --tier t2` and
-// `catalog approve --tier t2 alice model` are one path.
+// positionals, so `catalog approve alice model --price 5:10` and
+// `catalog approve --price 5:10 alice model` are one path.
 
 func newCatalogProposalsCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -46,16 +46,13 @@ func newCatalogProposalsCmd() *cobra.Command {
 func newCatalogApproveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "approve <member> <model>",
-		Short: "bless one draft — the tier and price defaults are the hall's",
+		Short: "bless one draft — the price default is the hall's",
 		RunE:  wrap(runCatalogApprove),
 	}
 	addMemberFlags(cmd)
-	cmd.Flags().String("tier", "",
-		"the tier class the blessed model serves (absent: the hall's "+
-			"derived suggestion)")
 	cmd.Flags().String("price", "",
-		"the price as IN:OUT groats per 1k tokens (absent: the tier's "+
-			"column)")
+		"the price as IN:OUT groats per 1k tokens (absent: the hall's "+
+			"flat default)")
 	cmd.Flags().String("as", "",
 		"bless under this id when the model's own is taken (the "+
 			"collision resolution)")
@@ -164,7 +161,6 @@ func runCatalogApprove(
 	}
 	member, model := args[0], args[1]
 	hall, _ := cmd.Flags().GetString("hall")
-	tier, _ := cmd.Flags().GetString("tier")
 	price, _ := cmd.Flags().GetString("price")
 	as, _ := cmd.Flags().GetString("as")
 	var priceIn, priceOut *int64
@@ -182,7 +178,7 @@ func runCatalogApprove(
 	}
 	status, body, err := memberCall("POST", hallOf(hall),
 		"/catalog/proposals/approve", key, map[string]any{
-			"member": member, "model": model, "tier": tier,
+			"member": member, "model": model,
 			"price_in": priceIn, "price_out": priceOut, "as": as,
 		})
 	if err != nil {

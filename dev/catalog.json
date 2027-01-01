@@ -9,8 +9,7 @@
    "price": {
     "in_per_1k": 1,
     "out_per_1k": 2
-   },
-   "tier_min": "t1"
+   }
   }
  ]
 }

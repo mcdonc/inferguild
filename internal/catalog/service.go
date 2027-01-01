@@ -134,28 +134,21 @@ func (s *Service) Snapshot() (int, protocol.Catalog, string) {
 }
 
 // Pricing answers the relay's billing seam: the model's manifest
-// price and the tok/s ceiling of its performance-class tier — the
-// manifest's price in and out halves, the tier table's band top.
-// ok is false when the catalog has no entry for the model, and the
-// caller falls back to the flag seam.
+// price and its plausibility ceiling — the manifest's price in and
+// out halves, the entry's TokSCeiling or the default ceiling when
+// absent. ok is false when the catalog has no entry for the model,
+// and the caller falls back to the flag seam.
 func (s *Service) Pricing(model string) (protocol.Price, float64, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for i := range s.cur.Catalog.Models {
 		if s.cur.Catalog.Models[i].ID == model {
 			e := s.cur.Catalog.Models[i]
-			// The tier is validated at load (Validate rejects
-			// unknown classes), so the lookup is total for the real
-			// service; a hand-rolled implementation naming an
-			// unknown class reads as ceiling 0 — unjudged, the
-			// defensive zero.
-			t, _ := TierOf(e.TierMin)
-			// The entry's own ceiling replaces the tier band when
-			// positive (#390): the band assumes speed tracks VRAM
-			// class, and a MoE with few active parameters serves far
-			// faster than its class suggests. Zero (absent) defers
-			// to the band.
-			ceiling := t.TokSMax
+			// The entry's own ceiling replaces the default when
+			// positive (#390). Zero (absent) defers to the default
+			// ceiling (#577): the default sits far above honest
+			// hardware, so the check never flags the impressive.
+			ceiling := DefaultTokSCeiling
 			if e.TokSCeiling > 0 {
 				ceiling = e.TokSCeiling
 			}
@@ -172,28 +165,6 @@ func (s *Service) Pricing(model string) (protocol.Price, float64, bool) {
 func (s *Service) Entries() []protocol.ModelEntry {
 	_, c, _ := s.Snapshot()
 	return c.Models
-}
-
-// Floor answers the relay's admission gate (#62): the model's
-// tier's TokSMin — the slow end of the performance class's expected
-// tok/s band, the floor a node's measured decode rate must keep to
-// hold its session pins. Live at call time, like the other seam
-// reads. ok is false when the catalog has no entry for the model,
-// and the gate judges nothing.
-func (s *Service) Floor(model string) (float64, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for i := range s.cur.Catalog.Models {
-		if s.cur.Catalog.Models[i].ID == model {
-			t, ok := TierOf(s.cur.Catalog.Models[i].TierMin)
-			if !ok {
-				// unreachable for a validated catalog; the defensive zero names no floor
-				return 0, false
-			}
-			return t.TokSMin, true
-		}
-	}
-	return 0, false
 }
 
 // Rate answers the relay's per-rung pricing seam (#92): the entry's

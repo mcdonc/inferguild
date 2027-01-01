@@ -23,10 +23,9 @@ tagged `vX.Y.Z`.
   `services.guildhall.onRedeemCmd`.
 
 - The `params` engine-config field and the `--params` intake flag
-  (#539): the model's parameter count, a proposal's declared fact
-  the hall's tier suggestion reads once the hall side lands
-  (#540). Zero is the honest unstated value; a negative count
-  refuses at load and at intake.
+  (#539): the model's parameter count, a proposal's declared fact.
+  Zero is the honest unstated value; a negative count refuses at
+  load and at intake.
 
 - The cosign doorbell (#517): a draft that enters the
   pending-cosign queue mails every member eligible to cosign it.
@@ -85,6 +84,23 @@ tagged `vX.Y.Z`.
   a control character, a query, or a fragment.
 
 ### Changed
+
+- The performance-tier system is gone (#577): the t1-t5 tier
+  table no longer prices, admits, or bands models. A blessed
+  entry is stamped with the flat rate — 5 groats per 1k input
+  tokens, 10 per 1k output — and the founder's `--price`
+  override stays. The #62 minimum-decode-speed gate is removed
+  with its machinery; a node's measured decode rate no longer
+  affects routing. The plausibility ceiling resolves from the
+  entry's `tok_s_ceiling` against a flat 1200 tok/s default,
+  far above honest hardware — the founder lowers it per model
+  by hand. The wire's `tier_min` field is retired but stays on
+  the wire, never populated: a pre-#577 daemon's re-marshal of a
+  new catalog reproduces the signed bytes, so old daemons keep
+  accepting new catalogs across a hall upgrade — no fleet-freeze
+  window. A pre-upgrade founder file's values are stripped at
+  load with a warning and heal on the next write. `guild
+  catalog approve` loses `--tier`.
 
 - The guild daemon's engine-config load strips the hash lane's
   retired `container`, `path`, and `file` fields with a warning

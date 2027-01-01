@@ -42,7 +42,7 @@ type Lane struct {
 	// refuses — the hall cannot draft the entry without them.
 	Quant   string
 	Context int
-	// Params is the model's parameter count, the tier suggestion's
+	// Params is the model's parameter count, the member's declared
 	// declared fact (#536). Zero claims nothing.
 	Params int
 }

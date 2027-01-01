@@ -62,8 +62,7 @@ func newDelistHallWithFounder(t *testing.T, founder string) *delistHall {
 		Version: 1,
 		Models: []protocol.ModelEntry{{
 			ID: "glm-4.7-flash", Quant: "q3_k_xl", Context: 131072,
-			Price:   protocol.Price{InPer1k: 3, OutPer1k: 6},
-			TierMin: "t2",
+			Price: protocol.Price{InPer1k: 3, OutPer1k: 6},
 		}},
 	}
 	b, err := json.MarshalIndent(doc, "", " ")
@@ -203,8 +202,7 @@ func (h *delistHall) handAddModel(id string) {
 	doc.Version++
 	doc.Models = append(doc.Models, protocol.ModelEntry{
 		ID: id, Quant: "q4_k_m", Context: 32768,
-		Price:   protocol.Price{InPer1k: 2, OutPer1k: 4},
-		TierMin: "t3",
+		Price: protocol.Price{InPer1k: 2, OutPer1k: 4},
 	})
 	b, _ := json.MarshalIndent(doc, "", " ")
 	if werr := os.WriteFile(h.catPath, b, 0o644); werr != nil {

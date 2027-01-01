@@ -163,8 +163,8 @@ func (r *Relay) onFrame(nodeID string, m protocol.Message) {
 			"reason", rej.Reason, "reject_ratio", ratio,
 			"concluded", concluded, "routine", routine)
 	}
-	if d, ok := m.(*protocol.StreamDelta); ok {
-		j.meter.saw(d)
+	if _, ok := m.(*protocol.StreamDelta); ok {
+		j.meter.saw()
 	}
 	r.deliverTo(j, m)
 }

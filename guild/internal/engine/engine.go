@@ -97,7 +97,7 @@ type Verifier interface {
 // words the member types, policed by the runtime gates, never by
 // the founder's eye — and a model the catalog already carries needs
 // neither. Params is the model's parameter count (#539): the
-// proposal's declared fact the hall's tier suggestion reads (#536).
+// proposal's declared fact (#536).
 type ModelSpec struct {
 	ID string `json:"id"` // capacity models[].id
 	// this model's engine base URL; empty resolves to the shared
@@ -140,7 +140,7 @@ type ModelSpec struct {
 	Context int    `json:"context"`
 
 	// Params is the model's parameter count (#539): the proposal's
-	// declared fact the hall's tier suggestion reads (#536). Zero
+	// declared fact (#536). Zero
 	// is the honest unstated value.
 	Params int `json:"params"`
 }

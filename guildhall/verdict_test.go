@@ -58,7 +58,7 @@ func TestVerdictApprovedLane(t *testing.T) {
 
 	status, body := surf.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "qwen3-14b-q4",
-		"tier": "t2", "price_in": 2, "price_out": 4,
+		"price_in": 2, "price_out": 4,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("approve: %d: %s", status, body)
@@ -72,7 +72,6 @@ func TestVerdictApprovedLane(t *testing.T) {
 		"To: cy@example.com",
 		"member     daemon",
 		"model      qwen3-14b-q4",
-		"tier       t2",
 		"price      2 in / 4 out groats per K-token",
 		"nothing for you to do",
 		"checks its config's declared",
@@ -98,7 +97,7 @@ func TestVerdictApprovedLane(t *testing.T) {
 // catalog already carries the draft's exact bytes, so the approve
 // takes the merge's already-blessed path — and it is still a fresh
 // decision for the queue row, so the member gets the one mail, at
-// the standing entry's own tier and price, not the derived
+// the standing entry's own price, not the derived
 // defaults this call would have suggested.
 func TestVerdictAlreadyBlessedMail(t *testing.T) {
 	s := serveScratch(t)
@@ -118,14 +117,13 @@ func TestVerdictAlreadyBlessedMail(t *testing.T) {
 	if err := json.Unmarshal(body, &result); err != nil {
 		t.Fatalf("decode reply: %v", err)
 	}
-	if !result.AlreadyBlessed || result.Tier != "t2" ||
+	if !result.AlreadyBlessed ||
 		result.Price.InPer1k != 3 || result.Price.OutPer1k != 6 {
 		t.Fatalf("the reply lost the standing entry's policy: %+v", result)
 	}
 	msg := s.wait(t)
 	for _, want := range []string{
 		"Subject: testguild: blessed - glm-4.7-flash",
-		"tier       t2",
 		"price      3 in / 6 out groats per K-token",
 	} {
 		if !strings.Contains(msg.data, want) {

@@ -323,7 +323,7 @@ builds.)
   types your model's numbers by hand.
 - Your model goes live when the founder blesses it. The draft sits
   in the founder's queue with the declared facts you sent. The
-  tier and the price are derived from them too. The founder
+  price is the club's flat rate. The founder
   approves, and your model arrives with the next catalog update.
   No restart, no round trip. If the founder declines, the reason
   is recorded and you see it: until a model is blessed, it is not

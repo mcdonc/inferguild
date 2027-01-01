@@ -12,7 +12,7 @@
 | foyer          | the club's front page |
 | leaderboard    | the guild's one board — groats released, rolling 90 days, top ten places |
 | Book of Rates  | the model catalog and price list            |
-| sharpened      | a job flagged as delivering faster than its tier allows; the founder reviews it by hand |
+| sharpened      | a job flagged as delivering faster than its ceiling allows; the founder reviews it by hand |
 | assembly       | a members' meeting / governance vote        |
 | treasury       | where settled cash lands (deferred)         |
 | canary         | fake secret routed to a node to test leaks  |
@@ -27,7 +27,6 @@
 | sweep          | the hall's periodic move of positive balances into the common box |
 | slice          | the share of a surplus the sweep takes                    |
 | keep-back      | the balance a member holds exempt from the sweep           |
-| tier           | a model's performance class: a VRAM band and a speed band, with a price column |
 | quant          | a model's quantization, the last part of its id (`-q4`)    |
 | rung           | a model's assurance level: what the club stands behind when it routes to it |
 | declared       | the rung every cataloged model starts at: the member's word for what their engine serves |

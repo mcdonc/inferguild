@@ -14,13 +14,11 @@ func sampleView() catalogview.View {
 	return catalogview.New(3, protocol.Catalog{Models: []protocol.ModelEntry{
 		{
 			ID: "qwen3-4b-q4", Quant: "q4_k_m", Context: 16384,
-			Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-			TierMin: "t1",
+			Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 		},
 		{
 			ID: "llama3.1-8b-q4", Quant: "q4_k_m", Context: 16384,
-			Price:   protocol.Price{InPer1k: 2, OutPer1k: 4},
-			TierMin: "t2",
+			Price: protocol.Price{InPer1k: 2, OutPer1k: 4},
 		},
 	}}, "ed25519:deadbeef")
 }
@@ -41,7 +39,7 @@ func TestRenderTable(t *testing.T) {
 			lines[0])
 	}
 	want := []string{
-		"qwen3-4b-q4", "q4_k_m", "16384", "1:2", "t1",
+		"qwen3-4b-q4", "q4_k_m", "16384", "1:2",
 	}
 	for _, col := range want {
 		if !strings.Contains(lines[1], col) {
@@ -57,7 +55,7 @@ func TestRenderTable(t *testing.T) {
 			lines[1], buf.String(),
 		)
 	}
-	for _, col := range []string{"llama3.1-8b-q4", "2:4", "t2"} {
+	for _, col := range []string{"llama3.1-8b-q4", "2:4"} {
 		if !strings.Contains(lines[2], col) {
 			t.Fatalf("row %q lacks %q:\n%s", lines[2], col, buf.String())
 		}

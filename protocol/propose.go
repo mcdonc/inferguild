@@ -27,14 +27,14 @@ const MaxProposalIDLen = 128
 // The proposal lane is one lane (#539): the frame carries the
 // declared facts and nothing measured. Model is the proposed id,
 // Quant and Context the claimed serving facts, Params the
-// parameter count, VRAMTotalMB the serving box's VRAM — the facts
-// the hall's tier suggestion reads (#536), zero when unstated,
-// never a guess — and Engine the family that serves it. The policy
-// half — tier and price — is the founder's, and never rides this
-// frame. The frame carries no bytes (#536): no container, no file
-// set, no digest — an old daemon's measured shape still decodes,
-// its byte fields ignored by the unknown-field rule, and drafts
-// nothing the hall would queue.
+// parameter count, VRAMTotalMB the serving box's VRAM — the
+// member's declared facts (#536), zero when unstated, never a
+// guess — and Engine the family that serves it. The policy half —
+// the price — is the founder's, and never rides this frame. The
+// frame carries no bytes (#536): no container, no file set, no
+// digest — an old daemon's measured shape still decodes, its byte
+// fields ignored by the unknown-field rule, and drafts nothing the
+// hall would queue.
 type ModelPropose struct {
 	Envelope
 	Model       string `json:"model"`

@@ -251,7 +251,7 @@ fresh identity even when one stands.`,
 			"the engine when it states one and this is absent (#246)")
 	cmd.Flags().Int("params", 0,
 		"the model's parameter count, millions — the proposal's declared "+
-			"fact the tier suggestion reads (#536); zero when unstated")
+			"declared fact (#536); zero when unstated")
 	cmd.Flags().String("gpu-name", "",
 		"the serving box's gpu name — the declaration that replaces the "+
 			"OS probe's label for the ad (#481)")

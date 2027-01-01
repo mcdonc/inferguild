@@ -12,9 +12,8 @@ the entry from the facts you stated at attach: the id, the quant,
 the context window, and the parameter count. Nothing is measured
 and nothing is hashed. The serving box's VRAM completes the draft.
 A local box's VRAM comes from the OS probe, and a remote box's
-comes from the declared gpu. The hall reads
-the tier and the price from those facts, and the founder blesses
-or overrides them.
+comes from the declared gpu. The bless stamps the club's flat
+price, and the founder can override it.
 
 The draft goes to the founder's queue. You do nothing more.
 

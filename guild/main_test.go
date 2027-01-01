@@ -439,7 +439,7 @@ func TestVerifierConfigWiring(t *testing.T) {
 	}
 
 	entry := protocol.ModelEntry{
-		ID: "m", Quant: "q4_0", Context: 8192, TierMin: "t1",
+		ID: "m", Quant: "q4_0", Context: 8192,
 	}
 
 	cfgPath := filepath.Join(dir, "engine.json")
@@ -481,7 +481,7 @@ func TestVerifierConfigWiring(t *testing.T) {
 
 	// A word contradiction refuses: the model does not serve.
 	contradicting := []protocol.ModelEntry{{
-		ID: "m", Quant: "q8_0", Context: 8192, TierMin: "t1",
+		ID: "m", Quant: "q8_0", Context: 8192,
 	}}
 	resigned, err := catalog.Sign(
 		catalog.Document{Version: 2, Models: contradicting},

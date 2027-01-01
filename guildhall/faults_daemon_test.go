@@ -62,8 +62,7 @@ func daemonDir(t *testing.T) string {
 	dir := t.TempDir()
 	entry := protocol.ModelEntry{
 		ID: "m-7b", Quant: "q4_0", Context: 8192,
-		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-		TierMin: "t1",
+		Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 	}
 	doc := catalog.Document{Version: 2, Models: []protocol.ModelEntry{entry}}
 	b, err := json.Marshal(doc)

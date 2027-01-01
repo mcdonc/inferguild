@@ -86,7 +86,7 @@ const (
 	pickNoCapacity
 	// pickPolicyGated: an advertising node is active with a free slot,
 	// so a dispatch gate is the only thing between the request and a
-	// route (assurance floor #84, decode-rate floor #62). The
+	// route (the assurance floor #84). The
 	// router's deliberate non-leakage keeps
 	// this a 404: the client is not told which gate bit, or that one
 	// bit at all — the refusal is logged for the operator, not the
@@ -125,14 +125,12 @@ func (r *Relay) pickNode(
 	// is the candidates and the pin is the preference. The pin
 	// branch judges by id lookup and does not care.
 	nodes := r.hub.Nodes()
-	minRate, minRateOK := r.decodeFloor(model)
 
 	// The pin branch: the member's pinned node when it can still
 	// take the model. home is the node the branch already judged;
 	// the scan skips it either way.
 	home, nodeID, rung, ok := r.pickPinned(
-		nodes, member, model, excluded,
-		minRate, minRateOK, assurFloor,
+		nodes, member, model, excluded, assurFloor,
 	)
 	if ok {
 		return nodeID, rung, pickRoute
@@ -142,7 +140,7 @@ func (r *Relay) pickNode(
 		if excluded[n.ID] || n.ID == home {
 			continue
 		}
-		v, rung := r.judge(n, model, minRate, minRateOK, assurFloor)
+		v, rung := r.judge(n, model, assurFloor)
 		if v != vRoute {
 			continue
 		}
@@ -237,8 +235,6 @@ func (r *Relay) pickPinned(
 	nodes []hub.Node,
 	member, model string,
 	excluded map[string]bool,
-	minRate float64,
-	minRateOK bool,
 	assurFloor string,
 ) (home, nodeID, rung string, ok bool) {
 	pinned, has := r.pinOf(member, model)
@@ -250,7 +246,7 @@ func (r *Relay) pickPinned(
 	hot := found && servesModel(n, model)
 	v, rung := vSkip, ""
 	if hot {
-		v, rung = r.judge(n, model, minRate, minRateOK, assurFloor)
+		v, rung = r.judge(n, model, assurFloor)
 	}
 	switch {
 	case excluded[pinned]:
@@ -300,33 +296,10 @@ func servesModel(n hub.Node, model string) bool {
 func (r *Relay) judge(
 	n hub.Node,
 	model string,
-	minRate float64,
-	minRateOK bool,
 	assurFloor string,
 ) (nodeVerdict, string) {
 	if !servesModel(n, model) {
 		return vSkip, ""
-	}
-	if minRateOK {
-		if rate, samples, toks, slow := r.adm.gated(n.ID, model, minRate); slow {
-			r.log.Warn(
-				"node skipped for routing: measured decode rate is below the model's "+
-					"tier floor",
-				"node_id",
-				n.ID,
-				"model",
-				model,
-				"tok_s",
-				rate,
-				"samples",
-				samples,
-				"decode_tokens",
-				toks,
-				"tok_s_min",
-				minRate,
-			)
-			return vGated, ""
-		}
 	}
 	floorRank := protocol.AssuranceRank(assurFloor)
 	gated := false
@@ -414,12 +387,4 @@ func (r *Relay) mintedRung(n hub.Node, model, rung string) string {
 		return protocol.AssuranceChallengeVerified
 	}
 	return rung
-}
-
-func (r *Relay) decodeFloor(model string) (minRate float64, ok bool) {
-	b := r.cfg.Billing
-	if b == nil || b.Catalog == nil {
-		return 0, false
-	}
-	return b.Catalog.Floor(model)
 }

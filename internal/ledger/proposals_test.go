@@ -91,7 +91,7 @@ func TestProposalLifecycle(t *testing.T) {
 }
 
 // TestProposalDeclaredFacts pins #538: the row carries the two
-// declared facts the tier suggestion reads — parameter count and
+// declared facts the bless reads — parameter count and
 // serving-box VRAM. Every reader answers them, a re-send that
 // changes either answers the old facts beside the new (the
 // doorbell's changed-draft gate, #523), and the decision keeps

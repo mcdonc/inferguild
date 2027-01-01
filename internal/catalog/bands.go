@@ -5,9 +5,10 @@ import "strings"
 // Band is one quant class's tolerance (#92): how far a compliant
 // engine's capture may drift from the catalog's reference. The
 // numbers are the assembly's initial physics, generous by the
-// tier table's rule — the void is for the impossible, not the
-// impressive, and a band that refuses honest hardware is worse
-// than none. Logprobs are nats (the OpenAI surface's unit).
+// rule the default ceiling keeps — the void is for the
+// impossible, not the impressive, and a band that refuses honest
+// hardware is worse than none. Logprobs are nats (the OpenAI
+// surface's unit).
 //
 //   - MaxTokenDelta: one compared position's |capture − reference|.
 //   - MaxMeanDelta: the mean |Δ| over the compared window.

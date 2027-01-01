@@ -478,8 +478,7 @@ func TestAbsenceCatalogIDsOf(t *testing.T) {
 	keyPath := filepath.Join(dir, "key.pem")
 	entry := protocol.ModelEntry{
 		ID: "m-a", Quant: "q4_0", Context: 8192,
-		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-		TierMin: "t1",
+		Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 	}
 	entry2 := entry
 	entry2.ID = "m-b"

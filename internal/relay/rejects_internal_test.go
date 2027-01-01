@@ -5,8 +5,15 @@ import (
 	"time"
 )
 
+// fakeClock is the fake clock the rolling-record tests drive: a
+// stamp the test advances by hand.
+type fakeClock struct{ t time.Time }
+
+func (c *fakeClock) Now() time.Time          { return c.t }
+func (c *fakeClock) advance(d time.Duration) { c.t = c.t.Add(d) }
+
 func TestRejectsColdStartIsNeverRoutine(t *testing.T) {
-	clk := &admitClock{t: time.Unix(1000, 0)}
+	clk := &fakeClock{t: time.Unix(1000, 0)}
 	rj := newRejects(clk.Now)
 	if ratio, concluded, routine := rj.reject("n_a"); routine ||
 		ratio != 0 || concluded != 1 {
@@ -19,7 +26,7 @@ func TestRejectsColdStartIsNeverRoutine(t *testing.T) {
 }
 
 func TestRejectsHysteresisNeedsSamples(t *testing.T) {
-	clk := &admitClock{t: time.Unix(1000, 0)}
+	clk := &fakeClock{t: time.Unix(1000, 0)}
 	rj := newRejects(clk.Now)
 
 	for i := 0; i < rejectMinSamples-1; i++ {
@@ -44,7 +51,7 @@ func TestRejectsHysteresisNeedsSamples(t *testing.T) {
 }
 
 func TestRejectsHalfIsRoutine(t *testing.T) {
-	clk := &admitClock{t: time.Unix(1000, 0)}
+	clk := &fakeClock{t: time.Unix(1000, 0)}
 	rj := newRejects(clk.Now)
 
 	for i := 0; i < 3; i++ {
@@ -85,7 +92,7 @@ func TestRejectsHalfIsRoutine(t *testing.T) {
 }
 
 func TestRejectsFadesWithTheWindow(t *testing.T) {
-	clk := &admitClock{t: time.Unix(1000, 0)}
+	clk := &fakeClock{t: time.Unix(1000, 0)}
 	rj := newRejects(clk.Now)
 	for i := 0; i < rejectMinSamples; i++ {
 		clk.advance(time.Second)
@@ -107,7 +114,7 @@ func TestRejectsFadesWithTheWindow(t *testing.T) {
 }
 
 func TestRejectsRingKeepsTheMostRecent(t *testing.T) {
-	clk := &admitClock{t: time.Unix(1000, 0)}
+	clk := &fakeClock{t: time.Unix(1000, 0)}
 	rj := newRejects(clk.Now)
 
 	for i := 0; i < rejectMaxSamples+5; i++ {
@@ -138,7 +145,7 @@ func TestRejectsRingKeepsTheMostRecent(t *testing.T) {
 }
 
 func TestRejectsPerNode(t *testing.T) {
-	clk := &admitClock{t: time.Unix(1000, 0)}
+	clk := &fakeClock{t: time.Unix(1000, 0)}
 	rj := newRejects(clk.Now)
 	for i := 0; i < rejectMinSamples; i++ {
 		clk.advance(time.Second)

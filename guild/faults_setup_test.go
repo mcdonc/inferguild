@@ -449,7 +449,6 @@ func TestCatalogGateFaults(t *testing.T) {
 	// A good signature whose persist fails: the acceptance stands.
 	entry := protocol.ModelEntry{
 		ID: "mock-8b-q4", Quant: "q4_k_m", Context: 32768,
-		TierMin: "t3",
 	}
 	signed, serr := catalog.Sign(
 		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},

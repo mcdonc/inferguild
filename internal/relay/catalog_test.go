@@ -19,10 +19,6 @@ type fakeEntry struct {
 	price   protocol.Price
 	ceiling float64
 
-	floor float64
-
-	hasFloor bool
-
 	rates *protocol.EntryRates
 
 	reasoning bool
@@ -54,16 +50,6 @@ func (f *fakeRates) Rate(model, rung string) (protocol.Price, bool) {
 	return e.rates.Override(rung)
 }
 
-func (f *fakeRates) Floor(model string) (float64, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	e, ok := f.entries[model]
-	if !ok || !e.hasFloor {
-		return 0, false
-	}
-	return e.floor, true
-}
-
 func (f *fakeRates) Entries() []protocol.ModelEntry {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -77,7 +63,7 @@ func (f *fakeRates) Entries() []protocol.ModelEntry {
 		e := f.entries[id]
 		out = append(out, protocol.ModelEntry{
 			ID: id, Quant: "q4", Context: 32768,
-			Price: e.price, TierMin: "t3",
+			Price:           e.price,
 			Reasoning:       e.reasoning,
 			MaxOutputTokens: e.maxOutput,
 		})
@@ -212,7 +198,7 @@ func TestManifestBandIsTheCeiling(t *testing.T) {
 		row := waitMetered(t, led, job.Job)
 		if !row.Sharpened {
 			t.Fatal(
-				"the row does not carry the sharpened verdict — the entry's tier band " +
+				"the row does not carry the sharpened verdict — the entry's ceiling " +
 					"is the ceiling",
 			)
 		}

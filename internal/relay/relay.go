@@ -267,9 +267,6 @@ type Relay struct {
 	// preempt.
 	inflight map[string]int // node id → dispatched-not-terminal jobs
 
-	// measured decode rates per node+model — the admission gate's feed (#62)
-	adm *admission
-
 	// the rolling reject record the log line prints (#276):
 	// per node, the recent concluded-job verdicts
 	rej *rejects
@@ -321,7 +318,7 @@ func New(cfg Config) *Relay {
 	r := &Relay{cfg: cfg, hub: cfg.Hub, led: cfg.Ledger, log: cfg.Log,
 		jobs: make(map[string]*job), pins: make(map[pinKey]string),
 		inflight: make(map[string]int),
-		adm:      newAdmission(cfg.Now), rej: newRejects(cfg.Now)}
+		rej:      newRejects(cfg.Now)}
 	// #214: the ledger outlives the process, the id counter does
 	// not. An unseeded counter re-mints the job ids a previous
 	// process already recorded — each refused by the row's primary

@@ -398,8 +398,8 @@ var schemaV19SQL string
 var schemaV20SQL string
 
 // schemaV21SQL is migration v21 (#538): the proposal's declared
-// facts — the parameter count and the serving-box VRAM the hall's
-// tier suggestion will read (#536, once the hall lands it). The
+// facts — the parameter count and the serving-box VRAM, the
+// member's word about the hardware that serves the draft. The
 // row holds the member's word, never a measurement the hall took:
 // an old row reads as zero, the honest unstated value. Frozen at
 // release like every migration text; schema.sql is the current

@@ -329,16 +329,6 @@ func TestSnapshotDeepCopiesRates(t *testing.T) {
 	}
 }
 
-// TestSmallestTierFallsBackToTheTop: a need beyond every band
-// reads the top class, whose ceiling is open.
-func TestSmallestTierFallsBackToTheTop(t *testing.T) {
-	got := catalog.SmallestTierFor(1 << 40)
-	want, ok := catalog.TierOf("t5")
-	if !ok || got != want {
-		t.Fatalf("SmallestTierFor(huge) = %v, want %v", got, want)
-	}
-}
-
 // TestReloadRefusesADeletedFile: the stat fails and the held
 // snapshot stands.
 func TestReloadRefusesADeletedFile(t *testing.T) {
