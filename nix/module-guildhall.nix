@@ -136,6 +136,7 @@ let
     // lib.optionalAttrs (cfg.founder != null) { founder = cfg.founder; }
     // lib.optionalAttrs (cfg.smtpAddress != null) { "smtp-addr" = cfg.smtpAddress; }
     // lib.optionalAttrs (cfg.smtpFrom != null) { "smtp-from" = cfg.smtpFrom; }
+    // lib.optionalAttrs (cfg.onRedeemCmd != null) { "on-redeem-cmd" = cfg.onRedeemCmd; }
     // lib.optionalAttrs (cfg.notifyEmail != null) { "notify-email" = cfg.notifyEmail; }
     // lib.optionalAttrs (cfg.notifyFrom != null) { "notify-from" = cfg.notifyFrom; }
     // lib.optionalAttrs cfg.backup.enable {
@@ -443,6 +444,20 @@ in
         null: the flag is not passed, and invite mail stays off even
         with a relay — every mint logs hand-delivery. Requires
         smtpAddress.
+      '';
+    };
+
+    onRedeemCmd = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      description = ''
+        A command the hall runs after a successful invite
+        redemption (#573). The hall passes the member's name, the
+        invitee's email, and the invite code as separate argv
+        entries, and runs the command without a shell. The run is
+        best-effort: it never blocks or fails the redeem. Default
+        null: the flag is not passed and no hook runs. The command
+        must be executable; a bad path fails the boot.
       '';
     };
 

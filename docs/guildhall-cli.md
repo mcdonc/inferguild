@@ -54,6 +54,7 @@ The assembly sets these numbers. The hall executes.
 | `--invite-max-wait` | 2160h         | the most a member ever waits to draft                                  |
 | `--cosign-since`    | 50            | the share of guild lifetime a member needs to sign                     |
 | `--cosign-max-wait` | 4320h         | the most a member ever waits to sign                                   |
+| `--on-redeem-cmd`   | none          | a command the hall runs after a redeem (#573), passing the member, the email, and the code as argv entries |
 
 ### Mail
 

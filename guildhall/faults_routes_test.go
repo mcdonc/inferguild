@@ -141,7 +141,7 @@ func TestMemberApiTokenRoutesNeedStores(t *testing.T) {
 	}
 	// No API-key store: the token routes refuse with 503. The
 	// founder gate passes on the founder's own name.
-	msurf := memberWiringOf(mt, nil, led, "ada", -100, nil, 0,
+	msurf := memberWiringOf(mt, nil, led, "ada", -100, nil, 0, nil,
 		discardLogger())
 	for _, tc := range []struct {
 		path string
@@ -159,7 +159,7 @@ func TestMemberApiTokenRoutesNeedStores(t *testing.T) {
 	}
 	// A key store but no ledger: the founder mint refuses too.
 	ak := credstore.NewAPIKeys(led)
-	msurf2 := memberWiringOf(mt, ak, nil, "ada", -100, nil, 0,
+	msurf2 := memberWiringOf(mt, ak, nil, "ada", -100, nil, 0, nil,
 		discardLogger())
 	sc, body := memberDoOn(t, msurf2, tok, "POST",
 		"/members/ada/tokens", `{"label": "cli"}`)
@@ -180,7 +180,7 @@ func TestMemberApiTokenHandlersGuardEmptyNames(t *testing.T) {
 	}
 	mt := credstore.NewMemberTokens(led)
 	ak := credstore.NewAPIKeys(led)
-	msurf := memberWiringOf(mt, ak, led, "", -100, nil, 0,
+	msurf := memberWiringOf(mt, ak, led, "", -100, nil, 0, nil,
 		discardLogger())
 	// An empty path value: the handlers' own guards answer 400.
 	for _, h := range []struct {
@@ -284,7 +284,7 @@ func TestFleetRouteBindsNodes(t *testing.T) {
 	}
 	mt := credstore.NewMemberTokens(led)
 	toks := credstore.NewAPIKeys(led)
-	msurf := memberWiringOf(mt, toks, led, "", -100, nil, 0,
+	msurf := memberWiringOf(mt, toks, led, "", -100, nil, 0, nil,
 		discardLogger())
 	store := credstore.NewNodeTokens(led)
 	if err := store.Mint(ctx, "n_a", "tok_a"); err != nil {

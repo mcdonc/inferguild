@@ -46,7 +46,7 @@ func faultHall(
 	memberTokens := credstore.NewMemberTokens(led)
 	toks := credstore.NewAPIKeys(led)
 	key := mustMemberToken(t, memberTokens, "ada")
-	msurf := memberWiringOf(memberTokens, toks, led, "founder", -100, nil, 0,
+	msurf := memberWiringOf(memberTokens, toks, led, "founder", -100, nil, 0, nil,
 		discardLog())
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
@@ -106,7 +106,7 @@ func TestMemberHandlersRefuseWrongMethods(t *testing.T) {
 	key := mustMemberToken(t, memberTokens, "ada")
 	founder := mustMemberToken(t, memberTokens, "founder")
 	msurf := memberWiringOf(memberTokens, toks, led, "founder", -100,
-		nil, 0, discardLog())
+		nil, 0, nil, discardLog())
 	mux := http.NewServeMux()
 	mux.Handle("/invite", msurf.redeemHandler())
 	mux.Handle("/nodes", msurf.auth(msurf.nodeListHandler))
@@ -157,7 +157,7 @@ func TestMemberHandlersNeedTheirStores(t *testing.T) {
 	// its 503, not a panic.
 	memberTokens := credstore.NewMemberTokens(mustLedger(t))
 	msurf := memberWiringOf(memberTokens, nil, nil, "founder", -100,
-		nil, 0, discardLog())
+		nil, 0, nil, discardLog())
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
 	srv := httptest.NewServer(mux)
@@ -401,7 +401,7 @@ func founderHall(
 	toks := credstore.NewAPIKeys(led)
 	founderKey := mustMemberToken(t, memberTokens, "founder")
 	key := mustMemberToken(t, memberTokens, "ada")
-	msurf := memberWiringOf(memberTokens, toks, led, "founder", -100, nil, 0,
+	msurf := memberWiringOf(memberTokens, toks, led, "founder", -100, nil, 0, nil,
 		discardLog())
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)

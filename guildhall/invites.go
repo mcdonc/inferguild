@@ -30,9 +30,9 @@ import (
 )
 
 // inviteCfg is the resolved invitation flags — the four tenure
-// limits, the member cap (#280), the founder's name, and the mail
-// relay. main validates the flag values; runServer wires the
-// surface from them.
+// limits, the member cap (#280), the founder's name, the mail
+// relay, and the on-redeem hook's command (#573). main validates
+// the flag values; runServer wires the surface from them.
 type inviteCfg struct {
 	sponsorPct   float64
 	cosignerPct  float64
@@ -42,6 +42,7 @@ type inviteCfg struct {
 	founder      string
 	smtpAddr     string
 	smtpFrom     string
+	onRedeemCmd  string
 }
 
 func (c *inviteCfg) validate() error {
@@ -60,6 +61,9 @@ func (c *inviteCfg) validate() error {
 			"--smtp-from is set but --smtp-addr is empty — the sender " +
 				"names no relay; set --smtp-addr or drop --smtp-from",
 		)
+	}
+	if err := validateOnRedeemCmd(c.onRedeemCmd); err != nil {
+		return err
 	}
 	return nil
 }
@@ -125,6 +129,15 @@ func addInviteFlags(fs *pflag.FlagSet) *inviteCfg {
 		&c.smtpFrom, "smtp-from", "",
 		"the address the invite mail is sent from (required with "+
 			"--smtp-addr)",
+	)
+	fs.StringVar(
+		&c.onRedeemCmd, "on-redeem-cmd", "",
+		"command the hall execs after a successful invite redemption "+
+			"(#573): one program path, no shell, run once per redeem off "+
+			"the reply — the hall passes --member NAME --email EMAIL "+
+			"--code CODE as separate argv entries, and the outcome lands "+
+			"in the log; a failing hook never fails the redeem. Empty: "+
+			"no hook",
 	)
 	return c
 }
@@ -197,6 +210,7 @@ func inviteWiringOf(
 		cosign: cosignMailOf(
 			cfg.notify, cfg.inv.smtpAddr, cfg.guildName, log, senders,
 		),
+		onRedeem: onRedeemHookOf(cfg.inv.onRedeemCmd, log, senders),
 	}
 }
 
@@ -311,6 +325,11 @@ type inviteSurface struct {
 	// configured) mails nothing — the draft stands either way,
 	// and guild invite pending stays the fallback.
 	cosign *cosignMail
+	// onRedeem is the on-redeem hook (#573): the deployment's
+	// command the hall execs after a grant commits. nil (the
+	// flag unset) mounts nothing — the redeem carries on with
+	// no external command.
+	onRedeem *onRedeemHook
 }
 
 func (s *inviteSurface) frame(ctx context.Context) (invite.Guild, error) {
@@ -754,6 +773,9 @@ func signupOf(
 		); err != nil {
 			return foyer.SignupGrant{}, s.grantRefusal(err, code)
 		}
+		// The grant is committed; the hook runs off the reply
+		// (#573). A nil hook is the flag's absence, not a fault.
+		s.onRedeem.redeem(inv)
 		return foyer.SignupGrant{Member: name, Token: tok}, nil
 	}
 }

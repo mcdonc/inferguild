@@ -39,7 +39,7 @@ func boardHall(t *testing.T) (
 	t.Cleanup(func() { _ = led.Close() })
 	memberTokens := credstore.NewMemberTokens(led)
 	toks := credstore.NewAPIKeys(led)
-	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil, 0,
+	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil, 0, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
@@ -308,7 +308,7 @@ func TestLoginFormOriginThroughProxy(t *testing.T) {
 	t.Cleanup(func() { _ = led.Close() })
 	memberTokens := credstore.NewMemberTokens(led)
 	msurf := memberWiringOf(memberTokens, credstore.NewAPIKeys(led), led,
-		"", -100, nil, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		"", -100, nil, 0, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	mux := http.NewServeMux()
 	mountBoardRoutes(mux, boardSurfaceOf(msurf, led,
 		credstore.NewNodeTokens(led), "testguild",
@@ -507,7 +507,7 @@ func TestBoardPrefixMounts(t *testing.T) {
 	t.Cleanup(func() { _ = led.Close() })
 	memberTokens := credstore.NewMemberTokens(led)
 	msurf := memberWiringOf(memberTokens, credstore.NewAPIKeys(led), led,
-		"", -100, nil, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		"", -100, nil, 0, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	mux := http.NewServeMux()
 	mountBoardRoutes(mux, boardSurfaceOf(
 		msurf, led, credstore.NewNodeTokens(led), "testguild", "",

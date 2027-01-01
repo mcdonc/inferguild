@@ -149,7 +149,7 @@ func TestFleetRouteIsMembersOnly(t *testing.T) {
 	}
 	memberTokens := credstore.NewMemberTokens(led)
 	toks := credstore.NewAPIKeys(led)
-	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil, 0,
+	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil, 0, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	h := hub.New(hub.Config{})
 	defer h.Close()
