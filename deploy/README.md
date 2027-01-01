@@ -73,7 +73,7 @@ guildhall --catalog /var/lib/guildhall/catalog.json \
   --catalog-key keys/catalog.pem ...
 ```
 
-## Prices and tiers
+## Prices
 
 Prices are the founder's assembly (DESIGN: catalog changes are
 assembly actions): integer groats per 1,000 tokens, the out half
@@ -82,11 +82,11 @@ proposal flow takes from the draft or the founder sets at the
 bless: `max_output_tokens` names the ceiling a client may send as
 `max_tokens` (#236 — the entry owns the output budget), and the
 thinking flag with its minimum-thinking hint keeps a budget under
-the thinking floor from buying an empty answer. Tier floors follow #61's shape, and a tier
-no node can serve is a model `/v1/models` advertises and nobody
-can answer — bless a tier only when a connected node can hold it.
-A measured serving band that disagrees with the table is a
-catalog edit, not a code change.
+the thinking floor from buying an empty answer. The bless stamps
+the club's flat rate; the founder can override the price per
+entry. A rate no node can serve is a model `/v1/models`
+advertises and nobody can answer — bless what a connected node
+can hold.
 
 ## Intake: entries arrive as proposals (#119)
 
@@ -94,15 +94,14 @@ A new entry no longer starts with the founder's CLI and a number
 pasted over chat. A member's daemon sends `model.propose`
 (PROTOCOL §11) with the declared facts; the draft lands in the
 hall's queue with every technical field pre-filled. The founder
-reads the queue, adds the two fields that are guild policy (tier
-and price, with defaults derived from the declared facts), and
-blesses it:
+reads the queue, adds the one field that is guild policy (the
+price, with the flat rate as the default), and blesses it:
 
 ```
 guild catalog list                                     # the current price list
 guild catalog proposals
 guild catalog approve <member> <model>                # defaults
-guild catalog approve <member> <model> --tier t2 --price 2:4
+guild catalog approve <member> <model> --price 5:10
 guild catalog deny <member> <model> --reason "..."
 ```
 
@@ -208,8 +207,7 @@ Your catalog proposal is blessed.
 
   member     daemon
   model      qwen3-14b-q4
-  tier       t3
-  price      3 in / 6 out groats per K-token
+  price      5 in / 10 out groats per K-token
 
 There is nothing for you to do. The approval signed the catalog;
 your node receives the update, checks its config's declared

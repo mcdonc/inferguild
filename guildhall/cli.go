@@ -561,10 +561,9 @@ func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 		1e6,
 		"tokens per second — the plausibility ceiling for models without a "+
 			"catalog entry: a measured delivery rate above it flags the job "+
-			"for review (0: unjudged). The default is the test tier, "+
-			"generous enough that the mock engine's instant replies pass; "+
-			"a model with a catalog entry is banded at its performance-class "+
-			"tier instead",
+			"for review (0: unjudged). The default is generous enough that "+
+			"the mock engine's instant replies pass; a model with a catalog "+
+			"entry is banded at its own ceiling instead",
 	)
 	o.linkBase = fs.String(
 		"link-base",

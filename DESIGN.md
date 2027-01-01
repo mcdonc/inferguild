@@ -282,7 +282,7 @@ system     net groat supply +5.0     ·   treasury cash $6.00
 
 "Approved by the guild" is not a vibe — it is a **signature over
 the entry's words**. A Book of Rates entry is the model id, the
-quant, the context limit, the tier, the price, and the challenge
+quant, the context limit, the price, and the challenge
 facts, signed by the guild. Catalog changes are assembly actions
 (phase 0: the founder curates, the guildhall holds the key); nodes
 auto-update to the signed, versioned catalog. The entry carries
@@ -329,7 +329,7 @@ behind is the two-rung ladder (#536):
   declared word is what a proxy holds too, and the ladder is
   honest about that.
 - **Against a modified daemon** (signatures police words, not
-  lying code): per-tier throughput plausibility (an 8B impersonating a
+  lying code): throughput plausibility (an 8B impersonating a
   32B is ~3× too fast — a detectable anomaly, not a physics
   violation), VRAM arithmetic cross-checks (claiming a 32B Q4 loaded
   *and* 20GB free on 24GB is self-contradiction in the same capacity
@@ -348,27 +348,20 @@ behind is the two-rung ladder (#536):
   The approval regime governs only what the guild vouches for, routes
   to, and prices — a guarantor of its catalog, not a walled garden on
   member hardware.
-- **Tiers are performance classes, not vendor names.** A Book of
-  Rates entry declares a VRAM band plus an expected tok/s band per
-  quant ("t3: 16–24GB, ~25–40 tok/s on a 14B-q4"). The same table
-  feeds throughput plausibility and admission, and it makes
-  NVIDIA/AMD/Intel nodes commensurable: a Vulkan 7900 XTX simply
-  self-sorts by measured groats-per-token, exactly as a slow 4090
-  does. Capacity ads carry `gpu.backend` and a self-benchmarked rate,
-  not nameplate assumptions.
-- **The bless derives the class from the declared facts (#150,
-  reshaped by #540).** The founder's recurring act is the bless, not
-  a hand edit of the Book of Rates, so the suggestion does the
-  thinking. It reads the draft's declared parameter count times the
-  quant family's bits per parameter, or the stated serving-box VRAM
-  when the count is unstated. It adds a cache allowance for the
-  context window, and takes the smallest tier class whose VRAM band
-  holds the total. A high-precision quant family climbs one class.
-  The tier table carries each class's price column, so the
-  suggestion reads the same table the plausibility check does. The
-  founder keeps the override. The tier and price flags correct a
-  suggestion that looks wrong, and that is the only time the founder
-  thinks about tiers at all.
+- **The catalog is per-model facts, not vendor names.** A Book of
+  Rates entry declares its own price and its own plausibility
+  ceiling. NVIDIA/AMD/Intel nodes are commensurable by
+  measurement: a Vulkan 7900 XTX simply self-sorts by measured
+  groats-per-token, exactly as a slow 4090 does. Capacity ads
+  carry `gpu.backend` and a self-benchmarked rate, not nameplate
+  assumptions.
+- **The bless stamps the flat rate (#577).** The founder's
+  recurring act is the bless, not a hand edit of the Book of Rates,
+  so the default does the thinking: every blessed entry carries the
+  club's flat price, 5 groats per 1k input tokens and 10 per 1k
+  output. The founder keeps the override. The price flag corrects
+  a number that looks wrong for a model, and that is the only time
+  the founder thinks about pricing at all.
 
 ### Guild distribution
 
@@ -778,11 +771,13 @@ It never guesses task difficulty, because a request that looks casual
 may be an interactive session where 12 tok/s feels broken.
 Capability-matching lives in three other layers:
 
-1. **Tier pricing does the matching.** The Book of Rates prices
-   big-tier tokens above small-tier tokens, so a dual-5090 owner loads
-   what only that rig can serve and a 3060 earns what its card can
-   attract. Hardware self-sorts by groats-per-token; the router holds
-   no opinion about hardware.
+1. **The queue does the matching.** Every model carries the flat
+   rate, so a dual-5090 owner and a 3060 owner earn the same
+   groats-per-token. Big rigs are not paid a premium in phase 0;
+   if big models become scarce, rationing happens by queue and
+   floor, not by price. The per-model price field stays, so a
+   founder can differentiate later with no code change. The router
+   holds no opinion about hardware.
 2. **One queue.** Every request is interactive: full rate, sticky
    sessions. The pin returns a conversation to the node holding its
    model hot. First token and tok/s matter. The pick is
@@ -794,7 +789,7 @@ Capability-matching lives in three other layers:
    bandwidth-bound and batches well, so one 5090 rig serving 30
    concurrent streams beats 30 single-stream 3060s (weights
    resident once, bandwidth amortized across the batch).
-3. **Placement policy.** A node loads the highest-tier model it can
+3. **Placement policy.** A node loads the biggest model it can
    hold with headroom; popular small models replicate on small cards.
    This is what keeps a big rig from squatting VRAM on an 8B when it is
    the only place a 32B/70B quant fits. KV-cache headroom is the
@@ -811,8 +806,9 @@ small models it can hold. Matching those models to modest cards
 lowers the guild's watts-per-groat.
 
 If "effort" ever belongs in the loop, it is client-side and advisory:
-a tiny local classifier suggesting the tier for a prompt, overruleable
-by the user — never the router silently downgrading anyone.
+a tiny local classifier suggesting a model size for a prompt,
+overruleable by the user — never the router silently downgrading
+anyone.
 
 ## Privacy model
 
@@ -833,7 +829,7 @@ Who sees what, by default:
 | Guildhall (phase 2)         | metadata only: who, when, model, counts, balances        |
 | Relay (phase-2 fallback)    | ciphertext + packet sizes only                           |
 | ISP / unrelated members     | nothing (TLS transport)                                  |
-| Requester                   | the serving node's identity, tier, and declared policies |
+| Requester                   | the serving node's identity and declared policies |
 
 Honest accounting: with the outbound-WebSocket relay, the hole is the
 serving node *plus the guildhall operator* — a known, trusted member at
@@ -959,7 +955,7 @@ rules and in the router. Four seams break under it:
   guildhall a credential that drains a member's bankroll if the
   guildhall is compromised.
 - **Metering.** The bar tab prices guild compute in tokens against
-  the guild's own tiers. A subscription-backed model has real cash
+  the guild's own models. A subscription-backed model has real cash
   costs the ledger cannot carry honestly. Members could spend to
   their fairness line while draining the sponsor's actual
   subscription. Fixing that means cash metering, which makes the

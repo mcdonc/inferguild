@@ -18,7 +18,7 @@ import (
 )
 
 // The proposal surface's fault arms (#443): the intake's refusals,
-// the queue routes' guards, and the tier suggestion's clamps.
+// the queue routes' guards, and the approve body's refusals.
 
 // blockingStore holds every lookup until its gate opens.
 type blockingStore struct {
@@ -166,8 +166,6 @@ func TestProposalApproveBodyRefusals(t *testing.T) {
 		{"not json", "not json", 400},
 		{"missing member", `{"model": "m-a1"}`, 400},
 		{"missing model", `{"member": "daemon"}`, 400},
-		{"bad tier", `{"member": "daemon", "model": "m-a1",
-			"tier": "t9"}`, 400},
 		{"negative price in", `{"member": "daemon", "model": "m-a1",
 			"price_in": -1}`, 400},
 		{"negative price out", `{"member": "daemon", "model": "m-a1",
@@ -270,21 +268,21 @@ func TestProposalListSurvivesACorruptCatalog(t *testing.T) {
 	}
 }
 
-// TestMergeRefusesAnUnvalidatedTier pins the merge's last guard:
-// the file is never written unvalidated. The HTTP surface cannot
-// reach the arm — the resolve gate admits only table classes — so
-// the test calls the merge directly with a tier the table does
-// not hold.
-func TestMergeRefusesAnUnvalidatedTier(t *testing.T) {
+// TestMergeRefusesAnUnvalidatableDraft pins the merge's last
+// guard: the file is never written unvalidated. The HTTP surface
+// cannot reach the arm — the draft's declared facts passed the
+// wire's validation — so the test calls the merge directly with
+// an unvalidatable context.
+func TestMergeRefusesAnUnvalidatableDraft(t *testing.T) {
 	s := newSurface(t)
-	s.propose("daemon", "m-v1", "q4_0", 8192, 0, 0)
+	s.propose("daemon", "m-v1", "q4_0", 0, 0, 0)
 	p, err := s.led.PendingProposal(context.Background(), "daemon", "m-v1")
 	if err != nil || p == nil {
 		t.Fatalf("pending: %v, %v", p, err)
 	}
 	rr := httptest.NewRecorder()
-	if _, ok := s.q.merge(rr, p, "m-v1", "t9", protocol.Price{}); ok {
-		t.Fatal("a tier off the table merged")
+	if _, ok := s.q.merge(rr, p, "m-v1", protocol.Price{}); ok {
+		t.Fatal("a zero-context draft merged")
 	}
 	if rr.Code != http.StatusInternalServerError ||
 		!strings.Contains(rr.Body.String(), "does not validate") {
@@ -321,8 +319,7 @@ func TestProposalApproveConflictNamesTheFacts(t *testing.T) {
 	// not match.
 	entry := protocol.ModelEntry{
 		ID: "m-raw", Quant: "q4_0", Context: 8192,
-		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-		TierMin: "t1",
+		Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 	}
 	doc, err := catalog.Load(s.catPath, nil)
 	if err != nil {
@@ -344,31 +341,6 @@ func TestProposalApproveConflictNamesTheFacts(t *testing.T) {
 	}
 	if !bytes.Contains(body, []byte("declared facts differ")) {
 		t.Fatalf("reply %s", body)
-	}
-}
-
-func TestSuggestTierPriceClampsAbsurdClaims(t *testing.T) {
-	// A negative parameter count reads as unstated: the stated VRAM
-	// would carry the weights, and absent both, the allowance alone.
-	if a, _ := SuggestTierPrice("q4_0", 8192, -5, 0); a != "t1" {
-		t.Fatalf("a negative param count tier = %s, want t1", a)
-	}
-	// The high-precision bump rides each band: an 8 GiB box lifts
-	// t2 to t3, a 12 GiB box plus a 32k window lifts t3 to t4, and
-	// the top stays put.
-	got, _ := SuggestTierPrice("q8_0", 8192, 0, 8192)
-	if got != "t3" {
-		t.Fatalf("tier %s, want t3", got)
-	}
-	got, _ = SuggestTierPrice("fp16", 32768, 0, 12288)
-	if got != "t4" {
-		t.Fatalf("tier %s, want t4", got)
-	}
-	// A claim past the table's top stays at t5, bump and all —
-	// and the price doubles with it.
-	tier, price := SuggestTierPrice("q8_0", 32768, 1<<40, 0)
-	if tier != "t5" || price.InPer1k != 12 || price.OutPer1k != 24 {
-		t.Fatalf("tier %s price %+v, want t5 12:24", tier, price)
 	}
 }
 

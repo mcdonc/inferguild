@@ -53,7 +53,7 @@ func TestApproveParsesPositionals(t *testing.T) {
 	for k := range *got {
 		delete(*got, k)
 	}
-	code, _, _ = execGuild(t, "catalog", "approve", "--tier", "t2",
+	code, _, _ = execGuild(t, "catalog", "approve",
 		"--price", "2:4", "alice", "qwen3-14b-q4",
 		"--hall", srv.URL)
 	if code != 0 {
@@ -61,9 +61,6 @@ func TestApproveParsesPositionals(t *testing.T) {
 	}
 	if (*got)["member"] != "alice" || (*got)["model"] != "qwen3-14b-q4" {
 		t.Fatalf("flags-first body lost the pair: %v", *got)
-	}
-	if (*got)["tier"] != "t2" {
-		t.Fatalf("flags-first body lost the tier: %v", *got)
 	}
 	if in, ok := (*got)["price_in"].(float64); !ok || in != 2 {
 		t.Fatalf("flags-first body lost price_in: %v", *got)
@@ -118,7 +115,7 @@ func TestProposalsAndList(t *testing.T) {
 	snapshot := `{"catalog_version":2,"signature":"sig",
 	  "catalog":{"models":[
 	    {"id":"mock-8b-q4","quant":"q4_0","context":8192,
-	     "price":{"in_per_1k":1,"out_per_1k":2},"tier_min":"t1"}]}}`
+	     "price":{"in_per_1k":1,"out_per_1k":2}}]}}`
 	srv2, _ := captureHall(t, "GET /catalog", snapshot, http.StatusOK)
 
 	oldOut, buf := catalogOut, &bytes.Buffer{}

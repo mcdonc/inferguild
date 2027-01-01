@@ -54,7 +54,6 @@ func newFixtureWithLog(t *testing.T, log *slog.Logger) *fixture {
 		ID:      "mock-8b-q4",
 		Quant:   "q4_0",
 		Context: 8192,
-		TierMin: "t1",
 	}}
 
 	store, err := verify.New(verify.Config{

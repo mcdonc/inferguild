@@ -379,7 +379,7 @@ func runServer(cfg serverCfg) int {
 	// #36's plausibility verdict on the credit leg, measured on
 	// the gateway's own count and clock. #42's Book of Rates rides
 	// the same billing seam: a model with a manifest entry is
-	// priced at the manifest's halves and banded at its tier —
+	// priced at the manifest's halves and banded at its ceiling —
 	// the flags serve the models the catalog does not list, so
 	// the posting path and the floor rule are the ones #34 built.
 	billing := &relay.Billing{

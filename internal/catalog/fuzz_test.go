@@ -32,13 +32,13 @@ func FuzzParseDocument(f *testing.F) {
 	f.Add([]byte(`{"version":1,"models":[]}`))
 	f.Add([]byte(`{"version":1,"models":[{"id":"m1"}]}`))
 	f.Add([]byte(`{"version":1,"models":[{"id":"m1","quant":"q4_0",` +
-		`"context":8192,"price":{"in_per_1k":-1,"out_per_1k":2},"tier_min":"t1",` +
+		`"context":8192,"price":{"in_per_1k":-1,"out_per_1k":2},` +
 		`"files":[]}]}`))
 	f.Add([]byte(`{"version":1,"models":[{"id":"m1","quant":"q4_0",` +
-		`"context":8192,"price":{"in_per_1k":1,"out_per_1k":2},"tier_min":"t9",` +
+		`"context":8192,"price":{"in_per_1k":1,"out_per_1k":2},` +
 		`"files":[]}]}`))
 	f.Add([]byte(`{"version":1,"models":[{"id":"m1","quant":"q4_0",` +
-		`"context":8192,"price":{"in_per_1k":1,"out_per_1k":2},"tier_min":"t1",` +
+		`"context":8192,"price":{"in_per_1k":1,"out_per_1k":2},` +
 		`"files":[{"name":"m1.gguf","sha256":"` + fuzzDigest + `","bytes":100,` +
 		`"url":"http://weights.invalid/m1.gguf"}]}]}`))
 	f.Add([]byte(`[1,2]`))

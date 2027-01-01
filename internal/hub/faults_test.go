@@ -81,8 +81,7 @@ func newHugeCatalog(v int) *fakeCatalog {
 	for i := 2; i < 30000; i++ {
 		f.cat.Models = append(f.cat.Models, protocol.ModelEntry{
 			ID: fmt.Sprintf("m_%04d", i), Quant: "q4_0", Context: 8192,
-			Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-			TierMin: "t1",
+			Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 		})
 	}
 	return f

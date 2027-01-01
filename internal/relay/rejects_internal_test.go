@@ -5,6 +5,13 @@ import (
 	"time"
 )
 
+// admitClock is the fake clock the rolling-record tests drive: a
+// stamp the test advances by hand.
+type admitClock struct{ t time.Time }
+
+func (c *admitClock) Now() time.Time          { return c.t }
+func (c *admitClock) advance(d time.Duration) { c.t = c.t.Add(d) }
+
 func TestRejectsColdStartIsNeverRoutine(t *testing.T) {
 	clk := &admitClock{t: time.Unix(1000, 0)}
 	rj := newRejects(clk.Now)

@@ -81,10 +81,6 @@ internal/apikey/apikey.go:/apikey: encode/
 internal/apikey/apikey.go:/apikey: write/
 internal/identity/identity.go:/identity: encode/
 internal/identity/identity.go:/identity: write/
-# catalog: the tier walk's tail return cannot run — the top class
-# has no ceiling, so the loop always answers. The comment on
-# SmallestTierFor says the same.
-internal/catalog/catalog.go:/return tiers\["t5"\]/
 # catalog: GenerateKey writes a file it just created in a
 # writable directory; rand, the marshals, and the writes on that
 # fresh file have no fault a test can plant.
@@ -97,14 +93,12 @@ internal/catalog/keys.go:/err := f\.Close\(\)/
 # catalog: the service's JSON decode refuses NaN and Inf before
 # the signature's canonical encode could see them, so the sign
 # arms behind Open and Reload stay silent; the direct NaN tests
-# pin the encoder itself. Floor's tier lookup holds for any
-# validated catalog, and the publish path's copy never sees a nil
+# pin the encoder itself. The publish path's copy never sees a nil
 # model list.
 internal/catalog/service.go:/Sign\(d, key\)/
 internal/catalog/service.go:/Sign\(d, s\.key\)/
 internal/catalog/service.go:/publishable\(d\.Models\)/
 internal/catalog/service.go:/canonical\(s\.cur\.Version/
-internal/catalog/service.go:/TierOf\(s\.cur/
 internal/catalog/service.go:/c\.Models == nil/
 # mockengine: the SSE chunk is a struct of strings and ints, so its
 # marshal cannot fail.

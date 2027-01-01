@@ -45,13 +45,11 @@ func newSurface(t *testing.T) *surface {
 		Models: []protocol.ModelEntry{
 			{
 				ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
-				Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-				TierMin: "t1",
+				Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 			},
 			{
 				ID: "glm-4.7-flash", Quant: "q3_k_xl", Context: 131072,
-				Price:   protocol.Price{InPer1k: 3, OutPer1k: 6},
-				TierMin: "t2",
+				Price: protocol.Price{InPer1k: 3, OutPer1k: 6},
 			},
 		},
 	}
@@ -191,7 +189,7 @@ func TestApproveLoop(t *testing.T) {
 		v.Engine != "llama.cpp" {
 		t.Fatalf("the draft's facts are not pre-filled: %+v", v)
 	}
-	if v.SuggestedTier == "" || v.SuggestedPrice.InPer1k == 0 {
+	if v.SuggestedPrice.InPer1k == 0 {
 		t.Fatalf("the derived defaults are not spelled: %+v", v)
 	}
 
@@ -236,8 +234,7 @@ func TestApproveLoop(t *testing.T) {
 		len(blessed.Artifacts) != 0 || len(blessed.Files) != 0 {
 		t.Fatalf("the blessed entry is not the declared shape: %+v", blessed)
 	}
-	if blessed.TierMin != v.SuggestedTier ||
-		blessed.Price != v.SuggestedPrice {
+	if blessed.Price != v.SuggestedPrice {
 		t.Fatalf("the entry is not at the derived policy: %+v", blessed)
 	}
 
@@ -268,8 +265,7 @@ func TestApproveHealsOldShapeFile(t *testing.T) {
 		Version: 9,
 		Models: []protocol.ModelEntry{{
 			ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
-			Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-			TierMin: "t1",
+			Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 			Files: []protocol.ModelFile{{
 				Name:   "mock-8b-q4.gguf",
 				SHA256: strings.Repeat("9f2c", 16),
@@ -325,7 +321,7 @@ func TestApproveExplicitPolicy(t *testing.T) {
 	in, out := int64(7), int64(14)
 	status, body := s.post("/catalog/proposals/approve", map[string]any{
 		"member": "daemon", "model": "qwen3-14b-q4",
-		"tier": "t3", "price_in": in, "price_out": out,
+		"price_in": in, "price_out": out,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("approve: %d: %s", status, body)
@@ -336,8 +332,7 @@ func TestApproveExplicitPolicy(t *testing.T) {
 	}
 	for i := range d.Models {
 		if d.Models[i].ID == "qwen3-14b-q4" {
-			if d.Models[i].TierMin != "t3" ||
-				d.Models[i].Price.InPer1k != in ||
+			if d.Models[i].Price.InPer1k != in ||
 				d.Models[i].Price.OutPer1k != out {
 				t.Fatalf("the explicit policy did not land: %+v", d.Models[i])
 			}
@@ -621,118 +616,6 @@ func TestDraftChangedDeclaredFacts(t *testing.T) {
 	}
 	if !draftChanged(draft(7000000000, 24576), draft(7000000000, 49152)) {
 		t.Fatal("a changed VRAM answered as the same word")
-	}
-}
-
-// TestQuantBitsPerParam pins the family table: the q label names
-// its own width, the floating-point families store 16, and an
-// unrecognized label reads as the q4 floor.
-func TestQuantBitsPerParam(t *testing.T) {
-	for _, tc := range []struct {
-		quant string
-		want  int64
-	}{
-		{"q4_k_m", 4}, {"q8_0", 8}, {"iq3_xs", 3}, {"iq1_s", 1},
-		{"fp16", 16}, {"bf16", 16},
-		// The fp4 and fp8 families store their own width — nvfp4
-		// is a blessed container format, mxfp4 and fp8 real labels
-		// a member's --quant can carry (#546 review).
-		{"nvfp4", 4}, {"mxfp4", 4}, {"fp8", 8},
-		{"exl3-v3", 4}, // unrecognized: the q4 floor
-	} {
-		if got := quantBitsPerParam(tc.quant); got != tc.want {
-			t.Fatalf("quantBitsPerParam(%q) = %d, want %d",
-				tc.quant, got, tc.want)
-		}
-	}
-}
-
-// TestSuggestTierPrice pins the derivation from the declared
-// facts (#540): the weights read from the parameter count and the
-// quant family's bits per parameter, or from the stated VRAM when
-// the count is unstated, plus the KV allowance the window drives.
-func TestSuggestTierPrice(t *testing.T) {
-
-	// A 14B-q4 at the anchor's 32k window: 7 GiB of weights plus
-	// the 8 GiB allowance — 15 GiB, t2's top edge.
-	tier, price := SuggestTierPrice("q4_k_m", 32768, 14000000000, 0)
-	if tier != "t2" || price.InPer1k != 2 || price.OutPer1k != 4 {
-		t.Fatalf("14B-q4 at 32k suggests %s %+v, want t2 2:4", tier, price)
-	}
-
-	// A 32B-q4 at 32k: 16 GiB of weights plus 8 — past t3's floor.
-	tier, price = SuggestTierPrice("q4_k_m", 32768, 32000000000, 0)
-	if tier != "t3" || price.InPer1k != 3 || price.OutPer1k != 6 {
-		t.Fatalf("32B-q4 at 32k suggests %s %+v, want t3 3:6", tier, price)
-	}
-
-	// Params unstated: the stated serving-box VRAM is the weights.
-	if a, _ := SuggestTierPrice("q4_k_m", 8192, 0, 8192); a != "t2" {
-		t.Fatalf("8 GiB box at 8k tier = %s, want t2", a)
-	}
-	// Neither stated: the allowance alone.
-	if a, _ := SuggestTierPrice("q4_k_m", 8192, 0, 0); a != "t1" {
-		t.Fatalf("facts unstated tier = %s, want t1", a)
-	}
-
-	// The high-precision families climb one class and double the
-	// price: a 14B-q8 at 8k reads 14 GiB of weights (t2), a
-	// 14B-fp16 at 32k reads 28 (t4) — each lands one class up, at
-	// the band's column doubled.
-	for _, tc := range []struct {
-		quant           string
-		context         int
-		wantTier        string
-		wantIn, wantOut int64
-	}{
-		{"q8_0", 8192, "t3", 4, 8},
-		{"fp16", 32768, "t5", 8, 16},
-	} {
-		tier, price = SuggestTierPrice(tc.quant, tc.context, 14000000000, 0)
-		if tier != tc.wantTier || price.InPer1k != tc.wantIn ||
-			price.OutPer1k != tc.wantOut {
-			t.Fatalf("%s at %dk suggests %s %+v, want %s %d:%d",
-				tc.quant, tc.context/1024, tier, price,
-				tc.wantTier, tc.wantIn, tc.wantOut)
-		}
-	}
-
-	// A 20B-mxfp4 at 32k: the fp4 family reads 4 bits, so the
-	// weights are 10 GiB and the 17.3 GiB total lands in t3 — the
-	// high-precision climb lifts it to t4 at t3's column doubled.
-	tier, price = SuggestTierPrice("mxfp4", 32768, 20000000000, 0)
-	if tier != "t4" || price.InPer1k != 6 || price.OutPer1k != 12 {
-		t.Fatalf("20B-mxfp4 suggests %s %+v, want t4 6:12", tier, price)
-	}
-
-	// A 120B-q4 and its q8 sibling at a 128k window: the top of
-	// the table, the climb with no class above it.
-	tier, price = SuggestTierPrice("q4_k_m", 131072, 120000000000, 0)
-	if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
-		t.Fatalf("120B-q4 suggests %s %+v, want t5 6:12", tier, price)
-	}
-	tier, price = SuggestTierPrice("q8_0", 131072, 120000000000, 0)
-	if tier != "t5" || price.InPer1k != 12 || price.OutPer1k != 24 {
-		t.Fatalf("120B-q8 suggests %s %+v, want t5 12:24", tier, price)
-	}
-
-	// Absurd claims saturate at the table's top, never below the
-	// honest read.
-	for _, tc := range []struct {
-		name    string
-		context int
-		params  int
-		vram    int
-	}{
-		{"context", 1 << 45, 14000000000, 0},
-		{"params", 32768, 1 << 62, 0},
-		{"vram", 32768, 0, 1 << 40},
-	} {
-		tier, price = SuggestTierPrice("q4_k_m", tc.context, tc.params, tc.vram)
-		if tier != "t5" || price.InPer1k != 6 || price.OutPer1k != 12 {
-			t.Fatalf("an absurd %s suggests %s %+v, want t5 6:12",
-				tc.name, tier, price)
-		}
 	}
 }
 

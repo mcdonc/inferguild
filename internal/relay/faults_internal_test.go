@@ -60,21 +60,6 @@ func TestCostPClamps(t *testing.T) {
 	}
 }
 
-func TestMaxZeroClampsNegatives(t *testing.T) {
-	if got := maxZero(-1); got != 0 {
-		t.Fatalf("maxZero(-1) = %d, want 0", got)
-	}
-}
-
-func TestAdmissionRecordSkipsNonpositive(t *testing.T) {
-	a := newAdmission(time.Now)
-	a.record("n_x", "m-q4", 0, 1)
-	a.record("n_x", "m-q4", 1, 0)
-	if len(a.samples) != 0 {
-		t.Fatal("a nonpositive sample was recorded")
-	}
-}
-
 func TestStatusForCodes(t *testing.T) {
 	const want = http.StatusServiceUnavailable
 	if got := statusFor(protocol.CodeOverloaded); got != want {

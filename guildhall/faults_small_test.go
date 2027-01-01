@@ -733,7 +733,7 @@ func TestVerdictMailSurvivesFaultedAddressLookup(t *testing.T) {
 		"PRAGMA foreign_keys=OFF; DROP TABLE member_events"); err != nil {
 		t.Fatal(err)
 	}
-	vm.approved("ada", "m-x", "m-x", "t1", protocol.Price{})
+	vm.approved("ada", "m-x", "m-x", protocol.Price{})
 	// The send rides its own goroutine; give it a beat.
 	time.Sleep(100 * time.Millisecond)
 }

@@ -22,13 +22,11 @@ func catalogReadSurface(t *testing.T) (*catalog.Service, *httptest.Server) {
 		Models: []protocol.ModelEntry{
 			{
 				ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
-				Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-				TierMin: "t1",
+				Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 			},
 			{
 				ID: "glm-4.7-flash", Quant: "q3_k_xl", Context: 131072,
-				Price:   protocol.Price{InPer1k: 3, OutPer1k: 6},
-				TierMin: "t2",
+				Price: protocol.Price{InPer1k: 3, OutPer1k: 6},
 			},
 		},
 	}

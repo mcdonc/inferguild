@@ -23,10 +23,9 @@ tagged `vX.Y.Z`.
   `services.guildhall.onRedeemCmd`.
 
 - The `params` engine-config field and the `--params` intake flag
-  (#539): the model's parameter count, a proposal's declared fact
-  the hall's tier suggestion reads once the hall side lands
-  (#540). Zero is the honest unstated value; a negative count
-  refuses at load and at intake.
+  (#539): the model's parameter count, a proposal's declared fact.
+  Zero is the honest unstated value; a negative count refuses at
+  load and at intake.
 
 - The cosign doorbell (#517): a draft that enters the
   pending-cosign queue mails every member eligible to cosign it.

@@ -19,25 +19,23 @@ type Catalog struct {
 	Models []ModelEntry `json:"models"`
 }
 
-// ModelEntry is one catalog model. TierMin is a performance class
-// (VRAM band + expected tok/s band), not a vendor name. The entry
-// carries no bytes (#536): the ladder's hash rung is gone, so no
-// manifest names weights, and the declared facts — quant, context,
-// tier — are the whole routing contract. Files and Artifacts stay
-// in the struct, never populated: the signed catalog's canonical
-// domain must not move, or an old daemon refuses the whole body
-// (the #390 trap) — an old-struct re-marshal of a files-less entry
-// emits `"files":null`, and the new hall emits exactly that, so the
-// signature verifies and the old daemon delists its own
-// container-lane models instead of the whole catalog. A catalog
-// whose entries still populate either field is refused at load
-// (internal/catalog's Validate names the strip).
+// ModelEntry is one catalog model. The entry carries no bytes
+// (#536): the ladder's hash rung is gone, so no manifest names
+// weights. The declared facts — quant, context, and price — are
+// the whole routing contract. Files and Artifacts stay in the
+// struct, never populated: the signed catalog's
+// canonical domain must not move, or an old daemon refuses the
+// whole body (the #390 trap) — an old-struct re-marshal of a
+// files-less entry emits `"files":null`, and the new hall emits
+// exactly that, so the signature verifies and the old daemon
+// delists its own container-lane models instead of the whole
+// catalog. A catalog whose entries still populate either field is
+// refused at load (internal/catalog's Validate names the strip).
 type ModelEntry struct {
 	ID      string      `json:"id"`
 	Quant   string      `json:"quant"`
 	Context int         `json:"context"`
 	Price   Price       `json:"price"`
-	TierMin string      `json:"tier_min"`
 	Files   []ModelFile `json:"files"`
 	// Artifacts is the retired hash lane's attached-node container
 	// list (#89). Never populated (#536); the field stays so the
@@ -68,13 +66,11 @@ type ModelEntry struct {
 	Reasoning bool `json:"reasoning,omitempty"`
 	// TokSCeiling is the entry's plausibility ceiling (#390): the
 	// delivered tokens per second above which an answer is flagged
-	// for review (#36). The tier table's band is the default, and
-	// the band assumes speed tracks VRAM class — a MoE with few
-	// active parameters serves far faster than its class suggests.
-	// The entry's own ceiling is the honest read for that shape.
-	// Zero (absent): the tier band judges. The value is held to
-	// the tier's floor at load (Validate), so it can never flag
-	// every job an admitted node serves. The field is part of the
+	// for review (#36). The default ceiling sits far above honest
+	// hardware, so the void is for the impossible, not the
+	// impressive. The entry's own ceiling is the honest read for a
+	// shape that serves far faster than its class suggests. Zero
+	// (absent): the default judges. The field is part of the
 	// signed body, like every per-model fact: changing it is a new
 	// signature and a version bump, a loud visible edit.
 	TokSCeiling float64 `json:"tok_s_ceiling,omitempty"`

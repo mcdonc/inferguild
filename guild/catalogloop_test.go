@@ -41,8 +41,11 @@ func (c staticHubCatalog) Pricing(
 			continue
 		}
 		e := c.signed.Catalog.Models[i]
-		t, _ := catalog.TierOf(e.TierMin)
-		return e.Price, t.TokSMax, true
+		ceiling := catalog.DefaultTokSCeiling
+		if e.TokSCeiling > 0 {
+			ceiling = e.TokSCeiling
+		}
+		return e.Price, ceiling, true
 	}
 	return protocol.Price{}, 0, false
 }
@@ -61,16 +64,6 @@ func (c staticHubCatalog) Rate(model, rung string) (protocol.Price, bool) {
 		return c.signed.Catalog.Models[i].Rates.Override(rung)
 	}
 	return protocol.Price{}, false
-}
-
-func (c staticHubCatalog) Floor(model string) (float64, bool) {
-	for i := range c.signed.Catalog.Models {
-		if c.signed.Catalog.Models[i].ID == model {
-			t, _ := catalog.TierOf(c.signed.Catalog.Models[i].TierMin)
-			return t.TokSMin, true
-		}
-	}
-	return 0, false
 }
 
 func newCatalogLoop(t *testing.T) *catalogLoop {
@@ -105,7 +98,6 @@ func newCatalogLoop(t *testing.T) *catalogLoop {
 		Quant:   "q4_0",
 		Context: 8192,
 		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-		TierMin: "t1",
 	}
 	signed, err := catalog.Sign(
 		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},

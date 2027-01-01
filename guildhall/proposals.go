@@ -10,11 +10,10 @@
 // draft carries none of the signature's authority until a human
 // says yes.
 //
-// The policy fields are the founder's alone: tier and price, with
-// defaults derived from the draft's declared facts — the parameter
-// count, the serving-box VRAM, the context window, the quant
-// family — so "guild catalog approve <member> <model>" is the
-// whole ceremony. No technical field is founder-typed.
+// The policy field is the founder's alone: the price, with the
+// flat rate as the default — so "guild catalog approve <member>
+// <model>" is the whole ceremony. No technical field is
+// founder-typed.
 //
 // The delist (#473) is the merge running in reverse, at the
 // member's own hand: the member token gates it, the provenance
@@ -299,7 +298,6 @@ type proposalView struct {
 	VRAMTotalMB    int            `json:"vram_total_mb"`
 	Engine         string         `json:"engine"`
 	ProposedAt     string         `json:"proposed_at"`
-	SuggestedTier  string         `json:"suggested_tier"`
 	SuggestedPrice protocol.Price `json:"suggested_price"`
 	Conflicts      []string       `json:"conflicts,omitempty"`
 }
@@ -334,7 +332,6 @@ func (q *proposalQueue) viewOf(
 	p *ledger.ModelProposal,
 	doc catalog.Document,
 ) proposalView {
-	tier, price := SuggestTierPrice(p.Quant, p.Context, p.Params, p.VRAMTotalMB)
 	v := proposalView{
 		Member:         p.Member,
 		Node:           p.Node,
@@ -345,8 +342,7 @@ func (q *proposalQueue) viewOf(
 		VRAMTotalMB:    p.VRAMTotalMB,
 		Engine:         p.Engine,
 		ProposedAt:     p.ProposedAt,
-		SuggestedTier:  tier,
-		SuggestedPrice: price,
+		SuggestedPrice: catalog.DefaultPrice,
 	}
 	if e := entryByID(doc, p.Model); e != nil {
 		// The catalog's entry is the whole compare (#540): its stated
@@ -419,8 +415,7 @@ func declaredMerge(
 			EntryID:        id,
 			// The standing entry's own policy, not this call's
 			// flags: the file's words are the blessing's (#126's
-			// mail reads the same two fields).
-			Tier:           e.TierMin,
+			// mail reads the same fields).
 			Price:          e.Price,
 			CatalogVersion: doc.Version,
 			Note: "the catalog already carries these declared " +
@@ -436,13 +431,12 @@ func declaredMerge(
 }
 
 // approveBody is the approve call's JSON: the member+model to
-// decide, the two policy fields (absent: the derived defaults),
-// and the collision resolution — "as" blesses under a fresh,
-// namespaced id.
+// decide, the price fields (absent: the derived default), and the
+// collision resolution — "as" blesses under a fresh, namespaced
+// id.
 type approveBody struct {
 	Member   string `json:"member"`
 	Model    string `json:"model"`
-	Tier     string `json:"tier"`
 	PriceIn  *int64 `json:"price_in"`
 	PriceOut *int64 `json:"price_out"`
 	As       string `json:"as"`
@@ -458,7 +452,7 @@ func (q *proposalQueue) approveHandler() http.Handler {
 		var body approveBody
 		if !decodeBody(w, req, &body,
 			"the approve call is one JSON object: member, model, and "+
-				"optionally tier, price_in, price_out, as",
+				"optionally price_in, price_out, as",
 		) {
 			return
 		}
@@ -475,7 +469,7 @@ func (q *proposalQueue) approveHandler() http.Handler {
 		if !ok {
 			return
 		}
-		tier, price, ok := resolvePolicy(w, &body, p)
+		price, ok := resolvePolicy(w, &body)
 		if !ok {
 			return
 		}
@@ -483,7 +477,7 @@ func (q *proposalQueue) approveHandler() http.Handler {
 		if body.As != "" {
 			id = body.As
 		}
-		result, ok := q.merge(w, p, id, tier, price)
+		result, ok := q.merge(w, p, id, price)
 		if !ok {
 			return
 		}
@@ -514,12 +508,11 @@ func (q *proposalQueue) approveHandler() http.Handler {
 			// must tell the member the same words.
 			q.vm.approved(
 				body.Member, result.EntryID, body.Model,
-				result.Tier, result.Price,
+				result.Price,
 			)
 		}
 		q.log.Info("model proposal approved",
 			"member", body.Member, "model", body.Model, "as", id,
-			"tier", tier,
 			"price_in", price.InPer1k, "price_out", price.OutPer1k,
 			"catalog_version", result.CatalogVersion)
 		writeJSON(w, http.StatusOK, result)
@@ -535,7 +528,6 @@ type approveResult struct {
 	Member         string         `json:"member"`
 	Model          string         `json:"model"`
 	EntryID        string         `json:"entry_id"`
-	Tier           string         `json:"tier"`
 	Price          protocol.Price `json:"price"`
 	CatalogVersion int            `json:"catalog_version"`
 	Note           string         `json:"note"`
@@ -544,7 +536,7 @@ type approveResult struct {
 func (q *proposalQueue) merge(
 	w http.ResponseWriter,
 	p *ledger.ModelProposal,
-	id, tier string,
+	id string,
 	price protocol.Price,
 ) (approveResult, bool) {
 	doc, err := catalog.Load(q.path, q.log)
@@ -558,7 +550,7 @@ func (q *proposalQueue) merge(
 		// the merge.
 		return declaredMerge(w, e, p, id, doc)
 	}
-	entry := catalog.DraftEntry(id, p.Quant, p.Context, tier, price)
+	entry := catalog.DraftEntry(id, p.Quant, p.Context, price)
 	next := catalog.Document{
 		Version: doc.Version + 1,
 		Models:  append(doc.Models, entry),
@@ -590,7 +582,6 @@ func (q *proposalQueue) merge(
 		Member:         p.Member,
 		Model:          p.Model,
 		EntryID:        id,
-		Tier:           tier,
 		Price:          price,
 		CatalogVersion: next.Version,
 		Note: "the catalog watch re-signs and republishes within its " +
@@ -683,29 +674,15 @@ func (q *proposalQueue) pending(
 func resolvePolicy(
 	w http.ResponseWriter,
 	body *approveBody,
-	p *ledger.ModelProposal,
-) (string, protocol.Price, bool) {
-	defTier, defPrice := SuggestTierPrice(
-		p.Quant, p.Context, p.Params, p.VRAMTotalMB,
-	)
-	tier := defTier
-	if body.Tier != "" {
-		if _, ok := catalog.TierOf(body.Tier); !ok {
-			http.Error(w,
-				body.Tier+" is not one of the tier table's classes (t1–t5)",
-				http.StatusBadRequest)
-			return "", protocol.Price{}, false
-		}
-		tier = body.Tier
-	}
-	price := defPrice
+) (protocol.Price, bool) {
+	price := catalog.DefaultPrice
 	if body.PriceIn != nil {
 		if *body.PriceIn < 0 {
 			http.Error(w,
 				"price_in cannot be negative — groats per K-token never pay "+
 					"members to spend",
 				http.StatusBadRequest)
-			return "", protocol.Price{}, false
+			return protocol.Price{}, false
 		}
 		price.InPer1k = *body.PriceIn
 	}
@@ -715,11 +692,11 @@ func resolvePolicy(
 				"price_out cannot be negative — groats per K-token never pay "+
 					"members to spend",
 				http.StatusBadRequest)
-			return "", protocol.Price{}, false
+			return protocol.Price{}, false
 		}
 		price.OutPer1k = *body.PriceOut
 	}
-	return tier, price, true
+	return price, true
 }
 
 func entryByID(doc catalog.Document, id string) *protocol.ModelEntry {
@@ -729,147 +706,6 @@ func entryByID(doc catalog.Document, id string) *protocol.ModelEntry {
 		}
 	}
 	return nil
-}
-
-// SuggestTierPrice derives the approval defaults from the draft's
-// declared facts (#540). Params stated: the weights read as the
-// parameter count times the quant family's bits per parameter.
-// Params unstated: the weights read as the stated serving-box VRAM.
-// Neither stated: only the KV-cache allowance the context window
-// drives. The tier is the smallest class whose band holds the
-// total. A high-precision quant label climbs one class, as it
-// always has — the q8 and floating-point families carry a fat KV
-// and activation footprint on top of their heavier weights. The
-// climb is a footprint policy, not a weights read: it fires on
-// every fp label including the 4-bit ones, whose light weights
-// understate the box's real footprint most, so the headroom
-// matters more there, not less.
-//
-// The price reads the tier table's own column (the out half at
-// twice the in half, scaled by the class), doubled for the
-// high-precision families — the founder's ladder, kept. Defaults
-// are a starting point, never a verdict: the founder overrides
-// either by flag, and the assembly's price stays a catalog edit
-// away. Deterministic by construction — the same draft always
-// suggests the same policy.
-func SuggestTierPrice(
-	quant string,
-	context, params, vramMiB int,
-) (string, protocol.Price) {
-	tier := catalog.SmallestTierFor(
-		tierNeedMiB(quant, context, params, vramMiB),
-	).ID
-	price, _ := catalog.TierPrice(tier)
-	if highPrecision(quant) {
-		if tier != "t5" {
-			tier = nextTier(tier)
-		}
-		price.InPer1k *= 2
-		price.OutPer1k *= 2
-	}
-	return tier, price
-}
-
-// kvAllowanceBytesPerToken is the KV-cache allowance's factor:
-// bytes of cache budgeted per context token, on top of the
-// weights. The number is policy, generous on the same rule the
-// tier table keeps — not every 14B is GQA, and the allowance must
-// hold the fat-KV shapes a parameter count cannot see. At the
-// DESIGN anchor's shape, a 14B-q4 at a 32k window, it adds 8 GiB
-// of cache to the 7 GiB the declared params read; that 15 GiB
-// need lands inside t2, one class under the anchor's old t3 — the
-// measured-file weights read carried more than the params read
-// does, and the founder's override stays the fine placement.
-const kvAllowanceBytesPerToken = 262144 // 0.25 MiB per context token
-
-// The derivation's input bounds. The wire's validation asks only
-// for positive values (§11), so nothing upstream stops a proposal
-// claiming a 2^45-token window or a 2^62-parameter count — and the
-// arithmetic below would wrap past int64, which would steer the
-// suggestion to the cheapest class. That failure direction is the
-// one the catalog exists to catch, so the derivation clamps its
-// own inputs, leaning on no transport constant: a claim far past
-// anything the table can price (a 1M-token window, a four-trillion
-// parameter draft, a petabyte of serving box) saturates to the
-// table's generous top, never below the honest read.
-const (
-	maxContextTokens = 1 << 20
-	maxParams        = int64(1) << 42
-	maxVRAMMiB       = int64(1) << 30 // 1 PiB of serving box
-)
-
-func tierNeedMiB(quant string, context, params, vramMiB int) int64 {
-	total := int64(0)
-	if params > 0 {
-		n := int64(params)
-		if n > maxParams {
-			n = maxParams
-		}
-		total += n * quantBitsPerParam(quant) / 8
-	} else if vramMiB > 0 {
-		m := int64(vramMiB)
-		if m > maxVRAMMiB {
-			m = maxVRAMMiB
-		}
-		total += m << 20
-	}
-	if context > maxContextTokens {
-		context = maxContextTokens
-	}
-	if context > 0 {
-		total += int64(context) * kvAllowanceBytesPerToken
-	}
-	return (total + (1 << 20) - 1) >> 20
-}
-
-// quantBitsPerParam maps a quant label's family to the bits one
-// parameter of its weights occupies. The q families name their own
-// width — the digit after the q ("q4_k_m", "iq3_xs", "iq1_s") —
-// the fp4 and fp8 families store 4 and 8, and the 16-bit
-// floating-point families (fp16, bf16, float) store 16. Anything
-// unrecognized reads as the q4 family's 4, the label most drafts
-// carry and the honest floor for the unknown.
-func quantBitsPerParam(quant string) int64 {
-	q := strings.ToLower(quant)
-	if strings.Contains(q, "fp4") {
-		return 4
-	}
-	if strings.Contains(q, "fp8") {
-		return 8
-	}
-	for _, prefix := range []string{"fp", "bf", "f16", "float"} {
-		if strings.Contains(q, prefix) {
-			return 16
-		}
-	}
-	for i := 0; i+1 < len(q); i++ {
-		if q[i] == 'q' && q[i+1] >= '1' && q[i+1] <= '8' {
-			return int64(q[i+1] - '0')
-		}
-	}
-	return 4
-}
-
-func highPrecision(quant string) bool {
-	q := strings.ToLower(quant)
-	for _, prefix := range []string{"q8", "fp", "bf", "f16", "float"} {
-		if strings.Contains(q, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-func nextTier(tier string) string {
-	switch tier {
-	case "t1":
-		return "t2"
-	case "t2":
-		return "t3"
-	case "t3":
-		return "t4"
-	}
-	return "t5"
 }
 
 // writeJSON sends body as indented JSON under the given status.

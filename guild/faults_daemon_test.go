@@ -116,8 +116,7 @@ func signedEntry(t *testing.T, priv ed25519.PrivateKey) catalog.Signed {
 	t.Helper()
 	entry := protocol.ModelEntry{
 		ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
-		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-		TierMin: "t1",
+		Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 	}
 	signed, err := catalog.Sign(
 		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},
@@ -495,8 +494,7 @@ func TestServeDeclaredModelAdvertisesOverrideGPU(t *testing.T) {
 	}
 	entry := protocol.ModelEntry{
 		ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
-		Price:   protocol.Price{InPer1k: 1, OutPer1k: 2},
-		TierMin: "t1",
+		Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
 	}
 	signed, err := catalog.Sign(
 		catalog.Document{Version: 1, Models: []protocol.ModelEntry{entry}},

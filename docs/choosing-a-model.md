@@ -45,12 +45,6 @@ Thinking uses tokens. A cap below the model's thinking leaves no
 room for the answer. The reply comes back empty. Give a thinking
 model room in `max_tokens`.
 
-## Tiers
-
-Models sit in performance tiers. A tier is a VRAM band and an
-expected speed band. The tier sets the price column. A bigger model
-in a tier costs more.
-
 ## Live labels
 
 A model's label shows live state. It may say how many nodes hold

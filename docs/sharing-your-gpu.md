@@ -45,9 +45,7 @@ Each flag is a fact about your model:
 - `--context` is the context window. Omit it and the daemon reads
   it from your engine when the engine states one.
 - `--params` is the model's parameter count, in millions. It is
-  optional, and zero is the honest unstated value. A proposal's
-  tier suggestion reads it, falling back to the serving box's
-  VRAM when it is unstated.
+  optional, and zero is the honest unstated value.
 
 The command mints this machine's identity. It writes the engine
 config. It pins the club's catalog key. Nothing here needs root.

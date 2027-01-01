@@ -205,12 +205,11 @@ func TestPricingAnswersTheSeam(t *testing.T) {
 	if p.InPer1k != 1 || p.OutPer1k != 2 {
 		t.Fatalf("price = %+v, want the manifest's halves", p)
 	}
-	tier, ok := catalog.TierOf("t3")
-	if !ok || ceiling != tier.TokSMax {
+	if ceiling != catalog.DefaultTokSCeiling {
 		t.Fatalf(
-			"ceiling = %v, want tier t3's TokSMax %v",
+			"ceiling = %v, want the default %v",
 			ceiling,
-			tier.TokSMax,
+			catalog.DefaultTokSCeiling,
 		)
 	}
 	if _, _, ok := s.Pricing("not-in-catalog"); ok {
@@ -219,13 +218,13 @@ func TestPricingAnswersTheSeam(t *testing.T) {
 }
 
 // TestPricingCeilingOverride pins #390: an entry's own ceiling
-// answers the plausibility seam when positive, replacing the tier
-// band. The band answers when the field is absent —
+// answers the plausibility seam when positive, replacing the
+// default. The default answers when the field is absent —
 // TestPricingAnswersTheSeam pins that half. Both directions of
 // the replacement are the same mechanism, so one override value
-// pins it: the founder may raise the ceiling above the band or
-// lower it to the floor's edge, and Validate holds the range
-// (never below the floor, never negative).
+// pins it: the founder may raise the ceiling above the default or
+// lower it toward honest hardware's top, and Validate holds the
+// range (never negative).
 func TestPricingCeilingOverride(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "catalog.json")
@@ -256,21 +255,6 @@ func TestPricingCeilingOverride(t *testing.T) {
 	}
 	if ceiling != 250 {
 		t.Fatalf("ceiling = %v, want the entry's own 250", ceiling)
-	}
-}
-
-func TestFloorAnswersTheSeam(t *testing.T) {
-	s, _, _ := openFixture(t, 1)
-	floor, ok := s.Floor("mock-8b-q4")
-	if !ok {
-		t.Fatal("the catalog's own model is not found")
-	}
-	tier, ok := catalog.TierOf("t3")
-	if !ok || floor != tier.TokSMin {
-		t.Fatalf("floor = %v, want tier t3's TokSMin %v", floor, tier.TokSMin)
-	}
-	if _, ok := s.Floor("not-in-catalog"); ok {
-		t.Fatal("an unlisted model answered the floor seam")
 	}
 }
 

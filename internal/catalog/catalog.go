@@ -10,8 +10,8 @@
 // the system (an 8B under a 32B's name).
 //
 // The entries carry no bytes (#536): the ladder's hash rung is
-// gone, and an entry's declared facts — id, quant, context, tier —
-// are the whole contract. The files and artifacts fields stay on
+// gone, and an entry's declared facts — id, quant, context, and
+// price — are the whole contract. The files and artifacts fields stay on
 // the wire struct so the signed body's canonical domain does not
 // move; Load strips a populated block with a warning (#563), and
 // Validate, Sign, and Verify keep refusing it.
@@ -20,12 +20,10 @@
 // the document and watches the file for the founder's edits; the
 // hub publishes the signed snapshot (welcome's catalog_version, §1;
 // catalog.update on connect and on change, §4); the relay reads
-// prices and plausibility bands from the manifest entries — the
+// prices and plausibility ceilings from the manifest entries — the
 // seams #34 and #36 stood in for. The daemon's half — verify the
 // signature before loading — is the next issue; here the signature
 // is minted and round-trip-verified in tests.
-//
-// Curation anchors: tier_min draws from the tier table below.
 package catalog
 
 import (
@@ -47,96 +45,18 @@ import (
 // the same string.
 const SigPrefix = "ed25519:"
 
-// Tier is one performance class: a VRAM band plus an expected tok/s
-// band (DESIGN: "Tiers are performance classes, not vendor names" —
-// AMD, Intel, NVIDIA, and Apple nodes are commensurable by
-// measurement, never by nameplate). TokSMax is #36's plausibility
-// ceiling — the band the gateway voids above; TokSMin is the slow
-// end a later admission gate reads. Both ends stay generous: the
-// void is for the impossible, not the impressive, and a table that
-// voids honest hardware is worse than no table.
-type Tier struct {
-	ID           string
-	VRAMMinMB    int     // less VRAM than this does not hold the class's quants
-	VRAMMaxMB    int     // 0: no ceiling (the top of the table)
-	TokSMin      float64 // the slow end of the expected band
-	TokSMax      float64 // the fast end — the plausibility ceiling (#36)
-	PriceInPer1k int64   // the class's in price; out at twice in
-}
+// DefaultTokSCeiling is the plausibility ceiling an entry without
+// its own TokSCeiling is judged against (#577). It sits far above
+// honest hardware's decode rate on purpose: the void is for the
+// impossible, not the impressive (#36). The founder lowers it per
+// model by hand where a tighter check is wanted.
+const DefaultTokSCeiling = 1200.0
 
-// tiers is the phase-0 tier table. One anchor is DESIGN's own
-// example ("t3: 16–24GB, ~25–40 tok/s on a 14B-q4"); the rest scale
-// around it, ceilings at roughly twice a class's honest high end —
-// an 8B impersonating a 32B runs ~3× the 32B's rate and lands far
-// above t3's ceiling, while a well-cooled card stays inside its
-// own class. The table is code on purpose: the same table feeds the
-// plausibility check and the manifest's tier pricing (the price
-// column below, read through TierPrice), so the check and the
-// prices stay commensurable by construction, not by convention.
-var tiers = map[string]Tier{
-	"t1": {
-		ID: "t1", VRAMMinMB: 0, VRAMMaxMB: 8192,
-		TokSMin: 1, TokSMax: 250, PriceInPer1k: 1,
-	},
-	"t2": {
-		ID: "t2", VRAMMinMB: 8192, VRAMMaxMB: 16384,
-		TokSMin: 5, TokSMax: 150, PriceInPer1k: 2,
-	},
-	"t3": {
-		ID: "t3", VRAMMinMB: 16384, VRAMMaxMB: 24576,
-		TokSMin: 25, TokSMax: 100, PriceInPer1k: 3,
-	},
-	"t4": {
-		ID: "t4", VRAMMinMB: 24576, VRAMMaxMB: 49152,
-		TokSMin: 5, TokSMax: 60, PriceInPer1k: 4,
-	},
-	"t5": {
-		ID: "t5", VRAMMinMB: 49152, VRAMMaxMB: 0,
-		TokSMin: 1, TokSMax: 40, PriceInPer1k: 6,
-	},
-}
-
-// tierOrder is the table's classes, smallest band first — the map
-// above is lookup by id, this walk is the band fit.
-var tierOrder = []string{"t1", "t2", "t3", "t4", "t5"}
-
-// TierOf returns the performance class with that id.
-func TierOf(id string) (Tier, bool) {
-	t, ok := tiers[id]
-	return t, ok
-}
-
-// TierPrice returns the class's price from the table's column:
-// the in half as cataloged, the out half at twice the in half —
-// the shape the founder's table has always priced at. The bless's
-// suggestion (the guildhall's SuggestTierPrice) reads its defaults
-// here, so a class's band, its plausibility ceiling, and its price
-// answer from one row. ok is false for an unknown class.
-func TierPrice(id string) (protocol.Price, bool) {
-	t, ok := tiers[id]
-	if !ok {
-		return protocol.Price{}, false
-	}
-	return protocol.Price{
-		InPer1k:  t.PriceInPer1k,
-		OutPer1k: 2 * t.PriceInPer1k,
-	}, true
-}
-
-// SmallestTierFor returns the smallest class whose VRAM band
-// holds a need measured in MiB — placement's "a node loads the
-// highest-tier model it can hold" read in reverse: the lowest
-// class that fits the model. The top class has no ceiling, so a
-// need always fits somewhere; the walk decides, never the caller.
-func SmallestTierFor(vramMiB int64) Tier {
-	for _, id := range tierOrder {
-		t := tiers[id]
-		if t.VRAMMaxMB == 0 || vramMiB <= int64(t.VRAMMaxMB) {
-			return t
-		}
-	}
-	return tiers["t5"]
-}
+// DefaultPrice is the flat groat rate every blessed entry is
+// stamped with (#577): 5 per 1k input tokens, 10 per 1k output,
+// the out half at twice the in half. One rate for every model at
+// first; the founder overrides per model by editing the entry.
+var DefaultPrice = protocol.Price{InPer1k: 5, OutPer1k: 10}
 
 // Document is the founder-curated catalog file (DESIGN: catalog
 // changes are assembly actions; phase 0: the founder curates, the
@@ -152,8 +72,8 @@ type Document struct {
 
 // Validate checks the curation invariants: the version exists and
 // is at least 1 (0 is welcome's no-catalog placeholder), ids are
-// unique, prices are non-negative integer groats, the tier is one
-// of the table's classes, and every model entry carries no bytes —
+// unique, prices are non-negative integer groats, and every model
+// entry carries no bytes —
 // no top-level files, no artifact set (#536: the hash rung is
 // gone, the catalog's word is the whole claim, and the founder's
 // own file is the migration's hand). The reasoning budget hint
@@ -197,14 +117,6 @@ func Validate(d Document) error {
 				"catalog: model %q has a negative price — groats per K-token never pay "+
 					"members to spend",
 				m.ID,
-			)
-		}
-		if _, ok := TierOf(m.TierMin); !ok {
-			return fmt.Errorf(
-				"catalog: model %q names performance class %q — not one of the table's "+
-					"t1–t5",
-				m.ID,
-				m.TierMin,
 			)
 		}
 		// The per-feature checks share one shape — entry in, first
@@ -308,30 +220,15 @@ func validateMaxOutput(m *protocol.ModelEntry) error {
 }
 
 // validateTokSCeiling pins the plausibility ceiling's shape
-// (#390): zero (absent) defers to the tier band, and a positive
-// ceiling replaces it. A negative ceiling is refused — a rate is
-// never negative. A ceiling below the tier's own floor is refused
-// too: admission (#62) pins nodes at or above the floor, so a
-// sub-floor ceiling flags every job that runs above it — the
-// flood the quiet-when-unset posture guards against, read from
-// the other side.
+// (#390): zero (absent) defers to the default ceiling, and a
+// positive ceiling replaces it. A negative ceiling is refused — a
+// rate is never negative.
 func validateTokSCeiling(m *protocol.ModelEntry) error {
 	if m.TokSCeiling < 0 {
 		return fmt.Errorf(
 			"catalog: model %q has a negative tok_s_ceiling — the plausibility "+
-				"ceiling is a rate, never a debt; zero (absent) defers to the tier band",
+				"ceiling is a rate, never a debt; zero (absent) defers to the default",
 			m.ID,
-		)
-	}
-	if t, ok := TierOf(m.TierMin); ok && m.TokSCeiling > 0 &&
-		m.TokSCeiling < t.TokSMin {
-		return fmt.Errorf(
-			"catalog: model %q sets tok_s_ceiling %v below its tier's floor "+
-				"%v — admission pins nodes at or above the floor, so a sub-floor "+
-				"ceiling flags every job that runs above it",
-			m.ID,
-			m.TokSCeiling,
-			t.TokSMin,
 		)
 	}
 	return nil
@@ -451,7 +348,7 @@ type Signed struct {
 // signedDoc is the canonical signing domain: exactly the fields of
 // a catalog.update frame the signature must cover — the version (a
 // replay cannot relabel content at another version) and the whole
-// catalog body (a tampered file hash, price, or tier fails) —
+// catalog body (a tampered file hash or price fails) —
 // encoded as one deterministic JSON object. encoding/json emits
 // struct fields in declaration order and the catalog holds no
 // maps, so the encoding is stable; the signer here and a verifier

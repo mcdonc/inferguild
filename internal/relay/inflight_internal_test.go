@@ -60,12 +60,12 @@ func TestJudgeSkipsANodeAtItsHeadroom(t *testing.T) {
 	}
 
 	j := r.register("j_1", "n_a", "dev", "", "m-q4", "", m)
-	if v, _ := r.judge(node, "m-q4", 0, false,
+	if v, _ := r.judge(node, "m-q4",
 		protocol.AssuranceDeclared); v != vSkip {
 		t.Fatalf("verdict at headroom = %v, want vSkip", v)
 	}
 	r.unregister(j)
-	if v, rung := r.judge(node, "m-q4", 0, false,
+	if v, rung := r.judge(node, "m-q4",
 		protocol.AssuranceDeclared); v != vRoute ||
 		rung != protocol.AssuranceDeclared {
 		t.Fatalf("verdict after the exit = %v/%q, want vRoute/declared", v, rung)

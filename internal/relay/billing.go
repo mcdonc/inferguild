@@ -15,12 +15,11 @@ import (
 // Catalog is the Book of Rates as the relay reads it (#42's
 // manifest half): a model with a manifest entry is priced at the
 // manifest's price — integer groats per 1,000 tokens, in and out
-// halves — banded at its performance-class tier's tok/s ceiling.
-// The catalog service (internal/catalog) implements it. nil keeps
-// the flag seam (#34's rates, #36's bands) — the pre-catalog
-// world; a model the catalog does not list falls back to the same
-// flags on price and band, so a catalog and the flags coexist per
-// model.
+// halves — and banded at its plausibility ceiling. The catalog
+// service (internal/catalog) implements it. nil keeps the flag seam
+// (#34's rates, #36's bands) — the pre-catalog world; a model the
+// catalog does not list falls back to the same flags on price and
+// band, so a catalog and the flags coexist per model.
 type Catalog interface {
 	// Pricing returns the model's manifest price and plausibility
 	// ceiling. ok is false when the catalog has no entry for the
@@ -32,13 +31,6 @@ type Catalog interface {
 	// ok is false when the entry carries no override for the rung —
 	// the base Pricing serves that rung, and the caller falls back.
 	Rate(model, rung string) (price protocol.Price, ok bool)
-
-	// Floor returns the model's tier-band floor (#62): the slow end
-	// of its performance class's expected tok/s band — the number
-	// the admission gate compares a node's measured decode rate
-	// against. ok is false when the catalog has no entry for the
-	// model: no manifest, no floor known to the gate.
-	Floor(model string) (tokSMin float64, ok bool)
 
 	// Entries returns the catalog's whole published list — the Book
 	// of Rates' manifests in the founder's curation order, copied.
@@ -84,21 +76,18 @@ type Billing struct {
 	// delivered tokens per second. An answer whose measured rate
 	// exceeds the ceiling is flagged for review (#336) — the
 	// cheapest cheat is substitution, an 8B under a 32B's name,
-	// ~3× too fast. A manifest entry's tier is the model's ceiling
-	// when the catalog is set (the same tier table DESIGN's tier
-	// pricing feeds, so the check and the prices stay
-	// commensurable); the map and default serve models without an
-	// entry. The table's slow end is different: TokSMin is the
-	// admission gate's floor (#62) and reads from the catalog alone
-	// — no flag-seam fallback, no floor without a Book of Rates. A
-	// non-positive ceiling (the unset default) judges nothing —
-	// the flag is for the impossible, not the impressive.
+	// ~3× too fast. A manifest entry's ceiling is the model's when
+	// the catalog is set (#577); the map and default serve models
+	// without an entry. A non-positive ceiling (the unset default)
+	// judges nothing — the flag is for the impossible, not the
+	// impressive.
 	Bands       map[string]float64
 	BandDefault float64
 
-	// Catalog is the Book of Rates (#42): manifest prices and tier
-	// bands, read live at each decision — the estimate's price, the
-	// verdict's ceiling, the post's price each read the Book of
+	// Catalog is the Book of Rates (#42): manifest prices and
+	// plausibility ceilings, read live at each decision — the
+	// estimate's price, the verdict's ceiling, the post's price
+	// each read the Book of Rates as it stands when that decision
 	// Rates as it stands when that decision runs, so a reload
 	// reprices without a restart. A reload mid-job can therefore
 	// price the estimate at the old catalog and the post at the

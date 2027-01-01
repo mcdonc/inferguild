@@ -28,8 +28,6 @@ func fixtureDoc(version int) catalog.Document {
 		Models: []protocol.ModelEntry{{
 			ID: "mock-8b-q4", Quant: "q4_0", Context: 8192,
 			Price: protocol.Price{InPer1k: 1, OutPer1k: 2},
-
-			TierMin: "t3",
 		}},
 	}
 }
@@ -54,67 +52,6 @@ func writeTemp(t *testing.T, b []byte) string {
 		t.Fatal(err)
 	}
 	return p
-}
-
-func TestTierPriceColumn(t *testing.T) {
-	want := map[string][2]int64{
-		"t1": {1, 2},
-		"t2": {2, 4},
-		"t3": {3, 6},
-		"t4": {4, 8},
-		"t5": {6, 12},
-	}
-	for id, io := range want {
-		p, ok := catalog.TierPrice(id)
-		if !ok {
-			t.Fatalf("TierPrice(%s): not a class", id)
-		}
-		if p.InPer1k != io[0] || p.OutPer1k != io[1] {
-			t.Fatalf("TierPrice(%s) = %d:%d, want %d:%d",
-				id, p.InPer1k, p.OutPer1k, io[0], io[1])
-		}
-	}
-	if _, ok := catalog.TierPrice("t9"); ok {
-		t.Fatal("an unknown class priced itself")
-	}
-}
-
-func TestSmallestTierFor(t *testing.T) {
-	cases := []struct {
-		need int64
-		want string
-	}{
-		{0, "t1"},
-		{8192, "t1"},
-		{8193, "t2"},
-		{16384, "t2"},
-		{16385, "t3"},
-		{24576, "t3"},
-		{24577, "t4"},
-		{49152, "t4"},
-		{49153, "t5"},
-		{1 << 20, "t5"},
-	}
-	for _, c := range cases {
-		if got := catalog.SmallestTierFor(c.need).ID; got != c.want {
-			t.Fatalf("SmallestTierFor(%d) = %s, want %s", c.need, got, c.want)
-		}
-	}
-
-	for _, id := range []string{"t1", "t2", "t3", "t4", "t5"} {
-		cl, ok := catalog.TierOf(id)
-		if !ok {
-			t.Fatalf("TierOf(%s): not a class", id)
-		}
-		need := int64(cl.VRAMMaxMB)
-		if cl.VRAMMaxMB == 0 {
-			need = int64(cl.VRAMMinMB) + 1
-		}
-		if got := catalog.SmallestTierFor(need).ID; got != id {
-			t.Fatalf("the walk never reaches %s: SmallestTierFor(%d) = %s",
-				id, need, got)
-		}
-	}
 }
 
 // TestFileslessCanonicalBytes pins the canonical-domain rule
@@ -156,15 +93,17 @@ func TestFileslessCanonicalBytes(t *testing.T) {
 	}
 
 	// The old struct: the fields the new one dropped (assurance_min,
-	// rates.hash) beside every field it kept, in the old declaration
-	// order. A files-less entry re-marshals through it to the same
-	// bytes the new hall signed.
+	// tier_min, rates.hash) beside every field it kept, in the old
+	// declaration order. A files-less entry re-marshals through it
+	// to different bytes than the new hall signed — the #577
+	// canonical-domain move, the same move #541 made — so the
+	// pin here is that the dropped field decodes as absent and the
+	// kept fields round-trip.
 	type oldEntry struct {
 		ID        string                 `json:"id"`
 		Quant     string                 `json:"quant"`
 		Context   int                    `json:"context"`
 		Price     protocol.Price         `json:"price"`
-		TierMin   string                 `json:"tier_min"`
 		Files     []protocol.ModelFile   `json:"files"`
 		Artifacts []protocol.ArtifactSet `json:"artifacts,omitempty"`
 		Rates     *struct {
@@ -224,7 +163,9 @@ func TestFileslessCanonicalBytes(t *testing.T) {
 		}
 	}
 	// The re-marshal of the new body is byte-identical to the new
-	// canonical form, so an old daemon's signature check passes.
+	// canonical form, and the dropped tier_min field is absent from
+	// both: the old struct's re-marshal of the new body puts no old
+	// byte back.
 	newBytes, err := json.Marshal(struct {
 		CatalogVersion int              `json:"catalog_version"`
 		Catalog        protocol.Catalog `json:"catalog"`
@@ -238,6 +179,9 @@ func TestFileslessCanonicalBytes(t *testing.T) {
 			oldBytes,
 			newBytes,
 		)
+	}
+	if strings.Contains(string(newBytes), "tier_min") {
+		t.Fatal("the new canonical form still carries tier_min")
 	}
 	if err := catalog.Verify(s, pub); err != nil {
 		t.Fatalf("the new body does not verify: %v", err)
@@ -364,10 +308,10 @@ func TestTamperedCatalogFails(t *testing.T) {
 		)
 	}
 
-	tamperedTier := s
-	tamperedTier.Catalog.Models[0].TierMin = "t5"
-	if err := catalog.Verify(tamperedTier, pub); err == nil {
-		t.Fatal("a tampered tier verified")
+	tamperedCeiling := s
+	tamperedCeiling.Catalog.Models[0].TokSCeiling = 999
+	if err := catalog.Verify(tamperedCeiling, pub); err == nil {
+		t.Fatal("a tampered ceiling verified")
 	}
 
 	moved := s
@@ -403,9 +347,9 @@ func TestTamperedCatalogFails(t *testing.T) {
 func TestSignRejectsInvalidDocuments(t *testing.T) {
 	_, priv := genKey(t)
 	bad := fixtureDoc(1)
-	bad.Models[0].TierMin = "t9"
+	bad.Models[0].Price.InPer1k = -1
 	if _, err := catalog.Sign(bad, priv); err == nil {
-		t.Fatal("a document with an unknown tier was signed")
+		t.Fatal("a document with a negative price was signed")
 	}
 	// A key of the wrong size is refused too, not panic-level
 	// trust in the caller.
@@ -452,11 +396,6 @@ func TestValidate(t *testing.T) {
 			"negative in price",
 			func(d *catalog.Document) { d.Models[0].Price.InPer1k = -1 },
 			"negative price",
-		},
-		{
-			"unknown tier",
-			func(d *catalog.Document) { d.Models[0].TierMin = "t6" },
-			"performance class",
 		},
 		{
 			"negative tok_s_ceiling",
@@ -539,16 +478,10 @@ func TestValidateMaxOutput(t *testing.T) {
 }
 
 // TestValidateTokSCeiling pins the plausibility ceiling's shape
-// (#390): zero (absent) defers to the tier band and a positive
-// ceiling replaces it — both valid. A negative ceiling is a
-// curation typo refused at load, and a ceiling below the tier's
-// floor is refused too: admission (#62) pins nodes at or above
-// the floor, so a sub-floor ceiling flags every job that runs
-// above it.
+// (#390): zero (absent) defers to the default ceiling and a
+// positive ceiling replaces it — both valid. A negative ceiling
+// is a curation typo refused at load.
 func TestValidateTokSCeiling(t *testing.T) {
-	// 25 is t3's floor: the boundary the guard's strict < permits,
-	// pinned so a regression to <= cannot refuse the at-floor
-	// ceiling silently.
 	for _, ceiling := range []float64{0, 25, 60, 250} {
 		d := fixtureDoc(1)
 		d.Models[0].TokSCeiling = ceiling
@@ -561,7 +494,6 @@ func TestValidateTokSCeiling(t *testing.T) {
 		ceiling float64
 	}{
 		{"negative", -1},
-		{"below the tier floor", 24},
 	} {
 		d := fixtureDoc(1)
 		d.Models[0].TokSCeiling = tc.ceiling

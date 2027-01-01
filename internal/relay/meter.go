@@ -137,31 +137,19 @@ type meter struct {
 	firstDelta time.Time
 	lastDelta  time.Time
 	deltas     int64
-
-	// arrived is every stamped delta's byte totals, and first is
-	// the first stamp's — both under windowMu with the stamps, both
-	// owned by the read goroutine alone. The decode measurement
-	// (#62) reads arrived-minus-first: the node's production
-	// timeline as the gateway saw it, independent of what the
-	// client stayed to receive (a delivery freeze or a failed body
-	// write is the client's story, not the node's speed).
-	arrived outBytes
-	first   outBytes
 }
 
 func newMeter(c Counter, prompt int64, now func() time.Time) *meter {
 	return &meter{counter: c, prompt: prompt, now: now}
 }
 
-func (m *meter) saw(d *protocol.StreamDelta) {
+func (m *meter) saw() {
 	t := m.now()
 	m.windowMu.Lock()
 	defer m.windowMu.Unlock()
 	if m.deltas == 0 {
 		m.firstDelta = t
-		m.first.add(d)
 	}
-	m.arrived.add(d)
 	m.lastDelta = t
 	m.deltas++
 }
@@ -183,34 +171,6 @@ func (m *meter) windowLocked() (time.Duration, bool) {
 		return 0, false
 	}
 	return w, true
-}
-
-func (m *meter) decode() (int64, time.Duration, bool) {
-	m.windowMu.Lock()
-	defer m.windowMu.Unlock()
-	w, ok := m.windowLocked()
-	if !ok {
-		return 0, 0, false
-	}
-	// Arrived-minus-first, floored at zero per field: the floor is
-	// defense, never arithmetic — saw only ever adds.
-	after := outBytes{
-		text:      maxZero(m.arrived.text - m.first.text),
-		reasoning: maxZero(m.arrived.reasoning - m.first.reasoning),
-		tools:     maxZero(m.arrived.tools - m.first.tools),
-	}
-	toks := m.counter.Output(after.text, after.reasoning, after.tools)
-	if toks <= 0 {
-		return 0, 0, false
-	}
-	return toks, w, true
-}
-
-func maxZero(n int64) int64 {
-	if n < 0 {
-		return 0
-	}
-	return n
 }
 
 func (m *meter) deliver(d *protocol.StreamDelta) {
@@ -269,10 +229,6 @@ func (r *Relay) meterTerminal(j *job, rep *protocol.UsageReport) {
 		r.log.Debug("terminal metering already recorded", "job", j.id)
 		return
 	}
-	// #62's decode sample files before the ledger's early return:
-	// the admission gate's measurement is the gateway's own, kept
-	// whether or not a store is configured.
-	r.recordDecode(j)
 	if r.led == nil {
 		return
 	}

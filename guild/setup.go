@@ -68,7 +68,7 @@ func newSetupWriteCmd() *cobra.Command {
 	cmd.Flags().Int("context", 0, "the context window, tokens")
 	cmd.Flags().Int("params", 0,
 		"the model's parameter count, millions — the proposal's declared "+
-			"fact the tier suggestion reads (#536); zero when unstated")
+			"declared fact (#536); zero when unstated")
 	cmd.Flags().String("gpu-name", "",
 		"the serving box's gpu name — the declaration that replaces the "+
 			"OS probe's label for the ad (#481)")
@@ -280,7 +280,7 @@ var setupSchemaExample = `{
     "models[].quant": "the claimed quantization, verbatim in the proposal",
     "models[].context": "the claimed context window, verbatim in the proposal",
     "models[].params": "the model's parameter count, millions; the ` +
-	`proposal's declared fact the tier suggestion reads (#536); ` +
+	`proposal's declared fact (#536); ` +
 	`zero when unstated",
     "pause_drain_s": "in-flight grace, seconds; 0 = default 10; at most 25",
     "gpu": "the serving box's declaration (name, backend, ` +

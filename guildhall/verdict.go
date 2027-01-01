@@ -61,13 +61,13 @@ func verdictMailOf(
 }
 
 func (m *verdictMail) approved(
-	member, id, model, tier string,
+	member, id, model string,
 	price protocol.Price,
 ) {
 	if m == nil {
 		return
 	}
-	subject, body := blessedMail(m.guild, member, id, model, tier, price)
+	subject, body := blessedMail(m.guild, member, id, model, price)
 	m.send(member, id, subject, body)
 }
 
@@ -120,7 +120,7 @@ func (m *verdictMail) send(member, model, subject, body string) {
 }
 
 func blessedMail(
-	guild, member, id, model, tier string,
+	guild, member, id, model string,
 	price protocol.Price,
 ) (string, string) {
 	subject := guild + ": blessed - " + id
@@ -133,7 +133,6 @@ func blessedMail(
 			"             (blessed under this id; your draft was %s)\n",
 			model)
 	}
-	fmt.Fprintf(&b, "  tier       %s\n", tier)
 	fmt.Fprintf(&b, "  price      %d in / %d out groats per K-token\n",
 		price.InPer1k, price.OutPer1k)
 	b.WriteString(`

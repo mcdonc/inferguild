@@ -65,12 +65,11 @@ func Render(w io.Writer, v View, asJSON bool) error {
 		return enc.Encode(v)
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "MODEL\tQUANT\tCONTEXT\tPRICE\tTIER")
+	fmt.Fprintln(tw, "MODEL\tQUANT\tCONTEXT\tPRICE")
 	for _, e := range v.Catalog.Models {
-		fmt.Fprintf(tw, "%s\t%s\t%d\t%d:%d\t%s\n",
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%d:%d\n",
 			e.ID, e.Quant, e.Context,
 			e.Price.InPer1k, e.Price.OutPer1k,
-			e.TierMin,
 		)
 	}
 	return tw.Flush()

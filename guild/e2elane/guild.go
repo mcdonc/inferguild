@@ -36,7 +36,6 @@ func mintGuild(identity, modelID string) (*guild, error) {
 		Quant:   "smoke",
 		Context: defaultCtx,
 		Price:   protocol.Price{InPer1k: 1, OutPer1k: 1},
-		TierMin: "t1",
 	}
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

@@ -45,8 +45,7 @@ func legacyHallCatalog(t *testing.T) *catalog.Service {
 	    "quant": "q4_0",
 	    "context": 8192,
 	    "price": {"in_per_1k": 1, "out_per_1k": 2},
-	    "tier_min": "t1",
-	    "rates": {"challenge": {"in_per_1k": 3, "out_per_1k": 6}}
+		    "rates": {"challenge": {"in_per_1k": 3, "out_per_1k": 6}}
 	  }]
 	}`
 	p := filepath.Join(dir, "catalog.json")

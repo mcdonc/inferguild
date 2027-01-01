@@ -14,17 +14,16 @@ import (
 )
 
 // oldEntry is the pre-collapse manifest shape (#536): the fields the
-// new struct dropped — assurance_min and rates.hash — beside the ones
-// it kept, artifacts included: the field stays on the wire struct,
-// never populated, so the canonical bytes do not move. Marshaling
-// through it reproduces the canonical bytes an old hall signed, in
-// the old field order.
+// new struct dropped — assurance_min, tier_min, and rates.hash —
+// beside the ones it kept, artifacts included: the fields stay on
+// the wire struct, never populated, so the canonical bytes do not
+// move. Marshaling through it reproduces the canonical bytes an old
+// hall signed, in the old field order.
 type oldEntry struct {
 	ID           string                 `json:"id"`
 	Quant        string                 `json:"quant"`
 	Context      int                    `json:"context"`
 	Price        protocol.Price         `json:"price"`
-	TierMin      string                 `json:"tier_min"`
 	Files        []protocol.ModelFile   `json:"files"`
 	Artifacts    []protocol.ArtifactSet `json:"artifacts,omitempty"`
 	Rates        *oldRates              `json:"rates,omitempty"`

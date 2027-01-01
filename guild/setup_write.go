@@ -136,7 +136,7 @@ type writeInput struct {
 	gpuVRAM                             int
 	context                             int
 	// params is the model's parameter count (#539): the proposal's
-	// declared fact the tier suggestion reads (#536). Zero states
+	// declared fact (#536). Zero states
 	// nothing, so a standing value in the config is kept.
 	params              int
 	engineURL, identity string
