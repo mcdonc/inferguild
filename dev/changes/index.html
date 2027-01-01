@@ -980,6 +980,16 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>The on-redeem hook (#573): <code>--on-redeem-cmd</code> configures a command
+  the hall runs after a successful invite redemption. The hall
+  passes the member's name, email, and invite code as separate argv
+  entries, runs the command without a shell, and logs the outcome.
+  The run is best-effort: it never blocks the redeem's reply, and a
+  failing command never fails the redeem. A boot check refuses a
+  command that is not executable. The NixOS module exposes it as
+  <code>services.guildhall.onRedeemCmd</code>.</p>
+</li>
+<li>
 <p>The <code>params</code> engine-config field and the <code>--params</code> intake flag
   (#539): the model's parameter count, a proposal's declared fact
   the hall's tier suggestion reads once the hall side lands

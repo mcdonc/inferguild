@@ -780,6 +780,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#on-redeem-hooks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        On-redeem hooks
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrades" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1053,6 +1064,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#on-redeem-hooks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        On-redeem hooks
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#upgrades" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1220,6 +1242,25 @@ have been in for a share of the guild's lifetime to sign. The
 eligible to cosign. The mail carries the invitation and the
 commands to read and sign it. The cosign mail uses the notify
 config. With mail off it sends nothing, and <code>guild invite pending</code> stays the way to hear of drafts.</p>
+<h2 id="on-redeem-hooks">On-redeem hooks<a class="headerlink" href="#on-redeem-hooks" title="Permanent link">&para;</a></h2>
+<p><code>--on-redeem-cmd</code> configures a command the hall runs after every
+successful invite redemption. It lets a deployment wire up side
+effects without the hall knowing any particular service. A
+deployment might use it to invite new members to a chat service.</p>
+<p>The hall passes three arguments, each as its own argv entry:</p>
+<ul>
+<li><code>--member NAME</code>: the member's display name.</li>
+<li><code>--email EMAIL</code>: the invitee's address.</li>
+<li><code>--code CODE</code>: the invite code that just redeemed.</li>
+</ul>
+<p>The hall runs the command directly, with no shell. A name or
+address carrying shell characters cannot inject. The hook fires on
+either redeem path: the signup page and <code>guild join</code>. The command
+runs once per redeem, after the membership commits. A failing hook
+never fails the redeem. The hall logs the outcome. A failure also
+logs the command's stderr. Put retries in the command, not the hall.</p>
+<p>The boot check refuses a command that is not executable. A typo
+fails at startup instead of the first redeem.</p>
 <h2 id="upgrades">Upgrades<a class="headerlink" href="#upgrades" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Stop the hall.</li>
