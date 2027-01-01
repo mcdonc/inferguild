@@ -91,7 +91,7 @@ The guild runs on the rules of a gift economy, not a market.
    prefers to send a conversation back to the machine that already
    holds its model in memory, so a hot model keeps answering without
    a reload.
-4. **Your own computer always wins.** The daemon never holds your GPU
+4. **You can pause model serving.** The daemon never holds your GPU
    hostage. When your own work needs it, tell the daemon to step
    aside (`guild pause`): it stops taking guild work within moments,
    and `guild resume` brings it back. The daemon does not watch your
