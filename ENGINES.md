@@ -204,7 +204,7 @@ attaches its own engine (llama-server, Ollama, oMLX) and runs the
 daemon itself. The repo carries no macOS service install. A Mac
 member runs `guild serve` in the foreground, or keeps it up under
 a launchd agent of their own. The release set carries no Intel Mac
-build, so attach on Intel would be a second unsupported shape to
+build, so attach on Intel would be an unsupported shape to
 package and test.
 
 Windows machines download from the same release set (#418): the
