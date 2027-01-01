@@ -59,7 +59,7 @@ func TestMemberRoutesSurviveNoLedger(t *testing.T) {
 	}
 	mt := credstore.NewMemberTokens(led)
 	toks := credstore.NewAPIKeys(led)
-	msurf := memberWiringOf(mt, toks, nil, "", -100, nil, 0,
+	msurf := memberWiringOf(mt, toks, nil, "", -100, nil, 0, nil,
 		discardLogger())
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
@@ -325,7 +325,7 @@ func TestMemberTabBadgesTakeTheEmptyInviteCount(t *testing.T) {
 	msurf := memberWiringOf(mt, toks, led, "", -100,
 		func(context.Context, string) account.Invites {
 			return account.Invites{}
-		}, 0, discardLogger())
+		}, 0, nil, discardLogger())
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
 	srv := httptest.NewServer(mux)

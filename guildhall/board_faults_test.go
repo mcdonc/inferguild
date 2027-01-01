@@ -53,7 +53,7 @@ func storeFaultHall(
 	t.Cleanup(func() { _ = led.Close() })
 	memberTokens := credstore.NewMemberTokens(led)
 	msurf := memberWiringOf(memberTokens, credstore.NewAPIKeys(led), led,
-		"", -100, nil, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		"", -100, nil, 0, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	b := &boardSurface{
 		member: msurf, sessions: sessions, led: led,
 		nodes: credstore.NewNodeTokens(led), name: "testguild",

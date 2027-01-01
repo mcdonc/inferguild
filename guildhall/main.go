@@ -443,7 +443,8 @@ func runServer(cfg serverCfg) int {
 	// rendered them is gone; the tab is the member's read).
 	msurf := memberWiringOf(
 		memberTokens, apiKeys, led, cfg.inv.founder, cfg.floor,
-		invitesOfOf(isurf), cfg.inv.maxMembers, log,
+		invitesOfOf(isurf), cfg.inv.maxMembers,
+		onRedeemHookOf(cfg.inv.onRedeemCmd, log, ms), log,
 	)
 	mountMemberRoutes(mux, msurf)
 	mountReleaseChannel(mux, rel)

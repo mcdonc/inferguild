@@ -177,7 +177,7 @@ func inviteMux(
 		mux, nodes, led, hub.New(hub.Config{}), -100, log,
 	)
 	msurf := memberWiringOf(memberTokens, nil, led,
-		founder, -100, isurf.badgesOf, 0, log)
+		founder, -100, isurf.badgesOf, 0, nil, log)
 	mountMemberRoutes(mux, msurf)
 	return mux, led, keyBy
 }

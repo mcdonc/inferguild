@@ -36,7 +36,7 @@ func memberHall(t *testing.T) (
 	if err := led.EnsureMember(ctx, "ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil, 0,
+	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil, 0, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
@@ -605,7 +605,7 @@ func TestFounderGateHonorsTheFounderName(t *testing.T) {
 		t.Fatalf("apikey.CreateFile: %v", err)
 	}
 	msurf := memberWiringOf(memberTokens, toks, led,
-		"first", -100, nil, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		"first", -100, nil, 0, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
 	srv2 := httptest.NewServer(mux)

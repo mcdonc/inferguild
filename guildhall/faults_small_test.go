@@ -322,7 +322,7 @@ func TestFleetRouteSurvivesFaultedBindings(t *testing.T) {
 	}
 	mt := credstore.NewMemberTokens(led)
 	toks := credstore.NewAPIKeys(led)
-	msurf := memberWiringOf(mt, toks, led, "", -100, nil, 0,
+	msurf := memberWiringOf(mt, toks, led, "", -100, nil, 0, nil,
 		discardLogger())
 	store := credstore.NewNodeTokens(led)
 	if err := store.Mint(ctx, "n_a", "tok_a"); err != nil {
@@ -950,7 +950,7 @@ func TestMemberNodeRevokeNeedsAnId(t *testing.T) {
 		t.Fatal(err)
 	}
 	mt := credstore.NewMemberTokens(led)
-	msurf := memberWiringOf(mt, nil, led, "", -100, nil, 0,
+	msurf := memberWiringOf(mt, nil, led, "", -100, nil, 0, nil,
 		discardLogger())
 	// The route's own guard: an empty id is a bad request, not a
 	// 404.
@@ -976,7 +976,7 @@ func memberTabOn(t *testing.T, led *ledger.Store, member string) (
 		t.Fatal(err)
 	}
 	msurf := memberWiringOf(mt, credstore.NewAPIKeys(led), led, "",
-		-100, nil, 0, discardLogger())
+		-100, nil, 0, nil, discardLogger())
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
 	srv := httptest.NewServer(mux)

@@ -64,6 +64,10 @@ type memberSurface struct {
 	// backstop refuses a mint that would grow the guild at the
 	// cap. 0 means no cap.
 	maxMembers int
+	// onRedeem is the on-redeem hook (#573): the deployment's
+	// command the hall execs after the JSON redeem route's grant
+	// commits. nil (the flag unset) mounts nothing.
+	onRedeem *onRedeemHook
 }
 
 func memberWiringOf(
@@ -74,6 +78,7 @@ func memberWiringOf(
 	floorDefault int64,
 	invitesOf func(context.Context, string) account.Invites,
 	maxMembers int,
+	onRedeem *onRedeemHook,
 	log *slog.Logger,
 ) *memberSurface {
 	if memberTokens == nil {
@@ -83,7 +88,7 @@ func memberWiringOf(
 		memberTokens: memberTokens, apiKeys: apiKeys, led: led,
 		founder:      founder,
 		floorDefault: floorDefault, invitesOf: invitesOf,
-		maxMembers: maxMembers, log: log,
+		maxMembers: maxMembers, onRedeem: onRedeem, log: log,
 	}
 }
 
@@ -430,6 +435,9 @@ func (s *memberSurface) grantRedeemed(
 			http.StatusInternalServerError)
 		return
 	}
+	// The grant is committed; the hook runs off the reply
+	// (#573). A nil hook is the flag's absence, not a fault.
+	s.onRedeem.redeem(inv)
 	writeJSON(w, http.StatusCreated, redeemReply{Member: name, Token: tok})
 }
 

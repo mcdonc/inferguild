@@ -91,8 +91,7 @@ func newDelistHallWithFounder(t *testing.T, founder string) *delistHall {
 	memberTokens := credstore.NewMemberTokens(led)
 	apiKeys := credstore.NewAPIKeys(led)
 	msurf := memberWiringOf(
-		memberTokens, apiKeys, led, founder, -100, nil, 0, discardLogger(),
-	)
+		memberTokens, apiKeys, led, founder, -100, nil, 0, nil, discardLogger())
 	mux := http.NewServeMux()
 	mountProposalRoutes(mux, q, nil)
 	mountDelistRoute(mux, q, msurf)

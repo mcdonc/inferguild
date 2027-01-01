@@ -97,7 +97,7 @@ func tokenHall(
 	if err := led.EnsureMember(ctx, "ada"); err != nil {
 		t.Fatalf("EnsureMember: %v", err)
 	}
-	msurf := memberWiringOf(memberTokens, keys, led, "", -100, nil, 0,
+	msurf := memberWiringOf(memberTokens, keys, led, "", -100, nil, 0, nil,
 		discardLogger())
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)

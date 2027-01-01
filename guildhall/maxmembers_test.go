@@ -68,7 +68,7 @@ func capHall(
 		Signup:       signupOf(isurf),
 	}, "")
 	msurf := memberWiringOf(memberTokens, apiKeys, led,
-		"founder", -100, isurf.badgesOf, maxMembers, log)
+		"founder", -100, isurf.badgesOf, maxMembers, nil, log)
 	mountMemberRoutes(mux, msurf)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)

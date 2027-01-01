@@ -131,6 +131,29 @@ commands to read and sign it. The cosign mail uses the notify
 config. With mail off it sends nothing, and `guild invite
 pending` stays the way to hear of drafts.
 
+## On-redeem hooks
+
+`--on-redeem-cmd` configures a command the hall runs after every
+successful invite redemption. It lets a deployment wire up side
+effects without the hall knowing any particular service. A
+deployment might use it to invite new members to a chat service.
+
+The hall passes three arguments, each as its own argv entry:
+
+- `--member NAME`: the member's display name.
+- `--email EMAIL`: the invitee's address.
+- `--code CODE`: the invite code that just redeemed.
+
+The hall runs the command directly, with no shell. A name or
+address carrying shell characters cannot inject. The hook fires on
+either redeem path: the signup page and `guild join`. The command
+runs once per redeem, after the membership commits. A failing hook
+never fails the redeem. The hall logs the outcome. A failure also
+logs the command's stderr. Put retries in the command, not the hall.
+
+The boot check refuses a command that is not executable. A typo
+fails at startup instead of the first redeem.
+
 ## Upgrades
 
 1. Stop the hall.

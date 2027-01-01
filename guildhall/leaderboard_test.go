@@ -288,7 +288,7 @@ func TestLeaderboardRouteIsMembersOnly(t *testing.T) {
 	defer led.Close()
 	memberTokens := credstore.NewMemberTokens(led)
 	toks := credstore.NewAPIKeys(led)
-	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil, 0,
+	msurf := memberWiringOf(memberTokens, toks, led, "", -100, nil, 0, nil,
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	mux := http.NewServeMux()

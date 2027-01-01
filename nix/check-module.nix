@@ -38,6 +38,7 @@ let
           assuranceFloor = "challenge-verified";
           smtpAddress = "127.0.0.1:25";
           smtpFrom = "hall@g.example";
+          onRedeemCmd = "/run/current-system/sw/bin/on-redeem-hook";
           notifyEmail = "founder@g.example";
           notifyFrom = "hall@g.example";
           challenges = {
@@ -250,6 +251,7 @@ assert configHas configText "max-tok-s" "'1000000.000000'";
 assert configHas configText "assurance-floor" "challenge-verified";
 assert configHas configText "smtp-addr" "'127.0.0.1:25'";
 assert configHas configText "smtp-from" "hall@g.example";
+assert configHas configText "on-redeem-cmd" "/run/current-system/sw/bin/on-redeem-hook";
 assert configHas configText "notify-email" "founder@g.example";
 assert configHas configText "notify-from" "hall@g.example";
 assert configHas configText "challenges" "/etc/guildhall/challenges.json";
@@ -301,6 +303,7 @@ assert configAbsent configTextMin "link-base";
 assert configAbsent configTextMin "founder";
 assert configAbsent configTextMin "smtp-addr";
 assert configAbsent configTextMin "smtp-from";
+assert configAbsent configTextMin "on-redeem-cmd";
 assert configAbsent configTextMin "notify-email";
 assert configAbsent configTextMin "notify-from";
 assert configAbsent configTextMin "challenges";
