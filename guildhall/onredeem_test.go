@@ -225,11 +225,9 @@ func TestOnRedeemHookStaysSilentOnRefusal(t *testing.T) {
 		t.Fatalf("name mismatch: %d %s", sc, body)
 	}
 
-	// The same code then redeems cleanly. Pinning the hook at
-	// exactly one run's six lines proves both that the harness
-	// observes hook writes and that the refusal added none: a hook
-	// that fired on the refusal would leave twelve, and the wait
-	// for six would never land.
+	// The same code then redeems cleanly. The six lines pin the
+	// harness observing a hook write at all; the settle below is
+	// what pins the refusal adding none.
 	sc, body = plainDo(t, srv, http.MethodPost,
 		"/signup/"+code, "name=cy&agree=yes")
 	if sc != http.StatusCreated {
@@ -240,6 +238,23 @@ func TestOnRedeemHookStaysSilentOnRefusal(t *testing.T) {
 	}
 	if got := waitHookArgv(t, argvPath); !slices.Equal(got, want) {
 		t.Fatalf("hook argv = %q, want one run's worth %q", got, want)
+	}
+
+	// A single read cannot settle this: a hook that also fired on
+	// the refusal writes the same six lines (it reads the attested
+	// invitee, not the typed name), so a read can land in the
+	// transient six-line window between the two runs and pass. Settle
+	// past the point a second run would have appended, then re-read:
+	// the file stays at one run's six lines.
+	time.Sleep(200 * time.Millisecond)
+	b, err := os.ReadFile(argvPath)
+	if err != nil {
+		t.Fatalf("read argv: %v", err)
+	}
+	lines := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+	if !slices.Equal(lines, want) {
+		t.Fatalf("the refused redeem added a hook run: %d lines %q",
+			len(lines), lines)
 	}
 }
 

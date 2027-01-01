@@ -10,10 +10,11 @@ tagged `vX.Y.Z`.
 - The on-redeem hook (#573): `--on-redeem-cmd` configures a command
   the hall runs after a successful invite redemption. The hall
   passes the member's name, email, and invite code as separate argv
-  entries, runs the command without a shell, and logs the outcome. The run is best-effort: it never blocks the
-  redeem's reply, and a failing command never fails the redeem. A
-  boot check refuses a command that is not executable. The NixOS
-  module exposes it as `services.guildhall.onRedeemCmd`.
+  entries, runs the command without a shell, and logs the outcome.
+  The run is best-effort: it never blocks the redeem's reply, and a
+  failing command never fails the redeem. A boot check refuses a
+  command that is not executable. The NixOS module exposes it as
+  `services.guildhall.onRedeemCmd`.
 
 - The `params` engine-config field and the `--params` intake flag
   (#539): the model's parameter count, a proposal's declared fact
