@@ -334,7 +334,13 @@ behind is the two-rung ladder (#536):
   violation), VRAM arithmetic cross-checks (claiming a 32B Q4 loaded
   *and* 20GB free on 24GB is self-contradiction in the same capacity
   ad), and replay spot-checks (same prompt, two nodes, temperature 0 —
-  substitution diverges systematically). Caught = `sharpened`. The
+  substitution diverges systematically). The plausibility check is
+  per-model opt-in in practice (#577): the default ceiling sits far
+  above honest hardware, so an impersonation at ordinary speeds is
+  flagged only where the founder set a tighter `tok_s_ceiling` by
+  hand. The two-rung ladder, persistent member identity, and
+  founder review are the first lines; the ceiling is the backstop
+  for near-frontier rates. Caught = `sharpened`. The
   credit still posts as earned. The flag opens a conversation. The
   founder reviews flagged jobs and reverses a real problem by hand
   (#339). A ledger written before #336 is the exception: its flagged

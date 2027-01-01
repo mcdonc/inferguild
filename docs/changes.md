@@ -6,6 +6,21 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Changed
+- The performance-tier system is gone (#577): the t1-t5 tier
+  table no longer prices, admits, or bands models. A blessed
+  entry is stamped with the flat rate — 5 groats per 1k input
+  tokens, 10 per 1k output — and the founder's `--price`
+  override stays. The #62 minimum-decode-speed gate is removed
+  with its machinery; a node's measured decode rate no longer
+  affects routing. The plausibility ceiling resolves from the
+  entry's `tok_s_ceiling` against a flat 1200 tok/s default,
+  far above honest hardware — the founder lowers it per model
+  by hand. The wire's `tier_min` field is retired: an old
+  daemon refuses a new hall's catalog wholesale (the signature
+  covers bytes that no longer carry the field) until the fleet
+  upgrades. `guild catalog approve` loses `--tier`.
+
 ### Added
 - The joined page links the docs (#575): the welcome page after an
   invite is accepted carries a link to the published docs near the

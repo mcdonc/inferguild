@@ -54,13 +54,16 @@ func writeTemp(t *testing.T, b []byte) string {
 	return p
 }
 
-// TestFileslessCanonicalBytes pins the canonical-domain rule
-// (#536, #541): the new hall's signed body carries "files":null —
-// exactly what an old-struct daemon re-marshals for a files-less
-// entry — so the signature verifies on the old daemon and it
-// delists its own container-lane models instead of refusing the
-// whole catalog. The refusal is the daemon's own verify pass, not
-// a moved byte here.
+// TestFileslessCanonicalBytes pins the canonical-domain rules
+// (#536, #541, #577). The #541 half: the new hall's signed body
+// carries "files":null — exactly what an old-struct daemon
+// re-marshals for a files-less entry. The #577 half: a pre-#577
+// old struct still carries tier_min, so its re-marshal of the new
+// body puts the old field back and the bytes differ — an old
+// daemon's re-canonicalizing signature check fails on a new
+// hall's catalog and it keeps its last accepted one until the
+// hall upgrades and re-signs. Both halves pin from the hall's
+// side; the daemon-side refusal is verify's own tests.
 func TestFileslessCanonicalBytes(t *testing.T) {
 	_, priv := genKey(t)
 	// The entry carries the optional fields the old struct kept —
@@ -94,16 +97,17 @@ func TestFileslessCanonicalBytes(t *testing.T) {
 
 	// The old struct: the fields the new one dropped (assurance_min,
 	// tier_min, rates.hash) beside every field it kept, in the old
-	// declaration order. A files-less entry re-marshals through it
-	// to different bytes than the new hall signed — the #577
-	// canonical-domain move, the same move #541 made — so the
-	// pin here is that the dropped field decodes as absent and the
-	// kept fields round-trip.
+	// declaration order. tier_min stays in the struct — a real old
+	// hall carried it — so the re-marshal below emits it and the
+	// bytes differ from the new hall's: the #577 canonical-domain
+	// move, the same kind of move #541 made in reverse. The pin
+	// below asserts the difference and the old field's shape.
 	type oldEntry struct {
 		ID        string                 `json:"id"`
 		Quant     string                 `json:"quant"`
 		Context   int                    `json:"context"`
 		Price     protocol.Price         `json:"price"`
+		TierMin   string                 `json:"tier_min"`
 		Files     []protocol.ModelFile   `json:"files"`
 		Artifacts []protocol.ArtifactSet `json:"artifacts,omitempty"`
 		Rates     *struct {
@@ -162,10 +166,12 @@ func TestFileslessCanonicalBytes(t *testing.T) {
 			)
 		}
 	}
-	// The re-marshal of the new body is byte-identical to the new
-	// canonical form, and the dropped tier_min field is absent from
-	// both: the old struct's re-marshal of the new body puts no old
-	// byte back.
+	// The re-marshal of the new body through the old struct emits
+	// the old field the new canonical form dropped, so the bytes
+	// differ: an old daemon's re-canonicalizing signature check
+	// fails and it refuses the whole catalog, keeping its last
+	// accepted one until the hall upgrades and re-signs. That is
+	// the #577 transition window, pinned from the hall's side.
 	newBytes, err := json.Marshal(struct {
 		CatalogVersion int              `json:"catalog_version"`
 		Catalog        protocol.Catalog `json:"catalog"`
@@ -173,11 +179,18 @@ func TestFileslessCanonicalBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(oldBytes) != string(newBytes) {
+	if string(oldBytes) == string(newBytes) {
 		t.Fatalf(
-			"canonical bytes moved under the old struct:\nold: %s\nnew: %s",
+			"the old struct re-marshal matches the new canonical form:\n%s",
 			oldBytes,
-			newBytes,
+		)
+	}
+	// The old struct puts its own shape back: tier_min, present,
+	// empty — the field the new body no longer names.
+	if !strings.Contains(string(oldBytes), `"tier_min":""`) {
+		t.Fatalf(
+			"the old struct re-marshal lost tier_min: %s",
+			oldBytes,
 		)
 	}
 	if strings.Contains(string(newBytes), "tier_min") {

@@ -23,14 +23,17 @@ type Catalog struct {
 // (#536): the ladder's hash rung is gone, so no manifest names
 // weights. The declared facts — quant, context, and price — are
 // the whole routing contract. Files and Artifacts stay in the
-// struct, never populated: the signed catalog's
-// canonical domain must not move, or an old daemon refuses the
-// whole body (the #390 trap) — an old-struct re-marshal of a
-// files-less entry emits `"files":null`, and the new hall emits
-// exactly that, so the signature verifies and the old daemon
-// delists its own container-lane models instead of the whole
-// catalog. A catalog whose entries still populate either field is
-// refused at load (internal/catalog's Validate names the strip).
+// struct, never populated: the signed catalog's canonical domain
+// must not move, or an old daemon refuses the whole body (the
+// #390 trap) — an old-struct re-marshal of a files-less entry
+// emits `"files":null`, and the new hall emits exactly that, so
+// the signature verifies and the old daemon delists its own
+// container-lane models instead of the whole catalog. tier_min
+// broke that rule on purpose (#577): it is deleted, a new hall's
+// bytes no longer carry it, and an old daemon's re-marshal
+// differs — the one deliberate canonical-domain move. A catalog
+// whose entries still populate either field is refused at load
+// (internal/catalog's Validate names the strip).
 type ModelEntry struct {
 	ID      string      `json:"id"`
 	Quant   string      `json:"quant"`

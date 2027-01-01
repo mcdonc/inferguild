@@ -382,6 +382,14 @@ One compatibility field, retired (#577):
   distribution, #110: what an attached engine supports is the
   member's own fact.)
 
+One rollout consequence, the mirror of #390's: a hall upgraded
+first signs bodies no pre-#577 daemon can verify — the daemon
+re-marshals the decoded frame without `tier_min`, the bytes
+differ from what the hall signed, and the signature check
+refuses each new catalog version wholesale. The daemon keeps its
+last accepted catalog until it upgrades: documented, not
+prevented. The fleet upgrades before a #577 hall publishes.
+
 The catalog has two local side-effects on the hall itself. The
 first is the founder's doorbell (#121): a hall configured with
 the notify flags emails the founder one notice per queued draft
@@ -891,9 +899,9 @@ or when a stated fact changes.
   `qwen3-14b-q4` already carries its quant. Carry the context the
   same way.
 - `quant`, `context`: the member's claimed serving facts. They pass
-  verbatim into the drafted entry. Lies need no trust: the runtime
-  gates police them (§6's plausibility ceiling, the admission
-  floor).
+  verbatim into the drafted entry. Lies need no trust: the
+  plausibility ceiling (§6) is the backstop, and the founder
+  reviews flagged jobs.
 - `params`: the model's parameter count, the member's declared
   fact (#536). Optional; zero is the honest unstated value, never
   negative.

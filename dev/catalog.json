@@ -1,5 +1,5 @@
 {
- "note": "dev fixture, not real curation: the entry is the declared facts alone (#536) \u2014 no files, no artifacts, the catalog's word the whole claim \u2014 and the daemon verifies the id and words against this entry before the model serves",
+ "note": "dev fixture, not real curation: the entry is the declared facts alone (#536) — no files, no artifacts, the catalog's word the whole claim — and the daemon verifies the id and words against this entry before the model serves",
  "version": 1,
  "models": [
   {

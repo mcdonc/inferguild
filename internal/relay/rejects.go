@@ -43,13 +43,11 @@ import (
 // or finished loading serves its way back, and a node left idle
 // ages its confessions out and returns unjudged.
 //
-// Hysteresis before the routine flag reads, the admission gate's
-// own posture (#62): fewer concluded jobs than the floor, whatever
-// the ratio, is not a verdict — a cold node that races its first job
-// is not a routine rejecter yet.
+// Hysteresis before the routine flag reads: fewer concluded jobs
+// than the floor, whatever the ratio, is not a verdict — a cold
+// node that races its first job is not a routine rejecter yet.
 //
-// Constants, not config — the same posture as the admission
-// gate's. The window is short on purpose: a reject burst is
+// Constants, not config. The window is short on purpose: a reject burst is
 // minutes-shaped (an engine still loading, a parallel miscount),
 // and recovery should be minutes-shaped too.
 const (

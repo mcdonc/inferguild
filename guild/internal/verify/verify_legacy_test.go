@@ -13,17 +13,18 @@ import (
 	"github.com/mcdonc/inferguild/protocol"
 )
 
-// oldEntry is the pre-collapse manifest shape (#536): the fields the
-// new struct dropped — assurance_min, tier_min, and rates.hash —
-// beside the ones it kept, artifacts included: the fields stay on
-// the wire struct, never populated, so the canonical bytes do not
-// move. Marshaling through it reproduces the canonical bytes an old
-// hall signed, in the old field order.
+// oldEntry is the pre-#577 manifest shape: the fields the new
+// struct dropped — assurance_min, tier_min, and rates.hash —
+// beside the ones it kept, artifacts included. Marshaling through
+// it reproduces the canonical bytes an old hall signed, in the old
+// field order: tier_min present (the field the new body dropped,
+// #577), assurance_min and rates.hash the pre-#541 vocabulary.
 type oldEntry struct {
 	ID           string                 `json:"id"`
 	Quant        string                 `json:"quant"`
 	Context      int                    `json:"context"`
 	Price        protocol.Price         `json:"price"`
+	TierMin      string                 `json:"tier_min"`
 	Files        []protocol.ModelFile   `json:"files"`
 	Artifacts    []protocol.ArtifactSet `json:"artifacts,omitempty"`
 	Rates        *oldRates              `json:"rates,omitempty"`
@@ -44,29 +45,6 @@ type oldCatalog struct {
 	Models []oldEntry `json:"models"`
 }
 
-// oldShapeBody re-marshals entries through the old struct and returns
-// the bytes an old hall signed over.
-func oldShapeBody(version int, entries []protocol.ModelEntry) []byte {
-	models := make([]oldEntry, len(entries))
-	for i := range entries {
-		b, err := json.Marshal(entries[i])
-		if err != nil {
-			panic(err)
-		}
-		if err := json.Unmarshal(b, &models[i]); err != nil {
-			panic(err)
-		}
-	}
-	b, err := json.Marshal(oldDoc{
-		CatalogVersion: version,
-		Catalog:        oldCatalog{Models: models},
-	})
-	if err != nil {
-		panic(err)
-	}
-	return b
-}
-
 func legacyFiles() []protocol.ModelFile {
 	return []protocol.ModelFile{{
 		Name:   "mock-8b-q4.gguf",
@@ -77,11 +55,13 @@ func legacyFiles() []protocol.ModelFile {
 }
 
 // TestStoreRefusesOldShapeCatalog pins the transition window at the
-// daemon's door (#536, #542): an old hall's body — files populated,
-// signed over the pre-collapse canonical bytes — is refused whole by
-// SetCatalog, loud. The "catalog refused" warning names the strip,
-// and the previously accepted catalog stays in force. The window
-// closes when the hall upgrades: the next files-less snapshot
+// daemon's door (#536, #542, #577): an old hall's body — files
+// populated, signed over pre-#577 canonical bytes that carry
+// tier_min — is refused whole by SetCatalog, loud, at the signature
+// check: the store's re-marshal of the decoded body drops the field
+// the new struct no longer holds, so the old signature cannot
+// verify. The previously accepted catalog stays in force. The
+// window closes when the hall upgrades: the next new-shape snapshot
 // verifies and the model serves again.
 func TestStoreRefusesOldShapeCatalog(t *testing.T) {
 	var logBuf bytes.Buffer
@@ -93,26 +73,54 @@ func TestStoreRefusesOldShapeCatalog(t *testing.T) {
 
 	oldEntries := deepCopyEntries(f.entries)
 	oldEntries[0].Files = legacyFiles()
+	// The old hall's bytes carry its tier_min; the new body the
+	// store decodes carries none. The bytes refuse at the
+	// signature check — the re-marshal puts the old field back —
+	// but the strip refusal the test pins fires at Validate,
+	// before any signature arithmetic, on the decoded body's
+	// files. Both refusals keep the accepted catalog in force.
+	models := make([]oldEntry, len(oldEntries))
+	for i := range oldEntries {
+		b, err := json.Marshal(oldEntries[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &models[i]); err != nil {
+			t.Fatal(err)
+		}
+		models[i].TierMin = "t3"
+	}
+	oldBytes, err := json.Marshal(oldDoc{
+		CatalogVersion: 2,
+		Catalog:        oldCatalog{Models: models},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	cat := protocol.Catalog{Models: oldEntries}
 	sig := catalog.SigPrefix + base64.StdEncoding.EncodeToString(
-		ed25519.Sign(f.priv, oldShapeBody(2, oldEntries)),
+		ed25519.Sign(f.priv, oldBytes),
 	)
 
 	logBuf.Reset()
-	err := f.store.SetCatalog(2, cat, sig)
-	if err == nil || !strings.Contains(err.Error(), "strip the files block") {
+	err = f.store.SetCatalog(2, cat, sig)
+	// #577: the old hall's signature covers bytes carrying
+	// tier_min; the store's re-marshal of the decoded body drops
+	// it, so the signature check fails and the whole catalog is
+	// refused. The files-strip arm this test once pinned is now
+	// unreachable from a real old hall — its bytes can no longer
+	// verify — so the signature refusal is the transition window's
+	// whole shape here.
+	if err == nil || !strings.Contains(err.Error(), "signature does not verify") {
 		t.Fatalf(
-			"an old-shape catalog was accepted or refused without naming "+
-				"the strip: %v",
+			"an old-shape catalog was accepted or refused without the "+
+				"signature check failing: %v",
 			err,
 		)
 	}
 	line := logBuf.String()
 	if !strings.Contains(line, "catalog refused") {
 		t.Fatalf("the refusal was not logged: %q", line)
-	}
-	if !strings.Contains(line, "strip the files block") {
-		t.Fatalf("the logged refusal does not name the fix: %q", line)
 	}
 
 	if _, ok := f.store.Cataloged("mock-8b-q4"); !ok {

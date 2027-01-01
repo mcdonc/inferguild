@@ -86,7 +86,7 @@ const (
 	pickNoCapacity
 	// pickPolicyGated: an advertising node is active with a free slot,
 	// so a dispatch gate is the only thing between the request and a
-	// route (assurance floor #84, decode-rate floor #62). The
+	// route (the assurance floor #84). The
 	// router's deliberate non-leakage keeps
 	// this a 404: the client is not told which gate bit, or that one
 	// bit at all — the refusal is logged for the operator, not the

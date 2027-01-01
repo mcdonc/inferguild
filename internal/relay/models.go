@@ -35,11 +35,12 @@ package relay
 // exposed), and a model the catalog does not list never appears
 // (the guild never priced it — the router's own membership rule).
 // Hot is advertised-hot: a slot counts when its node is connected,
-// active, and advertising the model. The per-request gates — the
-// assurance floor (#84), the decode-rate floor (#62) — are the
-// router's business at dispatch, so a model the list carries can
-// still 404 under a raised floor; the digest gate the list once
-// carried left with the hash rung (#536). The count stays
+// active, and advertising the model. The per-request gate — the
+// assurance floor (#84) — is the router's business at dispatch, so
+// a model the list carries can still 404 under a raised floor; the
+// digest gate the list once carried left with the hash rung
+// (#536), and the decode-rate floor left with #62's gate (#577).
+// The count stays
 // short of dispatchability (a fully booked guild lists its
 // models and queues at dispatch). The full catalog still reaches members
 // without this endpoint — §4's catalog.update carries the whole
