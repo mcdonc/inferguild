@@ -126,8 +126,7 @@ The guild runs on the rules of a gift economy, not a market.
    their engine serves. **Challenge-verified** means the engine passes
    the test questions right now. The hall routes a model only when its
    rung meets the hall's floor, and an asker may demand a higher rung
-   per request. So `qwen3-32b-q4` is a guarantee, not a label, and
-   `guild status` shows which rung your model holds.
+   per request.
 7. **Members set the rules.** Prices, floors, the catalog, and policy
    are decided at the members' meeting (the **assembly**). A trusted
    member runs the software that carries them out — the guildhall, a
