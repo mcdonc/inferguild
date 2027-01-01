@@ -54,16 +54,16 @@ func writeTemp(t *testing.T, b []byte) string {
 	return p
 }
 
-// TestFileslessCanonicalBytes pins the canonical-domain rules
-// (#536, #541, #577). The #541 half: the new hall's signed body
-// carries "files":null — exactly what an old-struct daemon
-// re-marshals for a files-less entry. The #577 half: a pre-#577
-// old struct still carries tier_min, so its re-marshal of the new
-// body puts the old field back and the bytes differ — an old
-// daemon's re-canonicalizing signature check fails on a new
-// hall's catalog and it keeps its last accepted one until the
-// hall upgrades and re-signs. Both halves pin from the hall's
-// side; the daemon-side refusal is verify's own tests.
+// TestFileslessCanonicalBytes pins the canonical-domain rule
+// (#536, #541, #577): the new hall's signed body is exactly what
+// an old-struct daemon re-marshals, field for field. The #541
+// half: a files-less entry emits "files":null on both sides. The
+// #577 half: a retired-but-kept tier_min emits "tier_min":"" on
+// both sides, so a pre-#577 daemon's re-canonicalizing signature
+// check passes on a new hall's catalog — old daemons keep
+// accepting new catalogs, and the catalog does not freeze behind
+// a hall upgrade. Both halves pin from the hall's side; the
+// daemon-side store is verify's own tests.
 func TestFileslessCanonicalBytes(t *testing.T) {
 	_, priv := genKey(t)
 	// The entry carries the optional fields the old struct kept —
@@ -166,12 +166,10 @@ func TestFileslessCanonicalBytes(t *testing.T) {
 			)
 		}
 	}
-	// The re-marshal of the new body through the old struct emits
-	// the old field the new canonical form dropped, so the bytes
-	// differ: an old daemon's re-canonicalizing signature check
-	// fails and it refuses the whole catalog, keeping its last
-	// accepted one until the hall upgrades and re-signs. That is
-	// the #577 transition window, pinned from the hall's side.
+	// The re-marshal of the new body through the old struct is
+	// byte-identical to the new canonical form — the retired
+	// tier_min stays a wire field on both, empty, so an old
+	// daemon's signature check passes on a new hall's catalog.
 	newBytes, err := json.Marshal(struct {
 		CatalogVersion int              `json:"catalog_version"`
 		Catalog        protocol.Catalog `json:"catalog"`
@@ -179,22 +177,19 @@ func TestFileslessCanonicalBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(oldBytes) == string(newBytes) {
+	if string(oldBytes) != string(newBytes) {
 		t.Fatalf(
-			"the old struct re-marshal matches the new canonical form:\n%s",
+			"canonical bytes moved under the old struct:\nold: %s\nnew: %s",
 			oldBytes,
+			newBytes,
 		)
 	}
-	// The old struct puts its own shape back: tier_min, present,
-	// empty — the field the new body no longer names.
-	if !strings.Contains(string(oldBytes), `"tier_min":""`) {
-		t.Fatalf(
-			"the old struct re-marshal lost tier_min: %s",
-			oldBytes,
-		)
-	}
-	if strings.Contains(string(newBytes), "tier_min") {
-		t.Fatal("the new canonical form still carries tier_min")
+	// The retired field's empty shape, on both sides: present,
+	// empty, never populated (#577).
+	for _, b := range []string{string(oldBytes), string(newBytes)} {
+		if !strings.Contains(b, `"tier_min":""`) {
+			t.Fatalf("the body lost the empty tier_min shape: %s", b)
+		}
 	}
 	if err := catalog.Verify(s, pub); err != nil {
 		t.Fatalf("the new body does not verify: %v", err)
@@ -327,6 +322,15 @@ func TestTamperedCatalogFails(t *testing.T) {
 		t.Fatal("a tampered ceiling verified")
 	}
 
+	// A populated tier_min is dead bytes the hall never signs: a
+	// body carrying one re-marshals differently than the signed
+	// form and fails the same signature check.
+	tamperedTier := s
+	tamperedTier.Catalog.Models[0].TierMin = "t5"
+	if err := catalog.Verify(tamperedTier, pub); err == nil {
+		t.Fatal("a tampered tier_min verified")
+	}
+
 	moved := s
 	moved.Version = 15
 	if err := catalog.Verify(moved, pub); err == nil {
@@ -419,6 +423,11 @@ func TestValidate(t *testing.T) {
 			"files still populated",
 			func(d *catalog.Document) { d.Models[0].Files = legacyFiles() },
 			"strip the files block",
+		},
+		{
+			"retired tier_min populated",
+			func(d *catalog.Document) { d.Models[0].TierMin = "t3" },
+			"strip the tier_min field",
 		},
 		{
 			"artifacts still populated",
@@ -566,6 +575,7 @@ func TestLoadStripsRetiredBlocks(t *testing.T) {
 	d.Models[0].Artifacts = []protocol.ArtifactSet{{
 		Format: "gguf", Files: legacyFiles(),
 	}}
+	d.Models[0].TierMin = "t3"
 	b, err := json.Marshal(d)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -580,14 +590,16 @@ func TestLoadStripsRetiredBlocks(t *testing.T) {
 		t.Fatalf("load refused the old-shape file: %v", err)
 	}
 	if len(loaded.Models[0].Files) != 0 ||
-		len(loaded.Models[0].Artifacts) != 0 {
+		len(loaded.Models[0].Artifacts) != 0 ||
+		loaded.Models[0].TierMin != "" {
 		t.Fatalf(
-			"the retired blocks survived the load: %+v", loaded.Models[0],
+			"the retired values survived the load: %+v", loaded.Models[0],
 		)
 	}
 	line := logBuf.String()
 	for _, want := range []string{
 		"mock-8b-q4", "strip the files block", "strip the artifacts block",
+		"strip the tier_min field",
 	} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("the warning log lacks %q:\n%s", want, line)

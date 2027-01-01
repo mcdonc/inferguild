@@ -94,10 +94,13 @@ tagged `vX.Y.Z`.
   affects routing. The plausibility ceiling resolves from the
   entry's `tok_s_ceiling` against a flat 1200 tok/s default,
   far above honest hardware — the founder lowers it per model
-  by hand. The wire's `tier_min` field is retired: an old
-  daemon refuses a new hall's catalog wholesale (the signature
-  covers bytes that no longer carry the field) until the fleet
-  upgrades. `guild catalog approve` loses `--tier`.
+  by hand. The wire's `tier_min` field is retired but stays on
+  the wire, never populated: a pre-#577 daemon's re-marshal of a
+  new catalog reproduces the signed bytes, so old daemons keep
+  accepting new catalogs across a hall upgrade — no fleet-freeze
+  window. A pre-upgrade founder file's values are stripped at
+  load with a warning and heal on the next write. `guild
+  catalog approve` loses `--tier`.
 
 - The guild daemon's engine-config load strips the hash lane's
   retired `container`, `path`, and `file` fields with a warning

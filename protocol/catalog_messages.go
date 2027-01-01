@@ -22,23 +22,31 @@ type Catalog struct {
 // ModelEntry is one catalog model. The entry carries no bytes
 // (#536): the ladder's hash rung is gone, so no manifest names
 // weights. The declared facts — quant, context, and price — are
-// the whole routing contract. Files and Artifacts stay in the
-// struct, never populated: the signed catalog's canonical domain
-// must not move, or an old daemon refuses the whole body (the
-// #390 trap) — an old-struct re-marshal of a files-less entry
-// emits `"files":null`, and the new hall emits exactly that, so
-// the signature verifies and the old daemon delists its own
-// container-lane models instead of the whole catalog. tier_min
-// broke that rule on purpose (#577): it is deleted, a new hall's
-// bytes no longer carry it, and an old daemon's re-marshal
-// differs — the one deliberate canonical-domain move. A catalog
-// whose entries still populate either field is refused at load
-// (internal/catalog's Validate names the strip).
+// the whole routing contract. Files, Artifacts, and TierMin stay
+// in the struct, never populated: the signed catalog's canonical
+// domain must not move, or an old daemon refuses the whole body
+// (the #390 trap) — an old-struct re-marshal of a files-less
+// entry emits `"files":null`, and the new hall emits exactly
+// that, so the signature verifies and the old daemon delists its
+// own container-lane models instead of the whole catalog.
+// tier_min joins them retired (#577): the tier table is gone,
+// nothing populates the field, and a pre-#577 daemon's re-marshal
+// of a field-less body emits `"tier_min":""` — the same bytes
+// the new hall signs, so old daemons keep verifying new catalogs
+// and the catalog does not freeze behind a hall upgrade. A
+// founder file that still populates any of the three is stripped
+// at load with a warning and refused at Validate (internal/catalog
+// names the strip).
 type ModelEntry struct {
-	ID      string      `json:"id"`
-	Quant   string      `json:"quant"`
-	Context int         `json:"context"`
-	Price   Price       `json:"price"`
+	ID      string `json:"id"`
+	Quant   string `json:"quant"`
+	Context int    `json:"context"`
+	Price   Price  `json:"price"`
+	// TierMin is the retired tier table's class name (#577). Never
+	// populated; the field stays so the canonical bytes of an entry
+	// match a pre-#577 daemon's re-marshal — the same rule Files
+	// keeps (#536). Nothing reads the value on either side.
+	TierMin string      `json:"tier_min"`
 	Files   []ModelFile `json:"files"`
 	// Artifacts is the retired hash lane's attached-node container
 	// list (#89). Never populated (#536); the field stays so the

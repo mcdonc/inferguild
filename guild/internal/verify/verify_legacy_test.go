@@ -57,12 +57,15 @@ func legacyFiles() []protocol.ModelFile {
 // TestStoreRefusesOldShapeCatalog pins the transition window at the
 // daemon's door (#536, #542, #577): an old hall's body — files
 // populated, signed over pre-#577 canonical bytes that carry
-// tier_min — is refused whole by SetCatalog, loud, at the signature
-// check: the store's re-marshal of the decoded body drops the field
-// the new struct no longer holds, so the old signature cannot
-// verify. The previously accepted catalog stays in force. The
-// window closes when the hall upgrades: the next new-shape snapshot
-// verifies and the model serves again.
+// tier_min — is refused whole by SetCatalog, loud. The signature
+// itself verifies: tier_min stays a wire field on the new struct
+// too, empty, so the re-marshal reproduces the old hall's bytes
+// (#577's compatibility rule — the canonical domain does not
+// move). The refusal is the files strip: Validate's strict half
+// on the decoded body's populated blocks. The previously accepted
+// catalog stays in force. The window closes when the hall
+// upgrades: the next files-less snapshot verifies and the model
+// serves again.
 func TestStoreRefusesOldShapeCatalog(t *testing.T) {
 	var logBuf bytes.Buffer
 	f := newFixtureWithLog(t, slog.New(slog.NewTextHandler(&logBuf, nil)))
@@ -73,14 +76,16 @@ func TestStoreRefusesOldShapeCatalog(t *testing.T) {
 
 	oldEntries := deepCopyEntries(f.entries)
 	oldEntries[0].Files = legacyFiles()
-	// The old hall's bytes carry its tier_min; the store's
-	// re-marshal of the decoded body drops the field (the new
-	// struct no longer holds it), so the bytes differ from what
-	// the old hall signed and Verify's signature check fails —
-	// the whole catalog is refused and the accepted one stays in
-	// force. The files-strip arm this test once pinned is
-	// unreachable from a real old hall now: its bytes can no
-	// longer verify, so the strip is never reached.
+	// The frame the daemon receives carries the old hall's
+	// tier_min too: the decoded field re-marshals to the same
+	// bytes the signature covers.
+	oldEntries[0].TierMin = "t3"
+	// The old hall's bytes carry its tier_min, and the new struct
+	// keeps the field (#577): the store's re-marshal of the
+	// decoded body reproduces the old hall's bytes, so the
+	// signature verifies. The refusal below is the files strip —
+	// the decoded body still populates blocks the new Validate
+	// refuses, whatever the signature says.
 	models := make([]oldEntry, len(oldEntries))
 	for i := range oldEntries {
 		b, err := json.Marshal(oldEntries[i])
@@ -106,23 +111,22 @@ func TestStoreRefusesOldShapeCatalog(t *testing.T) {
 
 	logBuf.Reset()
 	err = f.store.SetCatalog(2, cat, sig)
-	// #577: the old hall's signature covers bytes carrying
-	// tier_min; the store's re-marshal of the decoded body drops
-	// it, so the signature check fails and the whole catalog is
-	// refused. The files-strip arm this test once pinned is now
-	// unreachable from a real old hall — its bytes can no longer
-	// verify — so the signature refusal is the transition window's
-	// whole shape here.
-	if err == nil || !strings.Contains(err.Error(), "signature does not verify") {
+	// The signature verified — the kept tier_min field reproduced
+	// the old hall's bytes — and the refusal is the files strip,
+	// the strict half that predates #577 and still holds.
+	if err == nil || !strings.Contains(err.Error(), "strip the files block") {
 		t.Fatalf(
-			"an old-shape catalog was accepted or refused without the "+
-				"signature check failing: %v",
+			"an old-shape catalog was accepted or refused without naming "+
+				"the strip: %v",
 			err,
 		)
 	}
 	line := logBuf.String()
 	if !strings.Contains(line, "catalog refused") {
 		t.Fatalf("the refusal was not logged: %q", line)
+	}
+	if !strings.Contains(line, "strip the files block") {
+		t.Fatalf("the logged refusal does not name the fix: %q", line)
 	}
 
 	if _, ok := f.store.Cataloged("mock-8b-q4"); !ok {

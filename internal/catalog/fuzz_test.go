@@ -37,6 +37,10 @@ func FuzzParseDocument(f *testing.F) {
 	f.Add([]byte(`{"version":1,"models":[{"id":"m1","quant":"q4_0",` +
 		`"context":8192,"price":{"in_per_1k":1,"out_per_1k":2},` +
 		`"files":[]}]}`))
+	// A pre-#577 founder file: tier_min populated, stripped at load.
+	f.Add([]byte(`{"version":1,"models":[{"id":"m1","quant":"q4_0",` +
+		`"context":8192,"price":{"in_per_1k":1,"out_per_1k":2},` +
+		`"tier_min":"t1","files":[]}]}`))
 	f.Add([]byte(`{"version":1,"models":[{"id":"m1","quant":"q4_0",` +
 		`"context":8192,"price":{"in_per_1k":1,"out_per_1k":2},` +
 		`"files":[{"name":"m1.gguf","sha256":"` + fuzzDigest + `","bytes":100,` +

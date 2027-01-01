@@ -291,6 +291,7 @@ on every change (catalogs are small):
      {"id": "qwen3-14b-q4", "quant": "q4_k_m",
       "context": 32768,
       "price": {"in_per_1k": 6, "out_per_1k": 60},
+      "tier_min": "",
       "files": null}
    ]
  }}
@@ -375,21 +376,21 @@ Rates.
 
 One compatibility field, retired (#577):
 
-- `tier_min`, the tier-table name an old hall carried, is gone.
-  The entry's `tok_s_ceiling` is the plausibility ceiling
-  (#390). (The retired `engine_build_min` floor — the pinned
-  bundle's build, gating guild-built nodes — left with the
-  distribution, #110: what an attached engine supports is the
-  member's own fact.)
-
-One rollout consequence, the mirror of #390's: a hall upgraded
-first signs bodies no pre-#577 daemon can verify. The old
-daemon's struct still carries `tier_min`, so its re-marshal of
-the decoded frame puts the old field back — bytes that differ
-from the field-less body the hall signed — and the signature
-check refuses each new catalog version wholesale. The daemon
-keeps its last accepted catalog until it upgrades: documented,
-not prevented. The fleet upgrades before a #577 hall publishes.
+- `tier_min`, the tier-table name, is retired: the tier table is
+  gone, nothing populates the field, and the value is always the
+  empty string. The field stays on the wire — the same rule
+  `files` and `artifacts` keep (#536) — so the signed body's
+  canonical domain does not move: a pre-#577 daemon's re-marshal
+  of a new catalog emits `"tier_min":""`, exactly the bytes the
+  new hall signed, and the signature verifies. An old daemon
+  keeps accepting new catalogs across a hall upgrade — new models
+  go live, price edits and delists propagate, nothing freezes.
+  A hall that still populates the field has a pre-upgrade
+  founder file; its Load strips the value with a warning, and
+  the file heals on the next write. (The retired
+  `engine_build_min` floor — the pinned bundle's build, gating
+  guild-built nodes — left with the distribution, #110: what an
+  attached engine supports is the member's own fact.)
 
 The catalog has two local side-effects on the hall itself. The
 first is the founder's doorbell (#121): a hall configured with

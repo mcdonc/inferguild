@@ -11,10 +11,10 @@
 //
 // The entries carry no bytes (#536): the ladder's hash rung is
 // gone, and an entry's declared facts — id, quant, context, and
-// price — are the whole contract. The files and artifacts fields stay on
-// the wire struct so the signed body's canonical domain does not
-// move; Load strips a populated block with a warning (#563), and
-// Validate, Sign, and Verify keep refusing it.
+// price — are the whole contract. The files, artifacts, and
+// tier_min fields stay on the wire struct so the signed body's
+// canonical domain does not move; Load strips a populated value
+// with a warning (#563), and Validate and Sign keep refusing it.
 //
 // The split of duties: the Service here loads, validates, and signs
 // the document and watches the file for the founder's edits; the
@@ -73,10 +73,11 @@ type Document struct {
 // Validate checks the curation invariants: the version exists and
 // is at least 1 (0 is welcome's no-catalog placeholder), ids are
 // unique, prices are non-negative integer groats, and every model
-// entry carries no bytes —
-// no top-level files, no artifact set (#536: the hash rung is
-// gone, the catalog's word is the whole claim, and the founder's
-// own file is the migration's hand). The reasoning budget hint
+// entry carries no bytes — no top-level files, no artifact set
+// (#536: the hash rung is gone, the catalog's word is the whole
+// claim, and the founder's own file is the migration's hand) —
+// and no populated tier_min (#577: the tier table is gone, and a
+// dead value is dead bytes). The reasoning budget hint
 // (#114), when set, fits the entry's own context. The point is the
 // same as identity's file loader: a bad catalog fails at startup,
 // loudly, not at the first node that trusts it.
@@ -123,7 +124,8 @@ func Validate(d Document) error {
 		// curation typo out — so they run as a table. A new per-entry
 		// invariant joins the list, not the branch chain.
 		for _, check := range []func(*protocol.ModelEntry) error{
-			validateNoBytes, validateRates, validateChallenge,
+			validateNoBytes, validateNoRetiredTier, validateRates,
+			validateChallenge,
 			validateMaxOutput, validateTokSCeiling,
 		} {
 			if err := check(m); err != nil {
@@ -134,9 +136,10 @@ func Validate(d Document) error {
 	return nil
 }
 
-// retiredFilesMsg and retiredArtifactsMsg name the strip for an
-// entry's retired block. One text, two hands: Validate refuses it
-// as an error, Load logs it as a warning while stripping.
+// retiredFilesMsg, retiredArtifactsMsg, and retiredTierMsg name
+// the strip for an entry's retired field or block. One text, two
+// hands: Validate refuses it as an error, Load logs it as a
+// warning while stripping.
 func retiredFilesMsg(m *protocol.ModelEntry) string {
 	return fmt.Sprintf(
 		"catalog: model %q still carries %d files — the hash rung is gone "+
@@ -155,17 +158,28 @@ func retiredArtifactsMsg(m *protocol.ModelEntry) string {
 	)
 }
 
-// stripRetiredBlocks drops the retired manifest blocks (#536) from
-// every entry, warning once per stripped block per load. The
-// proposal handlers load per request, so an unhealed old-shape
-// file warns on every request until the next write heals it. This
-// is the state file's migration hand (#563): the fields are dead,
-// nothing reads them, and a dead field does not take the hall
-// down. The strict half of the migration stays — Validate, Sign,
-// and Verify still refuse a populated block whole — so nothing
-// publishes a manifest and the daemon's refusal (#542) is
-// untouched. The file heals on the next write: the bless merge
-// and the delist both re-marshal the stripped view.
+func retiredTierMsg(m *protocol.ModelEntry) string {
+	return fmt.Sprintf(
+		"catalog: model %q still carries tier_min %q — the tier table is "+
+			"gone (#577); strip the tier_min field from the entry",
+		m.ID,
+		m.TierMin,
+	)
+}
+
+// stripRetiredBlocks drops the retired fields and blocks
+// (#536, #577) from every entry, warning once per stripped field
+// per load. The proposal handlers load per request, so an
+// unhealed old-shape file warns on every request until the next
+// write heals it. This is the state file's migration hand (#563):
+// the fields are dead, nothing reads them, and a dead field does
+// not take the hall down. The strict half of the migration stays
+// — Validate and Sign still refuse a populated value whole — so
+// nothing publishes dead bytes. The file heals on the next write:
+// the bless merge and the delist both re-marshal the stripped
+// view. tier_min strips the same way: a pre-upgrade founder file
+// carries values, and the load path serves the stripped entries
+// while the founder edits at leisure.
 func stripRetiredBlocks(d *Document, log *slog.Logger) {
 	for i := range d.Models {
 		m := &d.Models[i]
@@ -176,6 +190,10 @@ func stripRetiredBlocks(d *Document, log *slog.Logger) {
 		if len(m.Artifacts) > 0 {
 			log.Warn(retiredArtifactsMsg(m))
 			m.Artifacts = nil
+		}
+		if m.TierMin != "" {
+			log.Warn(retiredTierMsg(m))
+			m.TierMin = ""
 		}
 	}
 }
@@ -195,6 +213,21 @@ func validateNoBytes(m *protocol.ModelEntry) error {
 	}
 	if len(m.Artifacts) > 0 {
 		return errors.New(retiredArtifactsMsg(m))
+	}
+	return nil
+}
+
+// validateNoRetiredTier holds the tier retirement's mint-side half
+// (#577): the wire keeps the field empty for the canonical domain,
+// and a populated value is dead bytes — refused here so the hall
+// never signs one. Validate runs this check; the daemon-side
+// Verify deliberately does not: a populated value is inert
+// (nothing reads it), and a new daemon must keep verifying an old
+// hall's catalogs while the hall upgrades last — the
+// mixed-rollout direction files never needed.
+func validateNoRetiredTier(m *protocol.ModelEntry) error {
+	if m.TierMin != "" {
+		return errors.New(retiredTierMsg(m))
 	}
 	return nil
 }
@@ -404,7 +437,10 @@ func Sign(d Document, key ed25519.PrivateKey) (Signed, error) {
 // canonical form of exactly this version and catalog, and the body
 // must carry no manifest — an entry that still populates files or
 // artifacts is a pre-collapse catalog, refused whole whatever its
-// signature says (#536). A tampered body, a moved version, an
+// signature says (#536). A populated tier_min passes here: the
+// value is inert (#577), and this check runs on daemons that must
+// keep verifying an old hall's catalogs while the hall upgrades
+// last. A tampered body, a moved version, an
 // unsigned catalog, the wrong key, or a manifest left in the file
 // fails — the round trip Sign → Verify is what this issue pins;
 // the daemon's verify-before-load lands the same check on the
