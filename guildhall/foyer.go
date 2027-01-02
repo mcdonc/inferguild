@@ -16,7 +16,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
-	"github.com/mcdonc/inferguild/internal/release"
 	"github.com/mcdonc/inferguild/internal/web"
 )
 
@@ -24,7 +23,6 @@ func foyerSurfaceOf(
 	h *hub.Hub,
 	cat *catalog.Service,
 	base, name string,
-	rel *release.Channel,
 	inviteLookup func(context.Context, string) (foyer.InviteView, error),
 	signup func(context.Context, string, string) (foyer.SignupGrant, error),
 ) *foyer.Surface {
@@ -33,7 +31,6 @@ func foyerSurfaceOf(
 		Catalog:      cat,
 		Origin:       base,
 		Name:         name,
-		Releases:     rel != nil,
 		InviteLookup: inviteLookup,
 		Signup:       signup,
 	}

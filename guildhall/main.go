@@ -33,8 +33,9 @@
 // coverage, no signature; the set's provenance lives in its source
 // (a Nix closure or the operator's staging) — and served at stable
 // URLs (/release/<file> and /release/manifest.json), with an index
-// page at /release/ listing the set (#464) — the recipe
-// pointer beside them (#148). guild.sh is retired (#242): the
+// page at /release/ listing the set (#464). The agent recipe left
+// this route (#596): /guild-recipe is a permanent redirect to the
+// docs page now. guild.sh is retired (#242): the
 // binary the member runs `guild attach` from is the installer.
 // #90 adds the challenge
 // rung's guildhall half (PROTOCOL.md §9): --challenges names the
@@ -86,6 +87,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/relay"
@@ -411,17 +413,14 @@ func runServer(cfg serverCfg) int {
 	// rides the member tokens. The confirm page mounts with the
 	// ledger alone (a public page, no auth): the attestation behind
 	// the mint's mail. The signup page (#120) mounts with the
-	// mint: the form beside the rules, the key shown once. The
-	// recipe pointer in the invite mail rides the release channel
-	// (#482): a hall with no channel serves no recipe, and its
-	// mail carries no pointer.
-	isurf := inviteWiringOf(cfg, memberTokens, led, base, rel, log, ms)
+	// mint: the form beside the rules, the key shown once.
+	isurf := inviteWiringOf(cfg, memberTokens, led, base, log, ms)
 
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	prefix := linkMountPrefix(base, log)
 	mountFoyerSurface(mux,
-		foyerSurfaceOf(h, cat, base, cfg.guildName, rel, inviteLookup,
+		foyerSurfaceOf(h, cat, base, cfg.guildName, inviteLookup,
 			signupOf(isurf)),
 		prefix)
 	mux.Handle("/v1/chat/completions", r.Handler())
@@ -534,6 +533,18 @@ func mountReleaseChannel(
 	mux *http.ServeMux,
 	rel *release.Channel,
 ) {
+	// The agent recipe (#148, #596): the canonical intake
+	// walkthrough lives on the docs site now, so the route is a
+	// permanent redirect to the docs page — an old invite mail's
+	// pointer keeps working, and no second recipe copy drifts. The
+	// redirect mounts with or without a release channel: it carries
+	// no bytes of the set.
+	mux.Handle("/guild-recipe",
+		release.OldRouteHandler("/guild-recipe", invite.RecipeURL))
+	// The #157 rename's old recipe name: a permanent redirect to
+	// the same docs page, so a pre-rename mail link keeps working.
+	mux.Handle("/beadle-recipe",
+		release.OldRouteHandler("/beadle-recipe", invite.RecipeURL))
 	if rel == nil {
 		return
 	}
@@ -544,16 +555,6 @@ func mountReleaseChannel(
 	// artifacts themselves.
 	mux.Handle("/release", rel.IndexHandler())
 	mux.Handle("/release/", rel.IndexHandler())
-	// The agent recipe (#148): the canonical intake walkthrough,
-	// versioned with the guild this channel serves — the invite
-	// mail carries the pointer, never the recipe.
-	mux.Handle("/guild-recipe", rel.RecipeHandler())
-	// The #157 rename's old recipe name: a permanent redirect, so a
-	// pre-rename mail link keeps working. The literal is the old
-	// name on purpose — the from-path keeps the retired word so old
-	// links land on the new artifact.
-	mux.Handle("/beadle-recipe",
-		release.OldRouteHandler("/beadle-recipe", "/guild-recipe"))
 }
 
 func mountAccountSurface(

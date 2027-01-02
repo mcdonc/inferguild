@@ -439,7 +439,7 @@ func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 			"release channel: an index at /release/ and /release/<file> at "+
 			"stable URLs. "+
 			"Integrity is checksum coverage at boot — the set's provenance "+
-			"lives in wherever it came from (a Nix closure, or your staging)",
+			"lives in wherever it came from (your staging)",
 	)
 	o.rate = fs.Int64(
 		"rate",

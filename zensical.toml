@@ -29,6 +29,7 @@ nav = [
   { "Using the API" = "using-the-api.md" },
   { "Checking your balance" = "checking-your-balance.md" },
   { "Sharing your GPU" = "sharing-your-gpu.md" },
+  { "The agent recipe" = "recipe.md" },
   { "Credit rules" = "credit-rules.md" },
   { "Choosing a model" = "choosing-a-model.md" },
   { "The foyer" = "the-foyer.md" },

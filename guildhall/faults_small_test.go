@@ -752,7 +752,7 @@ func TestFoyerMountsSignupAndInvitePages(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := foyerSurfaceOf(hub.New(hub.Config{}), nil,
-		"http://hall.example/link", "testguild", nil,
+		"http://hall.example/link", "testguild",
 		inviteLookupOf(led, discardLogger()), signupOf(isurf))
 	mux := http.NewServeMux()
 	mountFoyerSurface(mux, f, "/link")

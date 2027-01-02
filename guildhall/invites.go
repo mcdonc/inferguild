@@ -25,7 +25,6 @@ import (
 	"github.com/mcdonc/inferguild/internal/mail"
 	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/internal/membertoken"
-	"github.com/mcdonc/inferguild/internal/release"
 	"github.com/spf13/pflag"
 )
 
@@ -175,7 +174,6 @@ func inviteWiringOf(
 	memberTokens membertoken.Store,
 	led *ledger.Store,
 	base string,
-	rel *release.Channel,
 	log *slog.Logger,
 	senders *mailSenders,
 ) *inviteSurface {
@@ -206,7 +204,7 @@ func inviteWiringOf(
 		memberTokens: memberTokens, led: led, base: base, guild: cfg.guildName,
 		limits: cfg.inv.limits(), founder: cfg.inv.founder,
 		sender: senderOf(&cfg.inv), mailOff: mailOff, log: log,
-		floorDefault: cfg.floor, senders: senders, releases: rel != nil,
+		floorDefault: cfg.floor, senders: senders,
 		cosign: cosignMailOf(
 			cfg.notify, cfg.inv.smtpAddr, cfg.guildName, log, senders,
 		),
@@ -308,11 +306,6 @@ type inviteSurface struct {
 	mailOff string
 	log     *slog.Logger
 
-	// releases is the release channel's presence (#482): the
-	// invite mail's recipe pointer rides it. A hall with no
-	// channel serves no /guild-recipe — mountReleaseChannel
-	// mounts nothing — so its mail carries no pointer.
-	releases bool
 	// floorDefault is the assembly's floor for members without a
 	// floors row — the number standing is judged against.
 	floorDefault int64
@@ -632,8 +625,7 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 	}
 	subject, body := invite.Mail(
 		s.guild, inv.Invitee, inv.Sponsor, inv.Cosigner, inv.Reason,
-		s.signupURL(inv.Code), s.recipeURL(),
-		expiresOf(inv),
+		s.signupURL(inv.Code), expiresOf(inv),
 	)
 	// The send rides its own goroutine and outlives the request;
 	// the senders' context bounds it, so the shutdown's cancel
@@ -659,17 +651,6 @@ func (s *inviteSurface) deliver(inv *ledger.Invitation) {
 
 func (s *inviteSurface) signupURL(code string) string {
 	return strings.TrimRight(s.base, "/") + "/signup/" + code
-}
-
-// recipeURL is the pointer the invite mail carries to the hall's
-// agent recipe (#482). A hall with no release channel serves no
-// recipe, so its mail omits the pointer — the joined page hides
-// the URL in the same case.
-func (s *inviteSurface) recipeURL() string {
-	if !s.releases {
-		return ""
-	}
-	return strings.TrimRight(s.base, "/") + "/guild-recipe"
 }
 
 func (s *inviteSurface) badgesOf(

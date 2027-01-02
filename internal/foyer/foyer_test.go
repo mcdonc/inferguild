@@ -230,11 +230,10 @@ func testAd(state string) *protocol.Capacity {
 func TestFrontDoorRendersTheGuild(t *testing.T) {
 	cat := fixtureCatalog(t)
 	f := &foyer.Surface{
-		Hub:      hub.New(hub.Config{}),
-		Catalog:  cat,
-		Origin:   "https://hall.example",
-		Name:     "Long<hall>&Co",
-		Releases: true,
+		Hub:     hub.New(hub.Config{}),
+		Catalog: cat,
+		Origin:  "https://hall.example",
+		Name:    "Long<hall>&Co",
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /{$}", f.FrontHandler())

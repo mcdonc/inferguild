@@ -268,26 +268,3 @@ func TestHandlerUnreadableArtifact(t *testing.T) {
 		t.Errorf("status = %d", sc)
 	}
 }
-
-// TestRecipeHandlerRefusesPost: the recipe is a read; a POST gets
-// the method refusal.
-func TestRecipeHandlerRefusesPost(t *testing.T) {
-	f := stageSet(t, nil)
-	ch, err := openWith(t, f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := serve(t, ch)
-	req, err := http.NewRequest("POST", srv.URL+"/guild-recipe", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("status = %d", resp.StatusCode)
-	}
-}

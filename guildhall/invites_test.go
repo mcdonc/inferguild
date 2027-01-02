@@ -313,7 +313,7 @@ func TestMailOffHints(t *testing.T) {
 	log := bufferLogger(&sink)
 	base := serverCfg{inv: inviteCfg{smtpAddr: "r:25"}}
 	if s := inviteWiringOf(
-		base, memberTokens, led, "http://127.0.0.1:1", nil, log,
+		base, memberTokens, led, "http://127.0.0.1:1", log,
 		newMailSenders(log),
 	); s == nil {
 		t.Fatal("the surface did not wire")
@@ -332,7 +332,7 @@ func TestMailOffHints(t *testing.T) {
 	on.notify = notifyCfg{email: "founder@g.example"}
 	var sink2 lockedBuffer
 	inviteWiringOf(
-		on, memberTokens, led, "http://127.0.0.1:1", nil,
+		on, memberTokens, led, "http://127.0.0.1:1",
 		bufferLogger(&sink2), newMailSenders(bufferLogger(&sink2)),
 	)
 	if !strings.Contains(sink2.String(), "founder notices") {
@@ -340,7 +340,7 @@ func TestMailOffHints(t *testing.T) {
 	}
 
 	s := inviteWiringOf(
-		base, memberTokens, led, "http://127.0.0.1:1", nil,
+		base, memberTokens, led, "http://127.0.0.1:1",
 		discardLogger(), newMailSenders(discardLogger()),
 	)
 	if s.mailOff != "--smtp-from" {
@@ -348,7 +348,7 @@ func TestMailOffHints(t *testing.T) {
 	}
 	bare := serverCfg{}
 	s2 := inviteWiringOf(
-		bare, memberTokens, led, "http://127.0.0.1:1", nil,
+		bare, memberTokens, led, "http://127.0.0.1:1",
 		discardLogger(), newMailSenders(discardLogger()),
 	)
 	if s2.mailOff != "--smtp-addr" {

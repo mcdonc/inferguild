@@ -147,15 +147,11 @@ func inviteMux(
 		keyBy[m] = k
 	}
 	waitTenureGate(t, led, limits, members...)
-	// releases: true models the hall with a release set — the one
-	// whose invite mail carries the recipe pointer (#482). The
-	// channel-less hall's mail is pinned separately, in
-	// TestInviteMailNoReleaseChannel.
 	isurf := &inviteSurface{
 		memberTokens: memberTokens, led: led, base: "http://hall.example",
 		guild: "Longhall", limits: limits, founder: founder,
 		sender: sender, log: log, floorDefault: -100,
-		senders: newMailSenders(log), releases: true, cosign: cosign,
+		senders: newMailSenders(log), cosign: cosign,
 	}
 	mux := http.NewServeMux()
 	mountInvitationRoutes(mux, isurf)

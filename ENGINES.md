@@ -309,38 +309,26 @@ so no runner builds one (#110).
 
 ## The release channel
 
-The guildhall's `--release-dir` serves the release set: one `guild`
-and one `guildhall` tarball per platform (#418), `guild.version`,
-the pinned public half, and the SHA256SUMS checksum index. The
-platforms are linux amd64/arm64, darwin arm64 (#107), and windows
-amd64/arm64 (#418). The installer downloads the artifacts and
-verifies the checksums before installing anything. The channel
-reads its dir and never writes one. A Nix store path therefore
-serves as well as a mutable directory.
+The release set is built by CI and attached to the GitHub
+releases: one `guild` and one `guildhall` tarball per platform
+(#418), `guild.version`, the pinned public half, and the
+SHA256SUMS checksum index. The platforms are linux amd64/arm64,
+darwin arm64 (#107), and windows amd64/arm64 (#418). Members
+download from the releases and verify the checksums before
+installing anything (#596).
 
-On NixOS the set is built, not staged (#168). The flake's
-`releaseSet` output builds guild and guildhall for every served
-platform from the same source as the daemon, tars them, stamps the
-version, and writes the checksums. A guildhall host points
-`releaseDir` at that store path:
-
-```nix
-services.guildhall.releaseDir =
-  "${inputs.inferguild.packages.x86_64-linux.releaseSet}";
-```
-
-The set moves with the daemon through one `flake.lock` pin. A lock
-bump updates both at once. A format change can therefore never
-crash-loop a host on a stale staged dir, and no human stages
-anything after a rebuild. The boot check stays: every artifact
+The guildhall can also serve a staged dir: `--release-dir` names
+it, and the hall verifies the whole set at boot — every artifact
 must match its checksum, and the dir must hold nothing unlisted.
-There is no signature to verify. The set's provenance is the lock
-pin itself.
+The channel reads its dir and never writes one. A Nix store path
+therefore serves as well as a mutable directory. Member binary downloads no longer come through this channel. It
+still serves the catalog trust root that `guild attach` pins from
+the hall's `/release/` route, and the binaries that members on
+older pages still fetch from the hall. The NixOS module's
+`releaseDir` option is the same flag.
 
-Guildhalls not run on NixOS keep a hand-staged directory, whose
-provenance is the operator's own staging. Upgrading from a
-pre-#170 set means deleting the old `SHA256SUMS.sig`: the channel
-now refuses any file it does not know.
+Upgrading from a pre-#170 set means deleting the old
+`SHA256SUMS.sig`: the channel refuses any file it does not know.
 
 ## What this is not yet
 

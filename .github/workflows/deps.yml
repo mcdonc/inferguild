@@ -211,7 +211,7 @@ jobs:
         if: steps.changed.outputs.changed == 'true'
         run: |
           set -euo pipefail
-          if nix build .#guild .#guildhall .#releaseSet \
+          if nix build .#guild .#guildhall \
             >/tmp/vendorhash.log 2>&1; then
             echo "the module set did not move; vendorHash stands"
             exit 0
@@ -224,8 +224,8 @@ jobs:
             exit 1
           fi
           sed -i "s|vendorHash = \"sha256-[^\"]*\"|vendorHash = \"$newhash\"|" \
-            nix/guild.nix nix/guildhall.nix nix/release-set.nix
-          nix build .#guild .#guildhall .#releaseSet
+            nix/guild.nix nix/guildhall.nix
+          nix build .#guild .#guildhall
           echo "vendorHash pinned to $newhash"
 
       # The flake.lock half of ci.yml's flake job: the packages
@@ -265,7 +265,7 @@ jobs:
             done
             [ "$found" = "1" ]
           }
-          if ! nix build --keep-failed .#guildhall .#guild .#releaseSet; then
+          if ! nix build --keep-failed .#guildhall .#guild; then
             if dump_logs ""; then
               echo "dumped the kept build logs"
             elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null && dump_logs sudo; then

@@ -388,15 +388,17 @@ in
       type = lib.types.nullOr lib.types.path;
       default = null;
       description = ''
-        The staged release dir (#54, #168, #418): guild and
+        The staged release dir (#54, #418): guild and
         guildhall bundles per platform, the version stamp, the
         checksum index, the pinned public key. Serves
         /release/&#60;file&#62;. The index page at /release/ lists the
         set.
         A Nix store path works because the channel is read-only.
-        The flake's `releaseSet` output is the no-staging shape:
-        the set builds from the same pin as the daemon, and a lock
-        bump moves both together.
+        Member binary downloads come from the GitHub releases
+        (#596), not this channel. The dir still serves the catalog
+        trust root that guild attach pins from the hall's /release/
+        route, and the binaries that members on older pages still
+        fetch from the hall.
       '';
     };
 

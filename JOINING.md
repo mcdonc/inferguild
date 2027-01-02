@@ -76,8 +76,8 @@ file.
 Your apps get their own credential: an **API key**. The keys come
 from the `guild` binary, so fetch it first if you do not have it.
 Section 4 below has the download with its checksum check, and the
-agent recipe at `https://<your guildhall>/guild-recipe` walks it
-end to end. With the binary in hand, mint one
+[agent recipe](https://mcdonc.github.io/inferguild/recipe/)
+walks it end to end. With the binary in hand, mint one
 key per app, with your member token:
 
 ```
@@ -227,9 +227,9 @@ goos=$(uname -s | tr '[:upper:]' '[:lower:]')
 case $(uname -m) in \
   x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
 mkdir -p /tmp/inferguild-setup && cd /tmp/inferguild-setup
-curl -fsSL https://guildhall.example/release/guild-$goos-$goarch.tar.gz \
+curl -fsSL https://github.com/mcdonc/inferguild/releases/latest/download/guild-$goos-$goarch.tar.gz \
   -o guild-$goos-$goarch.tar.gz
-curl -fsSL https://guildhall.example/release/SHA256SUMS -o SHA256SUMS
+curl -fsSL https://github.com/mcdonc/inferguild/releases/latest/download/SHA256SUMS -o SHA256SUMS
 sum="sha256sum -c -"
 command -v sha256sum >/dev/null 2>&1 || sum="shasum -a 256 -c -"
 if grep "guild-$goos-$goarch.tar.gz$" SHA256SUMS | $sum; then
@@ -253,8 +253,8 @@ Windows tarball holds `guild.exe`, and an ARM machine swaps every
 `amd64` for `arm64`:
 
 ```powershell
-curl.exe -fsSL https://guildhall.example/release/guild-windows-amd64.tar.gz -o guild-windows-amd64.tar.gz
-curl.exe -fsSL https://guildhall.example/release/SHA256SUMS -o SHA256SUMS
+curl.exe -fsSL https://github.com/mcdonc/inferguild/releases/latest/download/guild-windows-amd64.tar.gz -o guild-windows-amd64.tar.gz
+curl.exe -fsSL https://github.com/mcdonc/inferguild/releases/latest/download/SHA256SUMS -o SHA256SUMS
 $sum = (Get-FileHash guild-windows-amd64.tar.gz -Algorithm SHA256).Hash.ToLower()
 $m = Select-String -Path SHA256SUMS -Pattern 'guild-windows-amd64\.tar\.gz$'
 $want = ""
@@ -316,8 +316,8 @@ builds.)
   the quant you are serving and the context window, plus — where
   you know them — the parameter count and the serving box's gpu. A
   locked appliance box states the box's gpu in the same attach.
-  The daemon's setup verbs collect them — see the agent recipe at
-  `https://<your guildhall>/guild-recipe`.
+  The daemon's setup verbs collect them — see the
+  [agent recipe](https://mcdonc.github.io/inferguild/recipe/).
   The daemon drafts the catalog entry from the facts and sends it
   to the club. Nobody asks you for a file hash in chat; nobody
   types your model's numbers by hand.
@@ -355,83 +355,19 @@ builds.)
 
 ### The agent recipe — or, do it by hand
 
-The agent recipe lives at one canonical place:
-`https://<your guildhall>/guild-recipe`. The recipe is versioned
-with the guild it installs. The invite mail carries a pointer to
-that URL, never the recipe itself, so the steps age with the
-software. Accept the invitation, then point your coding agent at
-the recipe and follow it end to end.
-
-The recipe in short: fetch the binary, probe the engine, attach
-with the declared facts (id, quant, context, and where known the
+The agent recipe is a docs page:
+https://mcdonc.github.io/inferguild/recipe/. It walks the whole
+attach: fetch the binary, probe the engine, attach with the
+declared facts (id, quant, context, and where known the
 parameter count and the serving box's gpu). A remote engine box
 declares the gpu in the same attach. Each verb prints JSON and
 exits nonzero on failure. A wrong fact fails at intake, not days
 later. The verbs run as the user who will run the daemon. That
 user owns the state dir, and nothing needs sudo.
 
-1. **Fetch the binary** — no install yet. The setup verbs live in
-   the guild binary, and `guild attach` demands the facts they
-   discover, so run the verbs from a temp copy first:
-
-       goos=$(uname -s | tr '[:upper:]' '[:lower:]')
-       case $(uname -m) in \
-         x86_64) goarch=amd64 ;; aarch64|arm64) goarch=arm64 ;; esac
-       mkdir -p /tmp/inferguild-setup
-       curl -fsSL https://<your guildhall>/release/guild-$goos-$goarch.tar.gz \
-         | tar -xz -C /tmp/inferguild-setup
-
-   An Intel Mac stops here: the club serves Apple Silicon, Linux
-   amd64/arm64, and Windows amd64/arm64. Nothing was installed.
-2. **Probe** asks the engine what it serves:
-   `/tmp/inferguild-setup/guild setup probe --engine-url …`. The
-   ids arrive with a context hint where the engine states one.
-   When the URL refuses on loopback, probe scans the common engine
-   ports (8000, 8080, 8081, 11434, 1234) and reports the one that
-   answers.
-3. **Attach** with the declared facts:
-   `guild attach --engine-url http://127.0.0.1:8000 --model <id>
-   --quant <q> --context <n> --hall <guildhall>`. Context is the
-   one fact that derives: omit `--context` and attach reads
-   `max_model_len` from the engine's model list where the engine
-   states one.
-   Add `--params <millions>` when you know the model's parameter
-   count.
-   The member token is read from `$GUILD_TOKEN`, the
-   config's token or tokenfile, or a pipe; the config is written
-   and the machine's identity minted through the same validators
-   the daemon boots with. Idempotent; a re-run is safe, and an
-   existing config's models are kept. One model per run — a
-   machine serving several runs it again per model. Each run's
-   `--engine-url` names the engine that serves that model. A URL
-   that differs from the config's shared URL becomes the model's
-   own. The other models keep the URLs they have. One machine can
-   serve models from several engine processes this way. The node
-   carries one engine label in its advertisement, so the processes
-   should run the same engine software. A model the catalog does
-   not carry yet is drafted and sent to the founder automatically.
-   Name quant and context; `--params` and the gpu declaration join
-   them when known.
-
-When the engine runs on another machine — a locked box (an
-Olares One) serving an OpenAI-compatible endpoint — run the
-daemon on any machine that can reach the box, point
-`--engine-url` at it, and declare the serving box's gpu:
-
-    guild attach --engine-url http://box.local:8080 \
-      --model <id> --quant <q> --context <n> \
-      --gpu-name "Radeon 780M" --gpu-backend vulkan \
-      --gpu-memory-model unified \
-      --hall <guildhall>
-
-The gpu flags state the serving box's hardware. The daemon
-cannot see the box, and left alone it would label your node
-with the machine the daemon runs on. The memory model is
-`discrete` or `unified`. Add `--gpu-vram` when you know the
-box's VRAM. Give the box's address without `/v1`. The model
-then serves on the declared rung: the catalog's word is the
-whole claim, and the draft the founder sees carries the
-declared facts and no files.
+The invite mail carries a pointer to that page. Accept the
+invitation, then point your coding agent at the recipe and follow
+it end to end. The same steps work typed by hand.
 
 ### Either way
 

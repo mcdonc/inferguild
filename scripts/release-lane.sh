@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # release lane — the release channel's end-to-end story against the
 # real binaries (issue #54, attach-only since #110): a release set
-# staged the way the Nix release-set build stages it (tarballs,
-# version stamp, pinned key, checksums), the guildhall serving it
-# from --release-dir, the set fetched and verified the way a bare
+# staged the way the release workflow stages it (tarballs, version
+# stamp, pinned key, checksums), the guildhall serving it from
+# --release-dir, the set fetched and verified the way a bare
 # machine does, `guild attach` minting the identity against it and
 # pinning the trust root from the same channel (#252), and the
-# daemon dialing on the bare serve line — the unit's own ExecStart
-# line, run directly with the test root prefixed (#242: guild.sh is
-# retired; the binary the member runs attach from is the installer).
+# daemon dialing on the bare serve line — the unit's own ExecStart line, run directly with the test root
+# prefixed (#242: guild.sh is retired; the binary the member runs
+# attach from is the installer).
 #
 # Pinned here: every served artifact matches the SHA256SUMS (fetch,
 # then sha256sum -c), a guildhall refuses to boot on a tampered
-# dir, and the manifest advertises the staged daemon set. The set
-# is serving nodes only — there is no engine bundle to stage or
-# install (#110).
+# dir, the manifest advertises the staged daemon set, /guild-recipe
+# 301s to the docs recipe page, and the docs' fetch fences run
+# against the served set (#596). The set is serving nodes
+# only — there is no engine bundle to stage or install (#110).
 #
 # Requires the devenv shell: the Go toolchain is nix-provisioned.
 set -euo pipefail
@@ -118,22 +119,29 @@ sleep 1
 kill -0 "$gh2" 2>/dev/null && fail "the guildhall booted on a tampered dir"
 grep -q "sha256 mismatch" "$tmp/tampered.log" || fail "the tampered boot did not name the mismatch: $(cat "$tmp/tampered.log")"
 
+echo "release-lane: the recipe left the hall — /guild-recipe 301s to the docs page (#596)" >&2
+sc=$(curl -s -o /dev/null -w '%{http_code}' "http://$addr/guild-recipe")
+[ "$sc" = "301" ] || fail "the recipe route answered $sc, want the 301"
+loc=$(curl -s -o /dev/null -w '%{redirect_url}' "http://$addr/guild-recipe")
+[ "$loc" = "https://mcdonc.github.io/inferguild/recipe/" ] \
+  || fail "the recipe route points at $loc, want the docs recipe page"
+
 echo "release-lane: the recipe's own fetch step runs as written (pass and tamper)" >&2
-# Render the recipe the hall serves, cut out step 1's indented
-# block, substitute the lane's hall for the placeholder, and run
-# it with sh exactly as a member's agent would — then again
-# against a tampered tarball, where it must refuse and extract
-# nothing. This is the execution pin the substring tests cannot
-# be (#243 round 4: the round-3 blocker shipped because nothing
-# ran the shell). The capture stops at any heading (`^#`, not
-# `^## [0-9]`): step 1 carries a Windows subsection with a
+# The recipe is a docs page now (#596): cut out step 1's indented
+# block from docs/recipe.md, substitute the lane's hall for the
+# GitHub release base — the hall serves the same asset names under
+# /release — and run it with sh exactly as a member's agent would,
+# then again against a tampered tarball, where it must refuse and
+# extract nothing. This is the execution pin the substring tests
+# cannot be (#243 round 4: the round-3 blocker shipped because
+# nothing ran the shell). The capture stops at any heading (`^#`,
+# not `^## [0-9]`): step 1 carries a Windows subsection with a
 # PowerShell block the lane's sh cannot run.
-curl -fsSL "http://$addr/guild-recipe" -o "$tmp/recipe.md"   || fail "the hall serves no recipe"
 awk '/^## 1\./{on=1;next} /^#/{on=0} on && /^    /{sub(/^    /,""); print}' \
-  "$tmp/recipe.md" > "$tmp/step1.sh"
+  docs/recipe.md > "$tmp/step1.sh"
 grep -q "sha256sum" "$tmp/step1.sh" \
   || fail "step 1's block lost its checksum step: $(cat "$tmp/step1.sh")"
-sed -i "s|<guildhall>|http://$addr|g" "$tmp/step1.sh"
+sed -i "s|https://github.com/mcdonc/inferguild/releases/latest/download|http://$addr/release|g" "$tmp/step1.sh"
 rm -rf /tmp/inferguild-setup
 sh "$tmp/step1.sh" || fail "the recipe's fetch step failed on a good set: $(cat "$tmp/step1.sh")"
 test -x /tmp/inferguild-setup/guild \
@@ -163,7 +171,7 @@ awk '/^```/{if(f&&buf~/SHA256SUMS/&&!done){printf "%s",buf; done=1} f=!f; buf=""
   JOINING.md > "$tmp/joining-block.sh"
 grep -q "sha256sum" "$tmp/joining-block.sh" \
   || fail "JOINING's block lost its checksum step"
-sed -i -e "s|https://guildhall.example|http://$addr|g" \
+sed -i -e "s|https://github.com/mcdonc/inferguild/releases/latest/download|http://$addr/release|g" \
   -e "/guild attach/,/--hall/d" "$tmp/joining-block.sh"
 rm -rf /tmp/inferguild-setup
 sh "$tmp/joining-block.sh" \
@@ -204,9 +212,9 @@ echo "release-lane: docs/getting-an-invite.md's fences run as written (#404)" >&
 # the lane is the only thing that holds the docs copy to it.
 awk '/^```/{if(f&&buf~/tar -xz guild/&&!done){printf "%s",buf; done=1} f=!f; buf=""; next} f{buf=buf $0 "\n"}' \
   docs/getting-an-invite.md > "$tmp/docs-oneliner"
-grep -q "release/guild-" "$tmp/docs-oneliner" \
+grep -q "releases/latest/download/guild-" "$tmp/docs-oneliner" \
   || fail "the docs one-liner lost its fetch: $(cat "$tmp/docs-oneliner")"
-sed "s|https://guildhall.example|http://$addr|g" "$tmp/docs-oneliner" \
+sed "s|https://github.com/mcdonc/inferguild/releases/latest/download|http://$addr/release|g" "$tmp/docs-oneliner" \
   > "$tmp/docs-oneliner-run.sh"
 dod="$tmp/docs-one-dir"; rm -rf "$dod"; mkdir -p "$dod"
 ( cd "$dod" && sh "$tmp/docs-oneliner-run.sh" ) \
@@ -218,8 +226,7 @@ test -x "$dod/guild" \
 # form POST answers with the outcome page, and the line is pulled
 # from its <pre>. The template stamps the shell metacharacters
 # with HTML entities, so the extraction unescapes them before the
-# char-for-char diff against the docs one-liner (origin
-# substituted).
+# char-for-char diff against the docs one-liner.
 demo_mtok=$("$tmp/guildhall" token issue --member demo --ledger "$tmp/ledger.db")
 GUILD_TOKEN="$demo_mtok" "$tmp/daemon" invite draft \
   --to cy@example.com --name cy --reason "release-channel lane" \
@@ -236,9 +243,9 @@ sed 's/<[^>]*>//g' <<<"$joined" \
         -e 's/&#34;/"/g' -e 's/&amp;/\&/g' \
   > "$tmp/served-oneliner" \
   || fail "the joined page serves no fetch line"
-sed "s|http://$addr|https://guildhall.example|" "$tmp/served-oneliner" \
-  > "$tmp/served-oneliner-docs"
-diff -u "$tmp/served-oneliner-docs" "$tmp/docs-oneliner" \
+# The served line and the docs one-liner carry the same GitHub
+# release base now (#596): the diff is direct, no substitution.
+diff -u "$tmp/served-oneliner" "$tmp/docs-oneliner" \
   || fail "the docs one-liner and the served line drifted"
 
 # First fence only: the Windows fence below also mentions the
@@ -247,7 +254,7 @@ awk '/^```/{if(f&&buf~/SHA256SUMS/&&!done){printf "%s",buf; done=1} f=!f; buf=""
   docs/getting-an-invite.md > "$tmp/docs-block.sh"
 grep -q "sha256sum" "$tmp/docs-block.sh" \
   || fail "the docs fence lost its checksum step"
-sed -i "s|https://guildhall.example|http://$addr|g" "$tmp/docs-block.sh"
+sed -i "s|https://github.com/mcdonc/inferguild/releases/latest/download|http://$addr/release|g" "$tmp/docs-block.sh"
 dod2="$tmp/docs-block-dir"; rm -rf "$dod2"; mkdir -p "$dod2"
 ( cd "$dod2" && sh "$tmp/docs-block.sh" ) \
   || fail "the docs fence failed on a good set: $(cat "$tmp/docs-block.sh")"

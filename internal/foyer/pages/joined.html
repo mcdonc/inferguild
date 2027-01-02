@@ -18,18 +18,12 @@ carries one.</p>
 <h2>use the guild</h2>
 <p>the token is your account: the member commands read it.
 You do not need a machine with a graphics card to use the guild.</p>
-{{if .Fetch}}
 <p>The keys come from the guild binary. Fetch it:</p>
 <pre>{{.Fetch}}</pre>
 <p>Then <code>guild issue --label myapp</code> mints a key for that
 app. Each app gets its own key. The command reads your member token
 from the config you saved or from a prompt. It prints the key once.
 Apps never get the member token.</p>
-{{else}}
-<p>The hall serves no guild binary — ask the founder for one. The keys
-come from <code>guild issue</code>, which reads your member token and
-prints an API key per app.</p>
-{{end}}
 <p>Point any OpenAI-compatible app at
 {{if .Origin}}<code>{{.Origin}}/v1</code>{{else}}the hall's
 <code>/v1</code>{{end}} with your API key.</p>
@@ -49,7 +43,6 @@ above. The address is remembered, so you log in once.</li>
 </ol>
 <h2>share a GPU (optional)</h2>
 <p>Have a machine with a graphics card? Share it, if you like.</p>
-{{if .Attach}}
 <p>Use the guild binary you fetched to attach the machine. The
 member token comes from the guild config you saved. Fill in the
 model facts: the id, the quant, and the context window. Add
@@ -69,12 +62,9 @@ prints.</p>
 model needs the founder's approval. Your daemon sends the
 declared facts as a draft to the hall. The founder blesses it.
 You get a mail, and your node starts serving on its own.</p>
-<p>Or let your agent do it. Point it at the hall's agent recipe:</p>
-<pre>{{.Origin}}/guild-recipe</pre>
+<p>Or let your agent do it. Point it at the agent recipe:</p>
+<pre>https://mcdonc.github.io/inferguild/recipe/</pre>
 <p>The recipe walks the attach. It names the service that keeps the
 daemon serving across reboots: systemd, launchd, or whatever your
 machine uses.</p>
-{{else}}
-<p>Ask the founder for the install command.</p>
-{{end}}
 {{end}}

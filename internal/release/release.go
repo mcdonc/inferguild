@@ -5,21 +5,26 @@
 // serves at the bare /release. Attach-only (#110): the set is
 // serving binaries; no engine bundles exist.
 //
+// Member binary downloads do not ride this channel (#596): they
+// come from the GitHub release, the same set CI attaches there. The
+// channel stays alive for the catalog trust root `guild attach`
+// pins from the hall's /release/ route, and for members on older
+// pages that still fetch the binaries from the hall.
+//
 // The integrity rule is boot-time and total: Open verifies the whole
 // directory before the guildhall serves a byte of it. Every listed
 // artifact must hash exactly against the staged SHA256SUMS, the
 // directory must hold nothing unlisted, and the set must carry a
 // guild version stamp. A guildhall that cannot prove its release set
 // coherent does not boot the channel. There is no signature: the set
-// comes from a trust root bigger than this channel — a Nix closure
-// pinned by narHash (issue #168), or the operator's own staging —
-// and the checksums keep honest what that root already vouches for.
-// (Members verify their downloads against the same sums on their
-// side; the guildhall's boot check is coherence, not a trust
-// anchor.)
+// comes from a trust root bigger than this channel — the
+// operator's own staging — and the checksums keep honest what that
+// root already vouches for. (Members verify their downloads against
+// the same sums on their side; the guildhall's boot check is
+// coherence, not a trust anchor.)
 //
 // The set itself is CI's product (the release workflow builds it) or
-// a Nix release-set build. This package never signs, never writes:
+// a hand-staged dir. This package never signs, never writes:
 // it reads a directory and serves it.
 package release
 
