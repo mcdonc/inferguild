@@ -980,6 +980,18 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>The founder governance acts moved to the guild command (#580):
+  <code>guild member elevate</code>, <code>guild member opt-out</code>, <code>guild member opt-in</code>, <code>guild member draw-cap</code>, and <code>guild gift</code>. The hall
+  answers them on five founding-cohort-gated routes —
+  <code>POST /members/{name}/elevate</code>, <code>POST /members/{name}/opt-out</code>,
+  <code>POST /members/{name}/opt-in</code>, <code>POST /members/{name}/draw-cap</code>,
+  and <code>POST /gift</code> — each reusing the founder gate and calling the
+  same ledger method the one-shot called, so the assembly's reason
+  lands in <code>member_events</code> verbatim. The five now require the hall
+  to be up; the story for a decision made while it is down is to
+  bring it up first.</p>
+</li>
+<li>
 <p>The joined page links the docs (#575): the welcome page after an
   invite is accepted carries a link to the published docs near the
   top, above the member token. The URL is the same fixed address the
@@ -1061,6 +1073,11 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
+<li>
+<p><code>guild gift</code> no longer takes <code>--floor</code> (#580): the hall's own
+  <code>--floor</code> gates the giver, the same number the daemon enforces.
+  An override on the call could only disagree with the daemon.</p>
+</li>
 <li>
 <p>The performance-tier system is gone (#577): the t1-t5 tier
   table no longer prices, admits, or bands models. A blessed
@@ -1162,10 +1179,19 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h3>
 <ul>
-<li>The login page's explanatory paragraphs (#503). The page shows
+<li>
+<p>The <code>guildhall</code> one-shots for the five governance acts (#580):
+  <code>member elevate</code>, <code>member opt-out</code>, <code>member opt-in</code>, <code>member draw-cap</code>, and <code>gift</code>. One way to do each act. <code>member disable</code>
+  and <code>token issue</code> stay local by decision: the disable sweep is
+  credential surgery that keeps working with the hall down, and an
+  API that needs a token cannot mint the first token.</p>
+</li>
+<li>
+<p>The login page's explanatory paragraphs (#503). The page shows
   the header, the member token field, and the log in button. The
   session and cookie rules the paragraphs carried stay in
-  <code>docs/rest-api.md</code>.</li>
+  <code>docs/rest-api.md</code>.</p>
+</li>
 </ul>
 
 

@@ -1233,8 +1233,32 @@ header can never loosen it.</p>
 <td><code>POST /members/{name}/tokens/revoke</code></td>
 <td>revoke one by name, with no plaintext</td>
 </tr>
+<tr>
+<td><code>POST /members/{name}/elevate</code></td>
+<td>record a late founding-cohort elevation, the reason verbatim</td>
+</tr>
+<tr>
+<td><code>POST /members/{name}/opt-out</code></td>
+<td>exempt a member from the sweep, the reason verbatim</td>
+</tr>
+<tr>
+<td><code>POST /members/{name}/opt-in</code></td>
+<td>end the exemption, the reason verbatim</td>
+</tr>
+<tr>
+<td><code>POST /members/{name}/draw-cap</code></td>
+<td>set the per-cycle draw cap, the reason verbatim</td>
+</tr>
+<tr>
+<td><code>POST /gift</code></td>
+<td>move groats between members; the hall's floor gates the giver</td>
+</tr>
 </tbody>
 </table>
+<p>The gift's giver must be a member. The box is not a giver: the store
+refuses a system account, and the refusal answers 500. Two state
+refusals answer 409: a second elevation, and an opt-in of a member
+who is not opted out.</p>
 <h2 id="the-node-route">The node route<a class="headerlink" href="#the-node-route" title="Permanent link">&para;</a></h2>
 <p>A machine reads its own numbers with its node token. The scheme is
 different:</p>
@@ -1289,11 +1313,16 @@ CLI needs no cookie and keeps working.</p>
 <li><strong>402</strong> when the floor would be crossed. The body states the
   worst case.</li>
 <li><strong>403</strong> for a founder route under a plain member token.</li>
-<li><strong>404</strong> for an unknown or spent invite code, or a node that is
-  not yours.</li>
+<li><strong>404</strong> for an unknown or spent invite code, a node that is
+  not yours, or an unknown member.</li>
+<li><strong>409</strong> on the two governance refusals a pre-check can see: a
+  second elevation, and an opt-in of a member who is not opted
+  out.</li>
 <li><strong>410</strong> for an expired invite code.</li>
 <li><strong>500</strong> when the hall's own store breaks mid-request, on the
-  read or the write leg. The body is a fixed sentence. The log
+  read or the write leg. The body is a fixed sentence. The
+  governance routes are the exception: the body carries the
+  store's own words, naming the member or the number. The log
   carries the fault, and a code the hall could not read is not
   called spent.</li>
 <li><strong>503</strong> when a route's store is missing. The body says which one.</li>

@@ -1405,7 +1405,7 @@ once.</p>
 <h2 id="one-shot-acts">One-shot acts<a class="headerlink" href="#one-shot-acts" title="Permanent link">&para;</a></h2>
 <p>Each reads the ledger directly. <code>--ledger &lt;path&gt;</code> is required.
 <code>catalog keygen</code> is the exception. It takes <code>--output &lt;path&gt;</code> and
-never opens the ledger.</p>
+never opens the ledger. The hall can stay up while you run one.</p>
 <table>
 <thead>
 <tr>
@@ -1431,22 +1431,6 @@ never opens the ledger.</p>
 <td>sweep a member out of the credential stores</td>
 </tr>
 <tr>
-<td><code>member elevate &lt;name&gt; --reason "&lt;why&gt;"</code></td>
-<td>record a late founding-cohort elevation</td>
-</tr>
-<tr>
-<td><code>member opt-out &lt;name&gt; --reason "&lt;why&gt;"</code></td>
-<td>exempt a member from the sweep</td>
-</tr>
-<tr>
-<td><code>member opt-in &lt;name&gt; --reason "&lt;why&gt;"</code></td>
-<td>end the exemption</td>
-</tr>
-<tr>
-<td><code>member draw-cap &lt;name&gt; &lt;cap&gt; --reason "&lt;why&gt;"</code></td>
-<td>set the per-cycle draw cap</td>
-</tr>
-<tr>
 <td><code>sweep --dry-run</code></td>
 <td>preview the sweep with the books open</td>
 </tr>
@@ -1457,10 +1441,6 @@ never opens the ledger.</p>
 <tr>
 <td><code>box</code></td>
 <td>the common box's depth</td>
-</tr>
-<tr>
-<td><code>gift</code></td>
-<td>move groats between members</td>
 </tr>
 <tr>
 <td><code>leaderboard</code></td>
@@ -1476,12 +1456,15 @@ never opens the ledger.</p>
 </tr>
 </tbody>
 </table>
-<p>The assembly's reason is recorded verbatim. The hall can stay up
-while you run one.</p>
+<p>The founder's governance acts — the late elevation, the sweep
+exemption and its end, the draw cap, and the gift — live in the
+<code>guild</code> command now (#580). They need the hall up.
+<code>member disable</code> and <code>token issue</code> stay here: the disable sweep
+keeps working with the hall down, and an API that needs a token
+cannot mint the first token.</p>
 <p><code>sweep</code> also takes <code>--interval</code>, <code>--slice-bp</code>, and <code>--keepback</code>, the
-sweep's numbers for this run. <code>gift</code> takes <code>--note</code> for the journal
-entry and <code>--floor</code> for a giver with no floors row. Run
-<code>guildhall &lt;command&gt; --help</code> for every flag.</p>
+sweep's numbers for this run. Run <code>guildhall &lt;command&gt; --help</code> for
+every flag.</p>
 <h2 id="next">Next<a class="headerlink" href="#next" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../running-a-guildhall/">Running a guildhall</a></li>
