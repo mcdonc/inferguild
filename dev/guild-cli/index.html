@@ -1012,12 +1012,12 @@ member's map of it.</p>
 <p>Every verb that talks to the hall finds its URL the same way.
 <code>--hall &lt;url&gt;</code> wins for one call. Next is the config file's <code>hall</code>
 key, then <code>$GUILD_HALL</code>, then the dev hall. A URL with no port uses
-the scheme's standard port. <code>serve</code> and <code>status</code> also take <code>--state</code>,
-the daemon's own state directory. <code>serve</code> connects to the hall's
-<code>/node</code> socket: it derives the URL from the base, http to ws and
-https to wss.</p>
+the scheme's standard port. <code>serve</code>, <code>status</code>, and <code>attach</code> also
+take <code>--state</code>, the daemon's own state directory. <code>serve</code> connects
+to the hall's <code>/node</code> socket: it derives the URL from the base,
+http to ws and https to wss.</p>
 <h2 id="the-config-file">The config file<a class="headerlink" href="#the-config-file" title="Permanent link">&para;</a></h2>
-<p>Every verb reads one file. It lives at
+<p>Every verb that talks to the hall reads one file. It lives at
 <code>~/.config/guild/config.yaml</code>, or at <code>$XDG_CONFIG_HOME/guild/config.yaml</code>.
 It holds three keys:</p>
 <div class="language-yaml highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">hall</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://guildhall.example</span>
@@ -1030,7 +1030,7 @@ your token.</p>
 explicit flag wins over the file. <code>--config &lt;path&gt;</code> selects another
 file.</p>
 <p>A config that holds <code>token</code> belongs at mode 600. The verbs warn
-when it is not.</p>
+when the file is not owner-only.</p>
 <h2 id="member-verbs">Member verbs<a class="headerlink" href="#member-verbs" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1090,12 +1090,12 @@ when it is not.</p>
 </tr>
 <tr>
 <td><code>invite</code></td>
-<td>draft, cosign, list, and show invitations.</td>
+<td>draft, pending, cosign, list, and show invitations.</td>
 </tr>
 </tbody>
 </table>
 <p><code>--json</code> prints the hall's answer verbatim on <code>tab</code>, <code>leaderboard</code>,
-<code>fleet</code>, <code>members</code>, and <code>nodes</code>.</p>
+<code>fleet</code>, <code>members</code>, <code>nodes</code>, and <code>catalog list</code>.</p>
 <h2 id="serving-verbs">Serving verbs<a class="headerlink" href="#serving-verbs" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -1133,7 +1133,7 @@ when it is not.</p>
 </table>
 <p>The serving verbs read the state directory, <code>~/.local/state/guild</code>
 by default, or <code>$XDG_STATE_HOME/guild</code> when that variable is set.
-<code>--state &lt;dir&gt;</code> selects another. Both also read the
+<code>--state &lt;dir&gt;</code> selects another. Serve and status also read the
 config file's <code>hall</code>, the way the member verbs do.</p>
 <h2 id="invitations">Invitations<a class="headerlink" href="#invitations" title="Permanent link">&para;</a></h2>
 <p><code>guild invite</code> has five subcommands.</p>
@@ -1153,8 +1153,9 @@ the invitation's id, sponsor, invitee, mailbox, and reason, and
 the two commands that read and sign it. A hall with mail off
 sends nothing, and <code>pending</code> stays the way to hear of drafts.</p>
 <h2 id="founder-verbs">Founder verbs<a class="headerlink" href="#founder-verbs" title="Permanent link">&para;</a></h2>
-<p>The founder uses the same binary. The founder's token from
-<code>$GUILD_TOKEN</code> unlocks the extra acts:</p>
+<p>The founding cohort uses the same binary. A founder's member token
+unlocks the extra acts. The hall knows the founder as the
+<code>--founder</code> name or the ledger's founding-cohort mark:</p>
 <ul>
 <li><code>guild catalog proposals</code>, <code>approve</code>, <code>deny</code>, and <code>list</code> work the
   proposal queue and the catalog.</li>

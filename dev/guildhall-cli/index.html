@@ -1195,6 +1195,11 @@ them, put a reverse proxy in front.</p>
 <td>2048</td>
 <td>the worst case a request with no <code>max_tokens</code> is priced at</td>
 </tr>
+<tr>
+<td><code>--max-tok-s</code></td>
+<td>1e6</td>
+<td>the tokens-per-second ceiling for uncataloged models (0: unjudged)</td>
+</tr>
 </tbody>
 </table>
 <p>The assembly sets these numbers. The hall executes.</p>
@@ -1394,8 +1399,13 @@ the queues stay the record.</p>
 </tr>
 </tbody>
 </table>
+<p>Three flags seed the pre-#232 credential files into the ledger:
+<code>--node-tokens</code>, <code>--member-tokens</code>, and <code>--api-keys</code>. The seed lands
+once.</p>
 <h2 id="one-shot-acts">One-shot acts<a class="headerlink" href="#one-shot-acts" title="Permanent link">&para;</a></h2>
-<p>Each reads the ledger directly. <code>--ledger &lt;path&gt;</code> is required.</p>
+<p>Each reads the ledger directly. <code>--ledger &lt;path&gt;</code> is required.
+<code>catalog keygen</code> is the exception. It takes <code>--output &lt;path&gt;</code> and
+never opens the ledger.</p>
 <table>
 <thead>
 <tr>
@@ -1409,8 +1419,8 @@ the queues stay the record.</p>
 <td>mint the catalog's ed25519 signing key</td>
 </tr>
 <tr>
-<td><code>token issue</code></td>
-<td>mint the first member token, or repair one</td>
+<td><code>token issue --member &lt;name&gt;</code></td>
+<td>mint a member token, or repair one</td>
 </tr>
 <tr>
 <td><code>member list</code></td>
@@ -1468,6 +1478,10 @@ the queues stay the record.</p>
 </table>
 <p>The assembly's reason is recorded verbatim. The hall can stay up
 while you run one.</p>
+<p><code>sweep</code> also takes <code>--interval</code>, <code>--slice-bp</code>, and <code>--keepback</code>, the
+sweep's numbers for this run. <code>gift</code> takes <code>--note</code> for the journal
+entry and <code>--floor</code> for a giver with no floors row. Run
+<code>guildhall &lt;command&gt; --help</code> for every flag.</p>
 <h2 id="next">Next<a class="headerlink" href="#next" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../running-a-guildhall/">Running a guildhall</a></li>
