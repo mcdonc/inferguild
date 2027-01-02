@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
 
@@ -36,7 +37,7 @@ secret, but it is not for the street either.`,
 func runBox(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return memberGet(log, cmd, args, "/box",
 		func(body []byte) int {
-			var reply boxReply
+			var reply memberapi.Box
 			if err := json.Unmarshal(body, &reply); err != nil {
 				log.Error("guild: box: the hall's answer is not a "+
 					"box depth", "err", err)
@@ -45,10 +46,4 @@ func runBox(cmd *cobra.Command, log *slog.Logger, args []string) int {
 			fmt.Printf("the common box — %d groats\n", reply.Balance)
 			return 0
 		})
-}
-
-// boxReply mirrors the hall's GET /box shape (#582's wire) — the
-// field `guild box` renders.
-type boxReply struct {
-	Balance int64 `json:"balance"`
 }

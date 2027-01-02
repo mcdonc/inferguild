@@ -14,25 +14,8 @@ import (
 	"net/http"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 )
-
-// memberEntry is one roster row as GET /members carries it: the
-// name and the invitation's word. A member the chain never vouched
-// in — a founder mint or a token issue — carries no sponsor and no
-// cosigner.
-type memberEntry struct {
-	Name     string `json:"name"`
-	Sponsor  string `json:"sponsor,omitempty"`
-	Cosigner string `json:"cosigner,omitempty"`
-}
-
-// memberListReply is GET /members's whole answer: the guild's
-// current members in creation order. The common box, the dev
-// member, and disabled members are out — the roster is the guild's
-// people, the shape the size cap counts (#280).
-type memberListReply struct {
-	Members []memberEntry `json:"members"`
-}
 
 func (s *memberSurface) memberListHandler(
 	w http.ResponseWriter,
@@ -66,14 +49,14 @@ func (s *memberSurface) memberListHandler(
 	for i := range grants {
 		byName[grants[i].Invitee] = &grants[i]
 	}
-	out := make([]memberEntry, 0, len(names))
+	out := make([]memberapi.MemberRow, 0, len(names))
 	for _, name := range names {
-		e := memberEntry{Name: name}
+		e := memberapi.MemberRow{Name: name}
 		if g, ok := byName[name]; ok {
 			e.Sponsor = g.Sponsor
 			e.Cosigner = g.Cosigner
 		}
 		out = append(out, e)
 	}
-	writeJSON(w, http.StatusOK, memberListReply{Members: out})
+	writeJSON(w, http.StatusOK, memberapi.MembersView{Members: out})
 }

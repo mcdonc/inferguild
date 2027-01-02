@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
 
@@ -19,7 +20,7 @@ func runMembers(
 	cmd *cobra.Command, log *slog.Logger, args []string,
 ) int {
 	return memberGet(log, cmd, args, "/members", func(body []byte) int {
-		var r membersReply
+		var r memberapi.MembersView
 		if err := json.Unmarshal(body, &r); err != nil {
 			log.Error("guild: members: the hall's answer is not a list",
 				"err", err)
@@ -30,20 +31,7 @@ func runMembers(
 	})
 }
 
-// membersReply mirrors the hall's GET /members shape — the fields
-// `guild members` renders.
-type membersReply struct {
-	Members []memberRow `json:"members"`
-}
-
-// memberRow is one roster row: the name and the invitation's word.
-type memberRow struct {
-	Name     string `json:"name"`
-	Sponsor  string `json:"sponsor,omitempty"`
-	Cosigner string `json:"cosigner,omitempty"`
-}
-
-func printMembers(r membersReply) {
+func printMembers(r memberapi.MembersView) {
 	if len(r.Members) == 0 {
 		fmt.Println("members:  none")
 		return
@@ -58,7 +46,7 @@ func printMembers(r membersReply) {
 // the cosigner, the founder's own invitation when the two are the
 // same name (the self-executing draft), or the no-attestation line
 // for a member the chain never vouched in.
-func provenanceOf(m memberRow) string {
+func provenanceOf(m memberapi.MemberRow) string {
 	switch {
 	case m.Sponsor == "" && m.Cosigner == "":
 		return "no attested invitation (founder mint or token issue)"

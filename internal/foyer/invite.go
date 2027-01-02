@@ -17,6 +17,7 @@ import (
 	"net/http"
 
 	"github.com/mcdonc/inferguild/internal/invite"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 )
 
 // The lookup seam's answers, mapped to statuses the same way the
@@ -44,17 +45,11 @@ var (
 	)
 )
 
-// InviteView is the attestation the confirm page renders: the two
-// signatures, the reason, the attested mailbox, the expiry. The
-// JSON tags are the machine shape `guild join` reads (#157).
-type InviteView struct {
-	Invitee  string `json:"invitee"`
-	Email    string `json:"email"`
-	Sponsor  string `json:"sponsor"`
-	Cosigner string `json:"cosigner,omitempty"`
-	Reason   string `json:"reason"`
-	Expires  string `json:"expires"` // the human-readable date the code dies
-}
+// InviteView is the attestation the confirm page renders. The wire
+// shape lives in internal/memberapi (#589), so the hall and the CLI
+// share one definition. The alias keeps the page's code and tests
+// reading the name they have always read.
+type InviteView = memberapi.InviteView
 
 // InvitePageHandler serves GET /invite/{code}. Lookup nil means the
 // route was never mounted (no ledger) — the guildhall mounts it

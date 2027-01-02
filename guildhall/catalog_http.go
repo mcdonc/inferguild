@@ -16,6 +16,7 @@ import (
 	"net/http"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -46,10 +47,10 @@ func catalogHandler(cat *catalog.Service) http.Handler {
 			// it — the raw wire prints [], not null.
 			body.Models = []protocol.ModelEntry{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"catalog_version": version,
-			"signature":       signature,
-			"catalog":         body,
+		writeJSON(w, http.StatusOK, memberapi.CatalogView{
+			CatalogVersion: version,
+			Signature:      signature,
+			Catalog:        body,
 		})
 	})
 }

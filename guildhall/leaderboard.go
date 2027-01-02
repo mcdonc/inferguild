@@ -10,6 +10,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/internal/reliability"
 	"github.com/spf13/cobra"
 )
@@ -43,35 +44,10 @@ func mountLeaderboardRoute(
 	mux.Handle("GET /leaderboard", board)
 }
 
-// reliabilityRowJSON is the side column's wire shape (#270, #267):
-// the member's reliability over the commitment window. UptimeBP is
-// uptime while advertised in basis points — offered time over
-// advertised time, times ten thousand — and null when the member's
-// nodes never advertised in the window: there is no denominator, and
-// a zero would read as a measure, not an absence. Completed and
-// Interrupted are the job counts the interruption rate reads on:
-// Interrupted over the two summed is the share of the member's
-// finished work the nodes' own session ends cut.
-type reliabilityRowJSON struct {
-	UptimeBP    *int  `json:"uptime_bp"`
-	Completed   int64 `json:"completed"`
-	Interrupted int64 `json:"interrupted"`
-}
-
-// leaderboardRowJSON is the board row's wire shape: the member, the
-// groats they released over the window, and the reliability side
-// column (#270) — null when the member's nodes never advertised in
-// the commitment window.
-type leaderboardRowJSON struct {
-	Member      string              `json:"member"`
-	Released    int64               `json:"released"`
-	Reliability *reliabilityRowJSON `json:"reliability"`
-}
-
 func reliabilityByMember(
 	ctx context.Context,
 	led *ledger.Store, nodes identity.Store, now time.Time,
-) (map[string]reliabilityRowJSON, error) {
+) (map[string]memberapi.Reliability, error) {
 	buckets, err := led.ReliabilityLoad(ctx, now.Add(-reliability.Window))
 	if err != nil {
 		return nil, err
@@ -111,9 +87,9 @@ func reliabilityByMember(
 		m.Interrupted += tot.Interrupted
 		perMember[bd.Member] = m
 	}
-	out := make(map[string]reliabilityRowJSON, len(perMember))
+	out := make(map[string]memberapi.Reliability, len(perMember))
 	for member, m := range perMember {
-		row := reliabilityRowJSON{
+		row := memberapi.Reliability{
 			Completed:   m.Completed,
 			Interrupted: m.Interrupted,
 		}
@@ -146,9 +122,9 @@ func leaderboardHandler(
 			return
 		}
 		shown, notShown := cutLeaderboard(rows)
-		out := make([]leaderboardRowJSON, 0, len(shown))
+		out := make([]memberapi.LeaderboardRow, 0, len(shown))
 		for _, r := range shown {
-			row := leaderboardRowJSON{
+			row := memberapi.LeaderboardRow{
 				Member: r.Member, Released: r.Released,
 			}
 			if rl, ok := rel[r.Member]; ok {
@@ -156,11 +132,11 @@ func leaderboardHandler(
 			}
 			out = append(out, row)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"window_days":             int(ledger.LeaderboardWindow / (24 * time.Hour)),
-			"reliability_window_days": int(reliability.Window / (24 * time.Hour)),
-			"ranked":                  out,
-			"not_shown":               notShown,
+		writeJSON(w, http.StatusOK, memberapi.Leaderboard{
+			WindowDays:            int(ledger.LeaderboardWindow / (24 * time.Hour)),
+			ReliabilityWindowDays: int(reliability.Window / (24 * time.Hour)),
+			Ranked:                out,
+			NotShown:              notShown,
 		})
 	})
 }
@@ -213,7 +189,7 @@ func runLeaderboard(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return 0
 }
 
-func formatReliability(rl reliabilityRowJSON) string {
+func formatReliability(rl memberapi.Reliability) string {
 	work := rl.Completed + rl.Interrupted
 	if rl.UptimeBP == nil {
 		if work == 0 {

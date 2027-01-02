@@ -11,6 +11,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/internal/testutil"
 )
 
@@ -113,7 +114,7 @@ func TestVerdictAlreadyBlessedMail(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("approve: %d: %s", status, body)
 	}
-	var result approveResult
+	var result memberapi.ApproveResult
 	if err := json.Unmarshal(body, &result); err != nil {
 		t.Fatalf("decode reply: %v", err)
 	}

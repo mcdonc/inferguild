@@ -16,36 +16,12 @@ package main
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 )
-
-// fleetNodeJSON is one node's wire shape in the fleet view: the id,
-// the member it is bound to ("" when unbound), whether it is
-// connected, the registry state (active, paused, draining,
-// unhealthy, offline), the last time the hall heard from it, and
-// the models it advertises with their free slots.
-type fleetNodeJSON struct {
-	ID        string          `json:"id"`
-	Member    string          `json:"member"`
-	Connected bool            `json:"connected"`
-	State     string          `json:"state"`
-	LastSeen  time.Time       `json:"last_seen"`
-	Models    []fleetSlotJSON `json:"models"`
-}
-
-// fleetSlotJSON is one advertised model's wire shape: the id and
-// the free slots. Slots are engine-level, not per-model (#82), so
-// every model one node serves carries the same free count, and the
-// advertisement holds no total — the view shows the free count
-// alone, never "N of M".
-type fleetSlotJSON struct {
-	ID        string `json:"id"`
-	SlotsFree int    `json:"slots_free"`
-}
 
 func fleetHandler(
 	nodes func() []hub.Node,
@@ -58,20 +34,20 @@ func fleetHandler(
 				http.StatusMethodNotAllowed)
 			return
 		}
-		out := make([]fleetNodeJSON, 0)
+		out := make([]memberapi.FleetNode, 0)
 		for _, n := range nodes() {
-			row := fleetNodeJSON{
+			row := memberapi.FleetNode{
 				ID:        n.ID,
 				Member:    memberOf(req.Context(), n.ID),
 				Connected: n.Connected,
 				State:     n.State,
 				LastSeen:  n.LastSeen,
-				Models:    []fleetSlotJSON{},
+				Models:    []memberapi.FleetModel{},
 			}
 			if n.Capacity != nil {
 				for i := range n.Capacity.Models {
 					ms := &n.Capacity.Models[i]
-					row.Models = append(row.Models, fleetSlotJSON{
+					row.Models = append(row.Models, memberapi.FleetModel{
 						ID:        ms.ID,
 						SlotsFree: ms.SlotsFree,
 					})
@@ -83,9 +59,9 @@ func fleetHandler(
 		if ids == nil {
 			ids = []string{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"nodes":   out,
-			"catalog": ids,
+		writeJSON(w, http.StatusOK, memberapi.Fleet{
+			Nodes:   out,
+			Catalog: ids,
 		})
 	})
 }

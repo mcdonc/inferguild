@@ -12,12 +12,8 @@ import (
 	"strings"
 
 	"github.com/mcdonc/inferguild/internal/apikey"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 )
-
-// tokenIssueBody is POST /tokens' shape: the label naming the app.
-type tokenIssueBody struct {
-	Label string `json:"label"`
-}
 
 func (s *memberSurface) tokenIssueHandler(
 	w http.ResponseWriter,
@@ -32,7 +28,7 @@ func (s *memberSurface) tokenIssueHandler(
 	if !s.needTokens(w) {
 		return
 	}
-	var body tokenIssueBody
+	var body memberapi.TokenIssue
 	if !decodeBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
@@ -51,15 +47,9 @@ func (s *memberSurface) tokenIssueHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]string{
-		"member": member, "label": label, "token": tok,
+	writeJSON(w, http.StatusCreated, memberapi.TokenIssueReply{
+		Member: member, Label: label, Token: tok,
 	})
-}
-
-// tokenRevokeBody is POST /tokens/revoke's shape: the plaintext
-// token to kill.
-type tokenRevokeBody struct {
-	Token string `json:"token"`
 }
 
 func (s *memberSurface) tokenRevokeHandler(
@@ -75,7 +65,7 @@ func (s *memberSurface) tokenRevokeHandler(
 	if !s.needTokens(w) {
 		return
 	}
-	var body tokenRevokeBody
+	var body memberapi.TokenRevoke
 	if !decodeBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
@@ -121,7 +111,9 @@ func (s *memberSurface) tokenRevokeHandler(
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
+	writeJSON(w, http.StatusOK, memberapi.TokenRevokeReply{
+		Status: "revoked",
+	})
 }
 
 func (s *memberSurface) memberTokenIssueHandler(
@@ -153,7 +145,7 @@ func (s *memberSurface) memberTokenIssueHandler(
 			http.StatusNotFound)
 		return
 	}
-	var body tokenIssueBody
+	var body memberapi.TokenIssue
 	if !decodeBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
@@ -169,15 +161,9 @@ func (s *memberSurface) memberTokenIssueHandler(
 	}
 	s.log.Info("founder minted an API key",
 		"founder", founder, "member", name, "label", label)
-	writeJSON(w, http.StatusCreated, map[string]string{
-		"member": name, "label": label, "token": tok,
+	writeJSON(w, http.StatusCreated, memberapi.TokenIssueReply{
+		Member: name, Label: label, Token: tok,
 	})
-}
-
-// memberTokenRevokeBody is the founder revoke's shape: the label
-// names the app, the path names the member (#186).
-type memberTokenRevokeBody struct {
-	Label string `json:"label"`
 }
 
 func (s *memberSurface) memberTokenRevokeHandler(
@@ -198,7 +184,7 @@ func (s *memberSurface) memberTokenRevokeHandler(
 		http.Error(w, "the revoke needs a member", http.StatusBadRequest)
 		return
 	}
-	var body memberTokenRevokeBody
+	var body memberapi.MemberTokenRevoke
 	if !decodeBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
@@ -219,7 +205,7 @@ func (s *memberSurface) memberTokenRevokeHandler(
 	}
 	s.log.Info("founder revoked API keys",
 		"founder", founder, "member", name, "label", label, "revoked", n)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status": "revoked", "revoked": n, "member": name, "label": label,
+	writeJSON(w, http.StatusOK, memberapi.MemberTokenRevokeReply{
+		Status: "revoked", Revoked: n, Member: name, Label: label,
 	})
 }

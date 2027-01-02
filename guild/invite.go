@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
 
@@ -125,8 +126,8 @@ func runInviteDraft(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(hall), "/invitations",
-		key, map[string]string{
-			"invitee": name, "email": to, "reason": reason,
+		key, memberapi.InviteDraft{
+			Invitee: name, Email: to, Reason: reason,
 		})
 	if err != nil {
 		return callFailed(log, "invite draft", err)
@@ -157,7 +158,7 @@ func runInviteCosign(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(hall),
-		"/invitations/"+id+"/cosign", key, map[string]string{})
+		"/invitations/"+id+"/cosign", key, nil)
 	if err != nil {
 		return callFailed(log, "invite cosign "+id, err)
 	}

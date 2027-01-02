@@ -28,22 +28,9 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/mcdonc/inferguild/internal/memberapi"
 )
-
-// governanceBody is the member acts' shape: the assembly's
-// decision, recorded verbatim.
-type governanceBody struct {
-	Reason string `json:"reason"`
-}
-
-// drawCapBody adds the cap to the decision. The cap is a pointer so
-// a missing cap and a cap of zero stay apart: zero is the draw
-// opt-out, a legitimate decision, and the missing cap is the
-// caller's mistake.
-type drawCapBody struct {
-	Cap    *int64 `json:"cap"`
-	Reason string `json:"reason"`
-}
 
 // governanceMember reads the path's member and refuses the act when
 // the name is blank, unknown, or the facts read faults — the
@@ -74,7 +61,7 @@ func (s *memberSurface) governanceMember(
 // the assembly's decision is the record, and an act without it is
 // not an act.
 func governanceReason(
-	w http.ResponseWriter, req *http.Request, body *governanceBody,
+	w http.ResponseWriter, req *http.Request, body *memberapi.Governance,
 	what string,
 ) (string, bool) {
 	if !decodeBody(w, req, body,
@@ -108,7 +95,7 @@ func (s *memberSurface) memberElevateHandler(
 	if !ok {
 		return
 	}
-	reason, ok := governanceReason(w, req, &governanceBody{}, "elevate")
+	reason, ok := governanceReason(w, req, &memberapi.Governance{}, "elevate")
 	if !ok {
 		return
 	}
@@ -124,7 +111,7 @@ func (s *memberSurface) memberElevateHandler(
 	s.log.Info("founder elevated a member",
 		"founder", founder, "member", name)
 	writeJSON(w, http.StatusOK,
-		map[string]any{"member": name, "elevated": true})
+		memberapi.Elevation{Member: name, Elevated: true})
 }
 
 // ---------------------------------------------------------- opt-out / opt-in
@@ -144,7 +131,7 @@ func (s *memberSurface) memberOptOutHandler(
 	if !ok {
 		return
 	}
-	reason, ok := governanceReason(w, req, &governanceBody{}, "opt-out")
+	reason, ok := governanceReason(w, req, &memberapi.Governance{}, "opt-out")
 	if !ok {
 		return
 	}
@@ -157,7 +144,7 @@ func (s *memberSurface) memberOptOutHandler(
 	s.log.Info("founder exempted a member from the sweep",
 		"founder", founder, "member", name)
 	writeJSON(w, http.StatusOK,
-		map[string]any{"member": name, "exempt": true})
+		memberapi.Exemption{Member: name, Exempt: true})
 }
 
 func (s *memberSurface) memberOptInHandler(
@@ -175,7 +162,7 @@ func (s *memberSurface) memberOptInHandler(
 	if !ok {
 		return
 	}
-	reason, ok := governanceReason(w, req, &governanceBody{}, "opt-in")
+	reason, ok := governanceReason(w, req, &memberapi.Governance{}, "opt-in")
 	if !ok {
 		return
 	}
@@ -201,7 +188,7 @@ func (s *memberSurface) memberOptInHandler(
 	s.log.Info("founder ended a member's sweep exemption",
 		"founder", founder, "member", name)
 	writeJSON(w, http.StatusOK,
-		map[string]any{"member": name, "exempt": false})
+		memberapi.Exemption{Member: name, Exempt: false})
 }
 
 // ---------------------------------------------------------------- draw-cap
@@ -221,7 +208,7 @@ func (s *memberSurface) memberDrawCapHandler(
 	if !ok {
 		return
 	}
-	var body drawCapBody
+	var body memberapi.DrawCap
 	if !decodeBody(w, req, &body,
 		"the draw-cap call is one JSON object: cap, reason") {
 		return
@@ -250,33 +237,10 @@ func (s *memberSurface) memberDrawCapHandler(
 	s.log.Info("founder set a member's draw cap",
 		"founder", founder, "member", name, "cap", cap)
 	writeJSON(w, http.StatusOK,
-		map[string]any{"member": name, "cap": cap})
+		memberapi.DrawCapResult{Member: name, Cap: cap})
 }
 
 // ---------------------------------------------------------------- gift
-
-// giftBody is POST /gift's shape: the giver, the receiver, the
-// groats, and the optional one-line note.
-type giftBody struct {
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Groats int64  `json:"groats"`
-	Note   string `json:"note"`
-}
-
-// giftReply is the gift's answer: the committed entry and both new
-// balances. The balances are a best-effort echo, the CLI's own
-// posture: a read that fails there leaves the field out, and the
-// committed gift stands.
-type giftReply struct {
-	Entry       int64  `json:"entry"`
-	From        string `json:"from"`
-	To          string `json:"to"`
-	Groats      int64  `json:"groats"`
-	Note        string `json:"note,omitempty"`
-	FromBalance *int64 `json:"from_balance,omitempty"`
-	ToBalance   *int64 `json:"to_balance,omitempty"`
-}
 
 func (s *memberSurface) giftHandler(
 	w http.ResponseWriter, req *http.Request, founder string,
@@ -289,7 +253,7 @@ func (s *memberSurface) giftHandler(
 	if !s.needLedger(w) {
 		return
 	}
-	var body giftBody
+	var body memberapi.Gift
 	if !decodeBody(w, req, &body,
 		"the gift call is one JSON object: from, to, groats, "+
 			"and optionally note") {
@@ -336,7 +300,7 @@ func (s *memberSurface) giftHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	reply := giftReply{
+	reply := memberapi.GiftReply{
 		Entry: id, From: from, To: to,
 		Groats: body.Groats, Note: body.Note,
 	}

@@ -27,6 +27,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -232,7 +233,7 @@ func TestDelistOwnModel(t *testing.T) {
 	if sc != http.StatusOK {
 		t.Fatalf("delist: %d: %s", sc, raw)
 	}
-	var res delistResult
+	var res memberapi.DelistResult
 	if err := json.Unmarshal([]byte(raw), &res); err != nil {
 		t.Fatalf("reply: %v: %s", err, raw)
 	}
@@ -449,7 +450,7 @@ func TestDelistFounderPullsSeededEntry(t *testing.T) {
 	if sc != http.StatusOK {
 		t.Fatalf("founder delist: %d: %s", sc, raw)
 	}
-	var res delistResult
+	var res memberapi.DelistResult
 	if err := json.Unmarshal([]byte(raw), &res); err != nil {
 		t.Fatalf("reply: %v: %s", err, raw)
 	}
@@ -515,7 +516,7 @@ func TestDelistCohortPullsSeededEntry(t *testing.T) {
 	if entryByID(h.catalogDoc(), "glm-4.7-flash") != nil {
 		t.Fatal("the cohort's pull did not remove the entry")
 	}
-	var res delistResult
+	var res memberapi.DelistResult
 	if err := json.Unmarshal([]byte(raw), &res); err != nil {
 		t.Fatalf("reply: %v: %s", err, raw)
 	}
@@ -618,7 +619,7 @@ func TestDelistFounderWithoutHallNotifier(t *testing.T) {
 	if sc != http.StatusOK {
 		t.Fatalf("founder delist: %d: %s", sc, raw)
 	}
-	var res delistResult
+	var res memberapi.DelistResult
 	if err := json.Unmarshal([]byte(raw), &res); err != nil {
 		t.Fatalf("reply: %v: %s", err, raw)
 	}
@@ -811,7 +812,7 @@ func TestDelistNotifiesMemberNodes(t *testing.T) {
 	if gotMember != "daemon" || gotModel != "qwen3-14b-q4" {
 		t.Fatalf("notifier saw %q / %q", gotMember, gotModel)
 	}
-	var res delistResult
+	var res memberapi.DelistResult
 	if err := json.Unmarshal([]byte(raw), &res); err != nil {
 		t.Fatalf("reply: %v: %s", err, raw)
 	}
@@ -838,7 +839,7 @@ func TestDelistNotifierFailureNotesTheReply(t *testing.T) {
 	if sc != http.StatusOK {
 		t.Fatalf("delist: %d: %s", sc, raw)
 	}
-	var res delistResult
+	var res memberapi.DelistResult
 	if err := json.Unmarshal([]byte(raw), &res); err != nil {
 		t.Fatalf("reply: %v: %s", err, raw)
 	}
@@ -862,7 +863,7 @@ func TestDelistWithoutNotifierStillDelists(t *testing.T) {
 	if sc != http.StatusOK {
 		t.Fatalf("delist: %d: %s", sc, raw)
 	}
-	var res delistResult
+	var res memberapi.DelistResult
 	if err := json.Unmarshal([]byte(raw), &res); err != nil {
 		t.Fatalf("reply: %v: %s", err, raw)
 	}

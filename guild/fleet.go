@@ -19,13 +19,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
 
 func runFleet(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return memberGet(log, cmd, args, "/fleet",
 		func(body []byte) int {
-			var snap fleetReply
+			var snap memberapi.Fleet
 			if err := json.Unmarshal(body, &snap); err != nil {
 				log.Error("guild: fleet: the hall's answer is not a "+
 					"fleet view", "err", err)
@@ -41,42 +42,14 @@ func runFleet(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		})
 }
 
-// fleetReply mirrors the hall's GET /fleet shape (#319's wire) — the
-// fields `guild fleet` renders: the nodes and the catalog's model
-// list, the spine the grouped view reads.
-type fleetReply struct {
-	Nodes   []fleetNode `json:"nodes"`
-	Catalog []string    `json:"catalog"`
-}
-
-// fleetNode is one node in the reply: the id, the member it is bound
-// to ("" when unbound), whether it is connected, the registry state,
-// the last time the hall heard from it, and the models it serves.
-type fleetNode struct {
-	ID        string       `json:"id"`
-	Member    string       `json:"member"`
-	Connected bool         `json:"connected"`
-	State     string       `json:"state"`
-	LastSeen  time.Time    `json:"last_seen"`
-	Models    []fleetModel `json:"models"`
-}
-
-// fleetModel is one advertised model: the id and the free slots. The
-// advertisement carries no total (#82), so the view shows the free
-// count alone.
-type fleetModel struct {
-	ID        string `json:"id"`
-	SlotsFree int    `json:"slots_free"`
-}
-
 // fleetServing is one node's offer of one model in the grouped view:
 // the node row and the model's free slots.
 type fleetServing struct {
-	node      fleetNode
+	node      memberapi.FleetNode
 	slotsFree int
 }
 
-func printFleetFlat(s fleetReply) {
+func printFleetFlat(s memberapi.Fleet) {
 	if len(s.Nodes) == 0 {
 		fmt.Println("the fleet — no nodes")
 		return
@@ -100,7 +73,7 @@ func printFleetFlat(s fleetReply) {
 	}
 }
 
-func printFleetByModel(s fleetReply) {
+func printFleetByModel(s memberapi.Fleet) {
 	fmt.Println("the fleet, by model")
 	serving := map[string][]fleetServing{}
 	advertised := []string{}
@@ -165,7 +138,7 @@ func formatFleetLastSeen(t time.Time) string {
 	return t.UTC().Format("2006-01-02 15:04:05")
 }
 
-func formatFleetModels(models []fleetModel) string {
+func formatFleetModels(models []memberapi.FleetModel) string {
 	if len(models) == 0 {
 		return "—"
 	}

@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
 
@@ -25,7 +26,7 @@ import (
 
 func runNodes(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return memberGet(log, cmd, args, "/nodes", func(body []byte) int {
-		var r nodesReply
+		var r memberapi.NodeListView
 		if err := json.Unmarshal(body, &r); err != nil {
 			log.Error("guild: nodes: the hall's answer is not a list",
 				"err", err)
@@ -36,19 +37,9 @@ func runNodes(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	})
 }
 
-// nodesReply mirrors the hall's GET /nodes shape — the fields
-// `guild nodes` renders.
-type nodesReply struct {
-	Member string `json:"member"`
-	Nodes  []struct {
-		NodeID   string `json:"node_id"`
-		Issued   string `json:"issued"`
-		LastSeen string `json:"last_seen,omitempty"`
-	} `json:"nodes"`
-	Quota int `json:"quota"`
-}
-
-func printNodes(r nodesReply) {
+// printNodes renders the hall's GET /nodes reply (the shared
+// memberapi.NodeListView shape).
+func printNodes(r memberapi.NodeListView) {
 	fmt.Printf("member: %s\n", r.Member)
 	if len(r.Nodes) == 0 {
 		fmt.Printf("nodes:  none of %d — `guild attach` mints this "+

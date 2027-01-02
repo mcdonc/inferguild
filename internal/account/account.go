@@ -39,6 +39,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 )
 
 // Surface is the account surface's dependencies, wired once at
@@ -51,18 +52,6 @@ type Surface struct {
 	// Log carries the operator's signal for a faulting store
 	// (#412); nil discards (the tests), the hall installs one.
 	Log *slog.Logger
-}
-
-// Invites is one member's invitation eligibility, computed by the
-// guildhall from the rulebook (#117) — the badges are facts, not
-// math the member does. The refusals carry the reason, so a "no"
-// badge says what would change it. The tab carries it (#158: the
-// page that rendered the badges is gone).
-type Invites struct {
-	CanInvite bool   `json:"can_invite"`
-	CanCosign bool   `json:"can_cosign"`
-	NotInvite string `json:"not_invite,omitempty"` // why not, when it is no
-	NotCosign string `json:"not_cosign,omitempty"`
 }
 
 // NodeView is one linked node's row: who it is and where it
@@ -80,7 +69,7 @@ type NodeView struct {
 
 // View is the projection: one member's numbers plus the nodes that
 // member's account links. The status route encodes the ledger
-// numbers alone (see statusBody); the node inventory stays out of
+// numbers alone (see memberapi.Status); the node inventory stays out of
 // its wire shape — it scales with the guild, and the CLI's serving
 // block is the daemon's own.
 type View struct {
@@ -167,17 +156,6 @@ func (s *Surface) memberNodes(
 	return out
 }
 
-// statusBody is the ledger numbers' wire shape — the status
-// route's answer, sized to what its one consumer reads. The node
-// inventory stays out: it scales with the guild, and the CLI's
-// serving block is the daemon's own.
-type statusBody struct {
-	Member   string `json:"member"`
-	Balance  int64  `json:"balance"`
-	Floor    int64  `json:"floor"`
-	Earnings int64  `json:"earnings"`
-}
-
 // StatusHandler serves GET /account/status — the CLI's skin,
 // authenticated with the node token (#20). The node's member
 // binding names the account; an unbound node has no numbers to see.
@@ -213,7 +191,7 @@ func (s *Surface) StatusHandler() http.Handler {
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(
-			statusBody{
+			memberapi.Status{
 				Member:   v.Member,
 				Balance:  v.Balance,
 				Floor:    v.Floor,

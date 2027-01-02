@@ -14,17 +14,13 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
 
 // ---------------------------------------------------------------- address
 
-func memberActOne(
-	cmd *cobra.Command,
-	log *slog.Logger,
-	args []string,
-	verb, path, bodyKey, success string,
-) int {
+func runAddress(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
 		return cfgCode
@@ -40,24 +36,20 @@ func memberActOne(
 	hall, _ := cmd.Flags().GetString("hall")
 	tok, err := memberToken(cfg)
 	if err != nil {
-		log.Error("guild: "+verb, "err", err)
+		log.Error("guild: address set", "err", err)
 		return 2
 	}
-	status, respBody, err := memberCall("POST", hallOf(hall), path, tok,
-		map[string]string{bodyKey: target})
+	status, respBody, err := memberCall("POST", hallOf(hall),
+		"/account/address", tok, memberapi.AddressSet{Address: target})
 	if err != nil {
-		return callFailed(log, verb, err)
+		return callFailed(log, "address set", err)
 	}
 	if status != http.StatusOK {
-		return refused(log, verb, status, respBody)
+		return refused(log, "address set", status, respBody)
 	}
-	fmt.Printf(success, target)
+	fmt.Printf("address recorded — the ledger carries the change: %s\n",
+		target)
 	return 0
-}
-
-func runAddress(cmd *cobra.Command, log *slog.Logger, args []string) int {
-	return memberActOne(cmd, log, args, "address set", "/account/address",
-		"address", "address recorded — the ledger carries the change: %s\n")
 }
 
 // ---------------------------------------------------------------- token
@@ -87,10 +79,10 @@ func runIssue(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if member != "" {
 		status, body, err = memberCall("POST", hallOf(hall),
 			"/members/"+url.PathEscape(member)+"/tokens", tok,
-			map[string]string{"label": label})
+			memberapi.TokenIssue{Label: label})
 	} else {
 		status, body, err = memberCall("POST", hallOf(hall), "/tokens",
-			tok, map[string]string{"label": label})
+			tok, memberapi.TokenIssue{Label: label})
 	}
 	if err != nil {
 		return callFailed(log, "issue", err)
@@ -98,11 +90,7 @@ func runIssue(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if status != http.StatusCreated {
 		return refused(log, "issue", status, body)
 	}
-	var reply struct {
-		Member string `json:"member"`
-		Token  string `json:"token"`
-		Label  string `json:"label"`
-	}
+	var reply memberapi.TokenIssueReply
 	if err := json.Unmarshal(body, &reply); err != nil {
 		log.Error("guild: issue: the hall's answer is not a mint", "err", err)
 		return 1
@@ -172,17 +160,14 @@ func runRevokeLabeled(
 	}
 	status, body, err := memberCall("POST", hallOf(hall),
 		"/members/"+url.PathEscape(member)+"/tokens/revoke", tok,
-		map[string]string{"label": label})
+		memberapi.MemberTokenRevoke{Label: label})
 	if err != nil {
 		return callFailed(log, "revoke", err)
 	}
 	if status != http.StatusOK {
 		return refused(log, "revoke", status, body)
 	}
-	var reply struct {
-		Revoked int    `json:"revoked"`
-		Member  string `json:"member"`
-	}
+	var reply memberapi.MemberTokenRevokeReply
 	if err := json.Unmarshal(body, &reply); err != nil {
 		log.Error("guild: revoke: the hall's answer is not a revoke", "err", err)
 		return 1
@@ -206,7 +191,7 @@ func runRevokeOwn(log *slog.Logger, hall string, cfg *memberConfig) int {
 		return 2
 	}
 	status, body, err := memberCall("POST", hallOf(hall), "/tokens/revoke",
-		tok, map[string]string{"token": api})
+		tok, memberapi.TokenRevoke{Token: api})
 	if err != nil {
 		return callFailed(log, "revoke", err)
 	}
@@ -221,7 +206,7 @@ func runRevokeOwn(log *slog.Logger, hall string, cfg *memberConfig) int {
 
 func runTab(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return memberGet(log, cmd, args, "/account/tab", func(body []byte) int {
-		var t tabReply
+		var t memberapi.Tab
 		if err := json.Unmarshal(body, &t); err != nil {
 			log.Error("guild: tab: the hall's answer is not a tab", "err", err)
 			return 1
@@ -231,39 +216,9 @@ func runTab(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	})
 }
 
-// tabReply mirrors the hall's GET /account/tab shape — the fields
-// `guild tab` renders.
-type tabReply struct {
-	Member   string `json:"member"`
-	Balance  int64  `json:"balance"`
-	Floor    int64  `json:"floor"`
-	Earnings int64  `json:"earnings"`
-	Address  string `json:"address,omitempty"`
-	Entries  []struct {
-		ID     int64  `json:"id"`
-		Debit  string `json:"debit"`
-		Credit string `json:"credit"`
-		Groats int64  `json:"groats"`
-		Kind   string `json:"kind"`
-		Note   string `json:"note,omitempty"`
-		Voided bool   `json:"voided"`
-	} `json:"entries"`
-	Proposals []struct {
-		ID        int64  `json:"id"`
-		Model     string `json:"model"`
-		Status    string `json:"status"`
-		Reason    string `json:"reason"`
-		PropAt    string `json:"proposed_at"`
-		DecidedAt string `json:"decided_at"`
-	} `json:"proposals"`
-	Events []struct {
-		TS     string `json:"ts"`
-		Kind   string `json:"kind"`
-		Detail string `json:"detail"`
-	} `json:"events"`
-}
-
-func printTab(t tabReply) {
+// printTab renders the hall's GET /account/tab reply (the shared
+// memberapi.Tab shape).
+func printTab(t memberapi.Tab) {
 	fmt.Printf("member:   %s\n", t.Member)
 	fmt.Printf("balance:  %d groats\n", t.Balance)
 	fmt.Printf("floor:    %d groats\n", t.Floor)
@@ -295,7 +250,7 @@ func printTab(t tabReply) {
 		fmt.Printf("\nproposals: %d\n", len(t.Proposals))
 		for _, p := range t.Proposals {
 			line := fmt.Sprintf("  #%d %s — %s (proposed %s",
-				p.ID, p.Model, p.Status, p.PropAt)
+				p.ID, p.Model, p.Status, p.ProposedAt)
 			if p.DecidedAt != "" {
 				line += ", decided " + p.DecidedAt
 			}
