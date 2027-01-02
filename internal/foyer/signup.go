@@ -236,22 +236,22 @@ func (s *Surface) signupAction(code string) string {
 	return s.Prefix + "/signup/" + url.PathEscape(code)
 }
 
+// releaseDownloadBase is the GitHub release download base
+// (#596): the release workflow attaches the stable asset names
+// and the SHA256SUMS, and every hall points its members at the
+// same one. The joined page's one-liner fetches
+// from here; the docs fences carry the same URL.
+const releaseDownloadBase = "https://github.com/mcdonc/" +
+	"inferguild/releases/latest/download/"
+
 func (s *Surface) fetchLine() string {
-	origin := s.stampedOrigin()
-	if origin == originPlaceholder || !s.Releases {
-		return ""
-	}
-	return "curl -fsSL " + origin +
-		"/release/guild-$(uname -s | tr A-Z a-z)-$(uname -m | " +
+	return "curl -fsSL " + releaseDownloadBase +
+		"guild-$(uname -s | tr A-Z a-z)-$(uname -m | " +
 		"sed 's/x86_64/amd64/;s/aarch64\\|arm64/arm64/').tar.gz | " +
 		"tar -xz guild"
 }
 
 func (s *Surface) attachLine() string {
-	origin := s.stampedOrigin()
-	if origin == originPlaceholder || !s.Releases {
-		return ""
-	}
 	return "./guild attach --engine-url http://127.0.0.1:8000 \\\n" +
 		"  --model <model-id> --quant <quant> --context <tokens>"
 }
@@ -281,9 +281,10 @@ func (s *Surface) cashInOrigin() string {
 }
 
 // joinedData is the outcome page: the account exists, the token is
-// on it — shown once, then never again. Fetch is the stamped
-// download and Attach the stamped share command, both empty when
-// the hall serves no installer. Origin is the hall's URL for the
+// on it — shown once, then never again. Fetch is the download
+// one-liner and Attach the share command. Both render for every
+// hall (#596): the fetch rides the GitHub release, so no
+// release-channel flag gates them. Origin is the hall's URL for the
 // one-file config the page hands over (#330), empty when the hall
 // stamps no usable origin.
 type joinedData struct {

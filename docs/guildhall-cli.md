@@ -99,7 +99,7 @@ Challenges need `--catalog-key`.
 | ------------------- | ------- | ------------------------------------------- |
 | `--ledger`          | none    | the SQLite ledger                           |
 | `--catalog`         | none    | the founder-curated catalog file            |
-| `--catalog-key`     | none    | the ed25519 key that signs the catalog      |
+| `--catalog-key`     | none    | the ed25519 key that signs the catalog; the served trust root derives from it |
 | `--release-dir`     | none    | the staged release files                    |
 | `--backup-dir`      | none    | where nightly snapshots go. Empty is none.  |
 | `--backup-interval` | 24h     | time between snapshots                      |

@@ -106,6 +106,19 @@ func ParsePublicKey(b []byte) (ed25519.PublicKey, error) {
 	return ed, nil
 }
 
+// PublicKeyPEM derives a signing key's public half and returns it as
+// the same PKIX PEM GenerateKey prints. The hall serves it at the
+// trust-root route, so the half members pin is always the half that
+// signs the catalog — a staged file cannot drift from the key. The
+// PKIX marshal cannot fail for an ed25519 key, so its error is dropped
+// rather than propagated.
+func PublicKeyPEM(priv ed25519.PrivateKey) []byte {
+	der, _ := x509.MarshalPKIXPublicKey(priv.Public())
+	return pem.EncodeToMemory(
+		&pem.Block{Type: "PUBLIC KEY", Bytes: der},
+	)
+}
+
 // GenerateKey mints a fresh guild signing key: the private half at
 // path (PKCS#8 PEM, created exclusively at 0600), the public half
 // returned as PEM — the founder pins the public key where members

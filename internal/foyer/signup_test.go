@@ -12,6 +12,11 @@ import (
 	"github.com/mcdonc/inferguild/internal/foyer"
 )
 
+// wantFetchLine is the joined page's fetch one-liner prefix: the
+// GitHub release base and the guild tarball naming the page renders.
+var wantFetchLine = "curl -fsSL https://github.com/mcdonc/" +
+	"inferguild/releases/latest/download/guild-$(uname -s"
+
 func startSignupPage(
 	t *testing.T,
 	lookup func(context.Context, string) (foyer.InviteView, error),
@@ -148,8 +153,8 @@ func TestSignupFormMints(t *testing.T) {
 
 		"use the guild",
 		"share a GPU (optional)",
-		"serves no guild binary",
-		"Ask the founder for the install command",
+		wantFetchLine,
+		"https://mcdonc.github.io/inferguild/recipe/",
 
 		"machine with a graphics card to use the guild",
 		"Using pi?",
@@ -161,12 +166,6 @@ func TestSignupFormMints(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)
 		}
-	}
-	if strings.Contains(body, "curl -fsSL") {
-		t.Error("no release channel, yet the joined page printed a fetch line")
-	}
-	if strings.Contains(body, "guild-recipe") {
-		t.Error("no release channel, yet the joined page printed a recipe pointer")
 	}
 	// #385: the pi steps shrank to install and /login — the mint
 	// step and the settings.json block are gone, and login asks
@@ -225,7 +224,6 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 		) (foyer.SignupGrant, error) {
 			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
 		},
-		Releases: true,
 	})
 	status, body := postForm(t,
 		srv.URL+"/signup/inv_TESTCREW23", "text/html",
@@ -237,12 +235,12 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 	for _, want := range []string{
 		"use the guild",
 		"share a GPU (optional)",
-		"curl -fsSL http://127.0.0.1:8080/release/guild-$(uname -s",
+		wantFetchLine,
 		"guild issue --label myapp",
 		"joined your account",
 		"guild attach",
 		"An appliance box (an Olares One)",
-		"http://127.0.0.1:8080/guild-recipe",
+		"https://mcdonc.github.io/inferguild/recipe/",
 		"http://127.0.0.1:8080/v1",
 		"Using pi?",
 	} {
@@ -271,7 +269,9 @@ func TestSignupJoinedInstallBranch(t *testing.T) {
 // the password-manager advice — the config block stays away, and the
 // token still renders exactly once. The pi paragraph still renders
 // (#342's nits); since #385 it teaches no settings.json block and no
-// guild issue mint step — /login mints the key itself.
+// guild issue mint step — /login mints the key itself. The download
+// pointer still renders (#596): it is the GitHub release, not the
+// hall's URL, so an unstampable origin takes nothing from it.
 func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 	srv := startSignupSurface(t, &foyer.Surface{
 		Name: "Longhall", Origin: "ftp://127.0.0.1:8080",
@@ -294,6 +294,8 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 	for _, want := range []string{
 		"password manager",
 		"<pre>mt_one</pre>",
+		wantFetchLine,
+		"guild attach",
 
 		"Using pi?",
 		"/login inferguild",
@@ -322,7 +324,9 @@ func TestSignupJoinedFallbackNoOrigin(t *testing.T) {
 // one page that still stamps origin: a web-shaped base carrying
 // shell metacharacters stamps nothing, so the joined page takes the
 // no-origin branch — the bare token and the password-manager advice,
-// no fetch line — and the metacharacters never reach the page.
+// no config block — and the metacharacters never reach the page. The
+// download pointer still renders (#596): it carries no origin, so
+// the guard has nothing to strip from it.
 func TestSignupJoinedUnstampableOrigin(t *testing.T) {
 	srv := startSignupSurface(t, &foyer.Surface{
 		Name: "Longhall", Origin: "https://hall.example/$(reboot)",
@@ -333,7 +337,6 @@ func TestSignupJoinedUnstampableOrigin(t *testing.T) {
 		) (foyer.SignupGrant, error) {
 			return foyer.SignupGrant{Member: name, Token: "mt_one"}, nil
 		},
-		Releases: true,
 	})
 	status, body := postForm(t,
 		srv.URL+"/signup/inv_TESTCREW23", "text/html",
@@ -345,13 +348,10 @@ func TestSignupJoinedUnstampableOrigin(t *testing.T) {
 	if strings.Contains(body, "$(reboot)") {
 		t.Error("the unstampable base reached the page")
 	}
-	if strings.Contains(body, "curl -fsSL") {
-		t.Error("an unstampable origin still rendered a fetch line")
-	}
 	for _, want := range []string{
 		"password manager",
 		"<pre>mt_one</pre>",
-		"serves no guild binary",
+		wantFetchLine,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("joined page lacks %q", want)

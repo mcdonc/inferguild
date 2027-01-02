@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -355,6 +357,10 @@ func TestRunServerRefusesAtBoot(t *testing.T) {
 		[]byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	badKey := filepath.Join(dir, "badkey.pem")
+	if err := os.WriteFile(badKey, []byte("not a pem"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	healthy := serverCfg{
 		ledgerPath:     filepath.Join(dir, "ledger.db"),
 		catalogPath:    filepath.Join(dir, "catalog.json"),
@@ -391,6 +397,14 @@ func TestRunServerRefusesAtBoot(t *testing.T) {
 		{"release set refused", func(c *serverCfg) {
 			c.releaseDir = badRelease
 		}},
+		{"trust root key refused", func(c *serverCfg) {
+			// The catalog key feeds the derived trust root too:
+			// a bad one refuses the boot even with no catalog
+			// file, because the route guild attach pins would
+			// serve nothing.
+			c.catalogPath = ""
+			c.catalogKeyPath = badKey
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := healthy
@@ -403,6 +417,58 @@ func TestRunServerRefusesAtBoot(t *testing.T) {
 				t.Fatalf("exit %d, want 1", code)
 			}
 		})
+	}
+}
+
+// TestRunServerServesTheDerivedTrustRoot pins the #596 shape: with
+// no release dir staged, the hall still serves the catalog trust
+// root at the route guild attach pins, derived from the catalog
+// key. The half members pin is always the half that signs.
+func TestRunServerServesTheDerivedTrustRoot(t *testing.T) {
+	dir := daemonDir(t)
+	addr := freeAddr(t)
+	cfg := serverCfg{
+		addr: addr, ledgerPath: filepath.Join(dir, "ledger.db"),
+		catalogPath:    filepath.Join(dir, "catalog.json"),
+		catalogKeyPath: filepath.Join(dir, "key.pem"),
+		guildName:      "testguild",
+		rate:           1, floor: 1, maxTokS: 8,
+		challengeInterval: time.Hour, challengeRotate: 24 * time.Hour,
+		absence: absenceCfg{ownerAfter: time.Hour,
+			modelAfter: time.Hour, sweep: time.Hour},
+		sweep: sweepCfg{interval: time.Hour},
+	}
+	exit := make(chan int, 1)
+	go func() { exit <- runServer(cfg) }()
+	waitServing(t, "http://"+addr)
+
+	resp, err := http.Get("http://" + addr + "/release/" + trustRootFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, want 200", resp.StatusCode)
+	}
+	priv, err := catalog.LoadPrivateKey(filepath.Join(dir, "key.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(body, catalog.PublicKeyPEM(priv)) {
+		t.Fatalf("served trust root is not the derived half:\n%s", body)
+	}
+
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case code := <-exit:
+		if code != 0 {
+			t.Fatalf("exit %d, want 0", code)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the daemon never exited")
 	}
 }
 

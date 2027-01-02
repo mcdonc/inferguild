@@ -33,8 +33,9 @@
 // coverage, no signature; the set's provenance lives in its source
 // (a Nix closure or the operator's staging) — and served at stable
 // URLs (/release/<file> and /release/manifest.json), with an index
-// page at /release/ listing the set (#464) — the recipe
-// pointer beside them (#148). guild.sh is retired (#242): the
+// page at /release/ listing the set (#464). The agent recipe left
+// this route (#596): /guild-recipe is a permanent redirect to the
+// docs page now. guild.sh is retired (#242): the
 // binary the member runs `guild attach` from is the installer.
 // #90 adds the challenge
 // rung's guildhall half (PROTOCOL.md §9): --challenges names the
@@ -86,6 +87,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
+	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/relay"
@@ -395,14 +397,15 @@ func runServer(cfg serverCfg) int {
 		AssuranceFloor: cfg.assuranceFloor, Challenges: challengeVerdictsOf(sched),
 		Reliability: tr})
 
-	// The release channel (#54): opened after the catalog and before
-	// the listener mounts its routes. Open proves the set coherent —
+	// The release surface (#54, #596): the staged channel and the
+	// derived trust root, opened after the catalog and before the
+	// listener mounts its routes. Open proves the set coherent —
 	// every artifact against its staged checksum, nothing unlisted
 	// in the dir; a set that fails refuses the boot, exactly like a
 	// bad catalog file does.
-	rel, err := openRelease(cfg)
+	rel, trustRoot, err := openReleaseSurface(cfg)
 	if err != nil {
-		log.Error("the release channel could not open", "err", err)
+		log.Error("the release surface could not open", "err", err)
 		return 1
 	}
 
@@ -411,17 +414,14 @@ func runServer(cfg serverCfg) int {
 	// rides the member tokens. The confirm page mounts with the
 	// ledger alone (a public page, no auth): the attestation behind
 	// the mint's mail. The signup page (#120) mounts with the
-	// mint: the form beside the rules, the key shown once. The
-	// recipe pointer in the invite mail rides the release channel
-	// (#482): a hall with no channel serves no recipe, and its
-	// mail carries no pointer.
-	isurf := inviteWiringOf(cfg, memberTokens, led, base, rel, log, ms)
+	// mint: the form beside the rules, the key shown once.
+	isurf := inviteWiringOf(cfg, memberTokens, led, base, log, ms)
 
 	mux := http.NewServeMux()
 	mux.Handle("/node", h.Handler())
 	prefix := linkMountPrefix(base, log)
 	mountFoyerSurface(mux,
-		foyerSurfaceOf(h, cat, base, cfg.guildName, rel, inviteLookup,
+		foyerSurfaceOf(h, cat, base, cfg.guildName, inviteLookup,
 			signupOf(isurf)),
 		prefix)
 	mux.Handle("/v1/chat/completions", r.Handler())
@@ -449,6 +449,7 @@ func runServer(cfg serverCfg) int {
 	)
 	mountMemberRoutes(mux, msurf)
 	mountReleaseChannel(mux, rel)
+	mountTrustRoot(mux, trustRoot)
 	// #191: the queue verbs answer the founder gate — the founder's
 	// member token and the founding-cohort mark — not network locality.
 	// A nil surface (the dev loop's --auth=false) keeps the routes
@@ -534,6 +535,18 @@ func mountReleaseChannel(
 	mux *http.ServeMux,
 	rel *release.Channel,
 ) {
+	// The agent recipe (#148, #596): the canonical intake
+	// walkthrough lives on the docs site now, so the route is a
+	// permanent redirect to the docs page — an old invite mail's
+	// pointer keeps working, and no second recipe copy drifts. The
+	// redirect mounts with or without a release channel: it carries
+	// no bytes of the set.
+	mux.Handle("/guild-recipe",
+		release.OldRouteHandler("/guild-recipe", invite.RecipeURL))
+	// The #157 rename's old recipe name: a permanent redirect to
+	// the same docs page, so a pre-rename mail link keeps working.
+	mux.Handle("/beadle-recipe",
+		release.OldRouteHandler("/beadle-recipe", invite.RecipeURL))
 	if rel == nil {
 		return
 	}
@@ -544,16 +557,38 @@ func mountReleaseChannel(
 	// artifacts themselves.
 	mux.Handle("/release", rel.IndexHandler())
 	mux.Handle("/release/", rel.IndexHandler())
-	// The agent recipe (#148): the canonical intake walkthrough,
-	// versioned with the guild this channel serves — the invite
-	// mail carries the pointer, never the recipe.
-	mux.Handle("/guild-recipe", rel.RecipeHandler())
-	// The #157 rename's old recipe name: a permanent redirect, so a
-	// pre-rename mail link keeps working. The literal is the old
-	// name on purpose — the from-path keeps the retired word so old
-	// links land on the new artifact.
-	mux.Handle("/beadle-recipe",
-		release.OldRouteHandler("/beadle-recipe", "/guild-recipe"))
+}
+
+// trustRootFile is the catalog trust root's name — the public half
+// guild attach pins as catalog.pub. The release channel serves the
+// same name from a staged set; the derived route below wins for it.
+const trustRootFile = "guild-engine-signing.pub"
+
+// mountTrustRoot serves the derived catalog trust root at the exact
+// route guild attach pins. It mounts with or without a release
+// channel; when both are up, the exact-match route wins over the
+// channel's /release/{file} pattern, so the derived half — the one
+// matching the signing key — is what members pin.
+func mountTrustRoot(mux *http.ServeMux, trustRoot []byte) {
+	if trustRoot == nil {
+		return
+	}
+	mux.Handle("/release/"+trustRootFile, trustRootHandler(trustRoot))
+}
+
+// trustRootHandler serves the derived PEM, GET and HEAD only, like
+// the release channel's artifact route.
+func trustRootHandler(pemBody []byte) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "release: GET only", http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write(pemBody)
+	})
 }
 
 func mountAccountSurface(
@@ -585,6 +620,24 @@ func relayCatalogOf(cat *catalog.Service) relay.Catalog {
 	return cat
 }
 
+// openReleaseSurface opens the two artifacts the hall serves at
+// /release/: the staged release channel (#54) and the derived
+// catalog trust root (#596). Either failure refuses the boot, and
+// the wrapped error names which one failed.
+func openReleaseSurface(
+	cfg serverCfg,
+) (*release.Channel, []byte, error) {
+	rel, err := openRelease(cfg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("release channel: %w", err)
+	}
+	trustRoot, err := openTrustRoot(cfg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("catalog trust root: %w", err)
+	}
+	return rel, trustRoot, nil
+}
+
 func openRelease(cfg serverCfg) (*release.Channel, error) {
 	if cfg.releaseDir == "" {
 		return nil, nil
@@ -601,6 +654,29 @@ func openRelease(cfg serverCfg) (*release.Channel, error) {
 		cfg.releaseDir,
 	)
 	return ch, nil
+}
+
+// openTrustRoot derives the catalog trust root — the public half of
+// the guild's signing key — for the hall to serve at the route guild
+// attach pins. It rides the catalog key the hall already holds, so the
+// half members pin is always the half that signs: a staged .pub cannot
+// drift from the key. No catalog key, no trust root; the release
+// channel's staged copy serves instead, when one is staged.
+func openTrustRoot(cfg serverCfg) ([]byte, error) {
+	if cfg.catalogKeyPath == "" {
+		return nil, nil
+	}
+	priv, err := catalog.LoadPrivateKey(cfg.catalogKeyPath)
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(
+		os.Stderr,
+		"guildhall: catalog trust root: derived from %s, serving at "+
+			"/release/guild-engine-signing.pub\n",
+		cfg.catalogKeyPath,
+	)
+	return catalog.PublicKeyPEM(priv), nil
 }
 
 func releaseNote(rel *release.Channel) string {

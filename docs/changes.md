@@ -107,6 +107,33 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
+- Member binary downloads come from the GitHub releases (#596):
+  the joined page's one-liner and the docs' fences point at
+  `releases/latest/download/`, and every hall serves the same
+  pointer — the pages no longer gate the fetch line on the hall's
+  release channel. The checksum verify step survives: the release
+  workflow already attaches the stable asset names and
+  SHA256SUMS. The catalog trust root stays on the hall: `guild
+  attach` still pins it from the hall's release route, so each
+  guild's key still travels with that guild.
+
+- The hall derives the catalog trust root it serves (#596): with
+  `--catalog-key`, the hall serves the public half of that key at
+  `/release/guild-engine-signing.pub`, with or without a staged
+  release dir. The derived half is the half that signs, so a
+  staged copy cannot drift from the key. When both are up, the
+  derived route wins for that one name. A key file that will not
+  load refuses the boot.
+
+- The agent recipe moved to a dedicated docs page (#596):
+  `docs/recipe.md`, a new nav entry. The invite mail and the
+  joined page point at the docs page, and the recipe keeps the
+  `<guildhall>` placeholder for the attach step — the page cannot
+  know a member's hall URL. The hall's `/guild-recipe` route
+  301-redirects to the docs page instead of serving a stamped
+  copy, so no second copy drifts. JOINING.md's intake section
+  links to the page instead of carrying a second copy.
+
 - `guild gift` no longer takes `--floor` (#580): the hall's own
   `--floor` gates the giver, the same number the daemon enforces.
   An override on the call could only disagree with the daemon.
@@ -205,6 +232,15 @@ tagged `vX.Y.Z`.
   `/slots`. An explicit `parallel: 1` still advertises one slot.
 
 ### Removed
+
+- The flake's `releaseSet` output and `nix/release-set.nix`
+  (#596): the binaries members download are built by CI and
+  attached to the GitHub releases, so the in-tree path that kept a
+  hall's directory fresh is gone. The hall's release-channel code
+  stays: `internal/release`, the `--release-dir` flag, and the
+  module's `releaseDir` option still serve the binaries for
+  members on older pages. The catalog trust root comes from
+  `--catalog-key` instead (see Changed).
 
 - The `guildhall` one-shots for the five governance acts (#580):
   `member elevate`, `member opt-out`, `member opt-in`, `member

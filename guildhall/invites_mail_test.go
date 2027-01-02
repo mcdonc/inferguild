@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
 	"github.com/mcdonc/inferguild/internal/testutil"
@@ -66,9 +67,9 @@ func TestInviteMailLane(t *testing.T) {
 		"Open this link to sign up:",
 		att.SignupURL,
 		"The guild's docs live at:",
-		"https://mcdonc.github.io/inferguild/",
+		invite.DocsURL,
 		"agent recipe",
-		"http://hall.example/guild-recipe",
+		invite.RecipeURL,
 		"The invitation expires " + expiry,
 	} {
 		if !strings.Contains(msg.data, want) {
@@ -90,13 +91,12 @@ func TestInviteMailLane(t *testing.T) {
 	}
 }
 
-// TestInviteMailNoReleaseChannel pins #482's review: a hall with
-// no release channel serves no /guild-recipe —
-// mountReleaseChannel mounts nothing when the channel is nil — so
-// its invite mail carries no recipe pointer. The joined page
-// hides the URL in the same case; the mail must not contradict
-// it.
-func TestInviteMailNoReleaseChannel(t *testing.T) {
+// TestInviteMailRecipePointerWithoutChannel pins #596: the recipe
+// lives on the docs site now, so the mail's pointer is one fixed
+// URL for every hall — a hall with no release channel still carries
+// it, and it resolves there. The pointer never rode the hall's
+// /guild-recipe route again.
+func TestInviteMailRecipePointerWithoutChannel(t *testing.T) {
 	sender := &fakeSender{}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	s := &inviteSurface{
@@ -121,10 +121,15 @@ func TestInviteMailNoReleaseChannel(t *testing.T) {
 	) {
 		t.Errorf("mail lacks the signup link:\n%s", body)
 	}
-	if strings.Contains(body, "guild-recipe") ||
-		strings.Contains(body, "agent recipe") {
+	if !strings.Contains(body, invite.RecipeURL) {
 		t.Errorf(
-			"the mail carries a recipe pointer the hall cannot serve:\n%s",
+			"the channel-less hall's mail lost the docs recipe pointer:\n%s",
+			body,
+		)
+	}
+	if strings.Contains(body, "hall.example/guild-recipe") {
+		t.Errorf(
+			"the mail still points at the hall's retired recipe route:\n%s",
 			body,
 		)
 	}

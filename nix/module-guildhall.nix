@@ -378,6 +378,8 @@ in
       description = ''
         The guild's ed25519 signing key (PKCS#8 PEM, 0600) — signs
         the catalog (#42). Mint one with `guildhall catalog keygen`.
+        The hall derives the trust root it serves at
+        /release/guild-engine-signing.pub from this key (#596).
         The release set carries checksums only (#168, #170); the key
         signs nothing there. Valid without a catalogFile; with
         neither set, the flag is inert.
@@ -388,15 +390,17 @@ in
       type = lib.types.nullOr lib.types.path;
       default = null;
       description = ''
-        The staged release dir (#54, #168, #418): guild and
+        The staged release dir (#54, #418): guild and
         guildhall bundles per platform, the version stamp, the
         checksum index, the pinned public key. Serves
         /release/&#60;file&#62;. The index page at /release/ lists the
         set.
         A Nix store path works because the channel is read-only.
-        The flake's `releaseSet` output is the no-staging shape:
-        the set builds from the same pin as the daemon, and a lock
-        bump moves both together.
+        Member binary downloads come from the GitHub releases
+        (#596), not this channel. It still serves the binaries
+        that members on older pages fetch from the hall. The
+        catalog trust root no longer depends on this dir: the hall
+        derives it from `catalogKeyFile` (#596).
       '';
     };
 

@@ -69,19 +69,6 @@
         # the release job's staging (#54, #418): cross-compiles
         # the CGO-free guild and guildhall for every served platform.
         go = (pkgsFor system).go;
-
-        # The release set (#168, #418): the guild and guildhall
-        # tarballs per served platform, the version stamp, the
-        # pinned public key, and the checksum index — built from
-        # this same source, so a
-        # guildhall host points releaseDir at this output's store
-        # path and a lock bump moves the daemon and the set
-        # together. The set's store name stays stable across
-        # commits (#177); guild.version and passthru.rev carry the
-        # rev.
-        releaseSet = (pkgsFor system).callPackage ./nix/release-set.nix {
-          version = self.shortRev or self.dirtyShortRev or "unknown";
-        };
       });
     };
 }

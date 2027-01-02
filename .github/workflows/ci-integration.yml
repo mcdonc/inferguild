@@ -58,7 +58,7 @@ jobs:
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
 
       - name: Build the guildhall and guild packages
-        run: nix build --keep-failed .#guildhall .#guild .#releaseSet
+        run: nix build --keep-failed .#guildhall .#guild
 
       # The build step's log shows only the last 25 lines of a
       # failed derivation, and the suites' fault-injection noise

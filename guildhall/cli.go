@@ -429,17 +429,20 @@ func addDaemonFlags(cmd *cobra.Command) *daemonOpts {
 		"catalog-key",
 		"",
 		"path to the guild's ed25519 signing key (PKCS#8 PEM, owner-only 0600; "+
-			"signs the catalog — mint one with 'guildhall catalog keygen')",
+			"signs the catalog — mint one with 'guildhall catalog keygen'; "+
+			"the hall derives the trust root it serves from this key)",
 	)
 	o.releaseDir = fs.String(
 		"release-dir",
 		"",
 		"path to the staged release dir (guild tarballs per platform, "+
-			"SHA256SUMS, the pinned public key, guild.version; enables the "+
+			"SHA256SUMS, guild.version; enables the "+
 			"release channel: an index at /release/ and /release/<file> at "+
 			"stable URLs. "+
 			"Integrity is checksum coverage at boot — the set's provenance "+
-			"lives in wherever it came from (a Nix closure, or your staging)",
+			"lives in wherever it came from (your staging). "+
+			"The catalog trust root comes from --catalog-key instead: the "+
+			"hall derives it and serves it with or without the dir",
 	)
 	o.rate = fs.Int64(
 		"rate",

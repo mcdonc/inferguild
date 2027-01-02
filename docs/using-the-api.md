@@ -16,9 +16,9 @@ The member verbs come from the `guild` command.
 [Getting an invite](getting-an-invite.md) shows the download and
 its checksum check. The fetch line also shows on the page after
 you join. That one-liner skips the checksum check. The
-checksum-checked fetch is the agent recipe, served at
-`/guild-recipe` on the hall. If you run an engine and
-want to help, [Sharing your GPU](sharing-your-gpu.md)
+checksum-checked fetch is the [agent recipe](recipe.md). If you
+run an engine and want to help,
+[Sharing your GPU](sharing-your-gpu.md)
 walks through the attach.
 
 ## Mint an API key

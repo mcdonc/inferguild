@@ -69,16 +69,14 @@ var (
 // advertises. Member surfaces carry no installer pointer (#242
 // retired guild.sh): the member acts from the CLI under their
 // key, and the member commands stay off the front door entirely —
-// the joined page carries them.
+// the joined page carries them. The joined page's download
+// pointer is the GitHub release (#596): every hall serves
+// the same one, so no release-channel flag gates it.
 type Surface struct {
 	Hub     *hub.Hub
 	Catalog *catalog.Service
 	Origin  string
 	Name    string
-	// Releases says whether the release channel is mounted — the
-	// one-liner fetches /release/<file>, and the pages must not
-	// print a route this guildhall does not serve.
-	Releases bool
 	// Prefix is the mount prefix the guildhall derived from the
 	// link base's path (mountFoyerSurface stamps it before
 	// mounting): the pages carry it on the stylesheet href and the

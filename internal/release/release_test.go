@@ -120,7 +120,6 @@ func serve(t *testing.T, ch *Channel) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.Handle("/release/{file}", ch.Handler())
-	mux.Handle("/guild-recipe", ch.RecipeHandler())
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv

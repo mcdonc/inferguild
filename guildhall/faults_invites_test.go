@@ -110,7 +110,7 @@ func inviteExec(
 
 func TestInviteWiringRefusesEmptyParts(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if inviteWiringOf(serverCfg{}, nil, nil, "", nil, log,
+	if inviteWiringOf(serverCfg{}, nil, nil, "", log,
 		newMailSenders(log)) != nil {
 		t.Fatal("a surface wired without its stores")
 	}
