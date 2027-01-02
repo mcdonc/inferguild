@@ -101,6 +101,13 @@ unlocks the extra acts. The hall knows the founder as the
 - `guild issue --member <name>` mints a key for another member.
 - `guild revoke <member> <label>` revokes one by name, with no
   plaintext.
+- `guild member elevate`, `opt-out`, `opt-in`, and `draw-cap` carry
+  the assembly's decisions: the late founding-cohort elevation, the
+  sweep exemption and its end, and the per-cycle draw cap. Each
+  takes `--reason`, recorded verbatim in the member's history.
+- `guild gift <from> <to> <amount>` moves groats between members.
+  The hall's own `--floor` gates the giver; `--note` carries the
+  journal entry's one-liner.
 
 ## Where each story lives
 

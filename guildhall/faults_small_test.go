@@ -39,21 +39,6 @@ func TestExecuteRefusesDaemonStrayArguments(t *testing.T) {
 	}
 }
 
-func TestGiftRefusesWrongArgumentCount(t *testing.T) {
-	dir := t.TempDir()
-	lp := filepath.Join(dir, "l.db")
-	ctx := context.Background()
-	led, err := ledger.Open(ctx, lp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	led.Close()
-	// Three arguments but no ledger: a usage error.
-	if code, _, _ := execGuildhall(t, "gift", "ada", "dev", "5"); code != 2 {
-		t.Fatalf("gift: %d, want 2", code)
-	}
-}
-
 func TestMemberListRefusalsAndFaults(t *testing.T) {
 	dir := t.TempDir()
 	lp := filepath.Join(dir, "l.db")
@@ -104,7 +89,7 @@ func TestMemberListRefusalsAndFaults(t *testing.T) {
 	}
 }
 
-func TestMemberDecisionAndDisableFaults(t *testing.T) {
+func TestMemberDisableFaults(t *testing.T) {
 	dir := t.TempDir()
 	lp := filepath.Join(dir, "l.db")
 	ctx := context.Background()
@@ -120,7 +105,8 @@ func TestMemberDecisionAndDisableFaults(t *testing.T) {
 	if code, _, _ := execGuildhall(t, "member", "disable", "ada"); code != 2 {
 		t.Fatalf("disable no-ledger: %d, want 2", code)
 	}
-	// The sweep decision write faults: the reason event refuses.
+	// A credential for the sweep to find: the mark's write is the
+	// act that faults, and the mark only rides a non-empty sweep.
 	led2, err := ledger.Open(ctx, lp)
 	if err != nil {
 		t.Fatal(err)
@@ -129,16 +115,7 @@ func TestMemberDecisionAndDisableFaults(t *testing.T) {
 		"ada"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := led2.DB().Exec(`CREATE TRIGGER no_opt
-		BEFORE INSERT ON member_events
-		BEGIN SELECT RAISE(ABORT, 'fault: no event'); END`); err != nil {
-		t.Fatal(err)
-	}
 	led2.Close()
-	if code, _, _ := execGuildhall(t, "member", "opt-out", "ada",
-		"--reason", "away", "--ledger", lp); code != 1 {
-		t.Fatalf("opt-out fault: %d, want 1", code)
-	}
 	// The disable itself faults: the disabled-flag write refuses.
 	led3, err := ledger.Open(ctx, lp)
 	if err != nil {

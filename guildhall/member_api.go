@@ -116,6 +116,18 @@ func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 		s.founderAuth(s.memberTokenIssueHandler))
 	mux.Handle("POST /members/{name}/tokens/revoke",
 		s.founderAuth(s.memberTokenRevokeHandler))
+	// The governance acts (#580): the five deliberative acts that
+	// moved off guildhall's ledger one-shots — the same founder
+	// gate, the same ledger methods, the assembly's reason verbatim.
+	mux.Handle("POST /members/{name}/elevate",
+		s.founderAuth(s.memberElevateHandler))
+	mux.Handle("POST /members/{name}/opt-out",
+		s.founderAuth(s.memberOptOutHandler))
+	mux.Handle("POST /members/{name}/opt-in",
+		s.founderAuth(s.memberOptInHandler))
+	mux.Handle("POST /members/{name}/draw-cap",
+		s.founderAuth(s.memberDrawCapHandler))
+	mux.Handle("POST /gift", s.founderAuth(s.giftHandler))
 	mux.Handle("GET /members", s.auth(s.memberListHandler))
 	mux.Handle("GET /account/tab", s.auth(s.tabHandler))
 }

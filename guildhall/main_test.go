@@ -553,7 +553,6 @@ func TestHelpListsSubcommands(t *testing.T) {
 		"catalog",
 		"token",
 		"member",
-		"gift",
 		"box",
 		"sweep",
 		"leaderboard",
@@ -571,8 +570,7 @@ func TestHelpListsSubcommands(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("member --help: exit %d", code)
 	}
-	for _, want := range []string{"elevate", "list", "disable", "opt-out",
-		"opt-in", "draw-cap"} {
+	for _, want := range []string{"list", "disable"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("member help does not mention %q:\n%s", want, out)
 		}

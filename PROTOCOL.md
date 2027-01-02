@@ -777,7 +777,7 @@ no percentages: the tab (§12) carries two server-computed badges,
 can invite and can cosign, each no with its reason.
 
 **Elevation.** The guild may bring a member into the founding
-cohort late, by assembly decision. `guildhall member elevate <name>
+cohort late, by assembly decision. `guild member elevate <name>
 --reason "<decision>"` marks the member permanently and records the
 decision as a visible ledger event. Elevation waives the tenure
 wait only. It never waives the two-signature gate, the standing
@@ -1077,17 +1077,25 @@ scopes (serving, member, founder):
 | deny a proposal | `POST /catalog/proposals/deny` | the draft dies with the founder's reason |
 | mint for a member | `POST /members/{name}/tokens` | the founder's api-key mint for another member (#191) |
 | revoke by name | `POST /members/{name}/tokens/revoke` | #186's founder half: the member from the path, the label from the body, no plaintext |
+| elevate a member | `POST /members/{name}/elevate` | the late founding-cohort elevation, the assembly's reason verbatim (#580) |
+| exempt from the sweep | `POST /members/{name}/opt-out` | the assembly's decision, recorded verbatim (#580) |
+| end the exemption | `POST /members/{name}/opt-in` | the assembly's decision, recorded verbatim (#580) |
+| set the draw cap | `POST /members/{name}/draw-cap` | the per-cycle cap, the assembly's reason verbatim (#580) |
+| move groats | `POST /gift` | one journal entry between members; the hall's floor gates the giver, and the box is not a giver (#580) |
 
 The queue verbs were phase-0's locality-gated surface; the gate
 replaces the locality, so a hall exposed past localhost keeps its
 queue behind the founder key. The unauthenticated posture remains
 only for halls with no key store at all (the dev loop's
 `--auth=false`). `guildhall` keeps the bootstrap root — `catalog
-keygen`, the first member token, offline repair — and the ledger acts
-that hold the privilege set from outside the API: `member elevate`
-(stays local by #191's decision, because a founder-key compromise
-must not reach the act that grows the founding cohort), `member
-list`, and `member disable` (#186's sweep of the three stores).
+keygen`, the first member token, offline repair — and the acts
+that stay local by #580's decision: `member list`,
+`member disable` (#186's sweep of the three stores, which keeps
+working with the hall down), and `token issue` (the bootstrap the
+API cannot carry, because the first token mints the credential
+the API runs on). The governance acts — `member elevate`, the
+sweep exemption, the draw cap, and `gift` — moved to the routes
+above; one way to do each act, and the hall must be up.
 
 A machine reads the account numbers from a node instead:
 `GET /account/status` authenticates the node token (the

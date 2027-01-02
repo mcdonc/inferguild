@@ -57,8 +57,9 @@
 // gate (the --founder name or the founding-cohort mark), the
 // invitation verbs are the members' own in the `guild` command, and
 // what stays here is the bootstrap root — `catalog keygen`, the
-// first member token, offline repair — and `member elevate/list`, the
-// ledger acts that define the privilege set from outside it.
+// first member token, offline repair — and `member list` and
+// `member disable`, the privilege set's read and the credential
+// sweep, which stay local (#580).
 // #158 retires the member browser surfaces: the
 // confirm page, its capability approve route, and the account page
 // come out; the CLI is the only member act. #437 returns one

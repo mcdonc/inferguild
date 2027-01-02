@@ -113,33 +113,31 @@ once.
 
 Each reads the ledger directly. `--ledger <path>` is required.
 `catalog keygen` is the exception. It takes `--output <path>` and
-never opens the ledger.
+never opens the ledger. The hall can stay up while you run one.
 
-| Command                                         | What it does                                     |
-| ----------------------------------------------- | ------------------------------------------------ |
-| `catalog keygen`                                | mint the catalog's ed25519 signing key           |
-| `token issue --member <name>`                   | mint a member token, or repair one               |
-| `member list`                                   | one line per member, the founding cohort tagged  |
-| `member disable <name>`                         | sweep a member out of the credential stores      |
-| `member elevate <name> --reason "<why>"`        | record a late founding-cohort elevation          |
-| `member opt-out <name> --reason "<why>"`        | exempt a member from the sweep                   |
-| `member opt-in <name> --reason "<why>"`         | end the exemption                                |
-| `member draw-cap <name> <cap> --reason "<why>"` | set the per-cycle draw cap                       |
-| `sweep --dry-run`                               | preview the sweep with the books open            |
-| `sweep --day YYYY-MM-DD`                        | backfill a missed day                            |
-| `box`                                           | the common box's depth                           |
-| `gift`                                          | move groats between members                      |
-| `leaderboard`                                   | the board, read from the ledger                  |
-| `flagged`                                       | the review queue of flagged jobs                 |
-| `reverse`                                       | reverse a flagged job's credit                   |
+| Command                         | What it does                                     |
+| ------------------------------- | ------------------------------------------------ |
+| `catalog keygen`                | mint the catalog's ed25519 signing key           |
+| `token issue --member <name>`   | mint a member token, or repair one               |
+| `member list`                   | one line per member, the founding cohort tagged  |
+| `member disable <name>`         | sweep a member out of the credential stores      |
+| `sweep --dry-run`               | preview the sweep with the books open            |
+| `sweep --day YYYY-MM-DD`        | backfill a missed day                            |
+| `box`                           | the common box's depth                           |
+| `leaderboard`                   | the board, read from the ledger                  |
+| `flagged`                       | the review queue of flagged jobs                 |
+| `reverse`                       | reverse a flagged job's credit                   |
 
-The assembly's reason is recorded verbatim. The hall can stay up
-while you run one.
+The founder's governance acts — the late elevation, the sweep
+exemption and its end, the draw cap, and the gift — live in the
+`guild` command now (#580). They need the hall up.
+`member disable` and `token issue` stay here: the disable sweep
+keeps working with the hall down, and an API that needs a token
+cannot mint the first token.
 
 `sweep` also takes `--interval`, `--slice-bp`, and `--keepback`, the
-sweep's numbers for this run. `gift` takes `--note` for the journal
-entry and `--floor` for a giver with no floors row. Run
-`guildhall <command> --help` for every flag.
+sweep's numbers for this run. Run `guildhall <command> --help` for
+every flag.
 
 ## Next
 

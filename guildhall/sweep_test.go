@@ -509,7 +509,7 @@ func TestSweepLogRoute(t *testing.T) {
 	}
 }
 
-func TestSweepOptOutCLI(t *testing.T) {
+func TestSweepRespectsTheOptOutDecision(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "ledger.db")
 	led, err := ledger.Open(ctx, path)
@@ -528,18 +528,19 @@ func TestSweepOptOutCLI(t *testing.T) {
 	}
 	defer led.Close()
 
-	code, _, _ := execGuildhall(t, "member", "opt-out",
-		"alice", "--reason", "the assembly's decision",
-		"--ledger", path)
-	if code != 0 {
-		t.Fatalf("opt-out exit = %d, want 0", code)
+	// The opt-out and the opt-in are the assembly's decisions, and
+	// the ledger carries them (#580 moved the acts to the guild
+	// command's routes; the sweep reads the same rows).
+	if err := led.SetSweepOptOut(ctx, "alice",
+		"the assembly's decision"); err != nil {
+		t.Fatalf("opt-out: %v", err)
 	}
 	events, _ := led.Events(ctx, "alice")
 	if len(events) != 1 || events[0].Kind != ledger.EventSweepOptOut ||
 		events[0].Detail != "the assembly's decision" {
 		t.Fatalf("alice events = %+v, want the recorded decision", events)
 	}
-	code, _, _ = execGuildhall(t, "sweep",
+	code, _, _ := execGuildhall(t, "sweep",
 		"--ledger", path, "--slice-bp", "1000")
 	if code != 0 {
 		t.Fatalf("sweep exit = %d, want 0", code)
@@ -548,11 +549,9 @@ func TestSweepOptOutCLI(t *testing.T) {
 		t.Errorf("alice balance = %d, want 50 — the opt-out holds", bal)
 	}
 
-	code, _, _ = execGuildhall(t, "member", "opt-in",
-		"alice", "--reason", "the assembly reconsiders",
-		"--ledger", path)
-	if code != 0 {
-		t.Fatalf("opt-in exit = %d, want 0", code)
+	if err := led.ClearSweepOptOut(ctx, "alice",
+		"the assembly reconsiders"); err != nil {
+		t.Fatalf("opt-in: %v", err)
 	}
 	if out, _ := led.SweepOptOuts(ctx); len(out) != 0 {
 		t.Errorf("opt-outs = %v, want empty after the opt-in", out)
@@ -565,17 +564,5 @@ func TestSweepOptOutCLI(t *testing.T) {
 	}
 	if bal, _ := led.Balance(ctx, "alice"); bal != 45 {
 		t.Errorf("alice balance = %d, want 45 — the opt-in restored the sweep", bal)
-	}
-
-	if exit, _, _ := execGuildhall(t, "member", "opt-out",
-		"alice", "bob", "--reason", "x", "--ledger", path,
-	); exit != 2 {
-		t.Errorf("stray-word opt-out exit = %d, want 2", exit)
-	}
-
-	if exit, _, _ := execGuildhall(t, "member", "opt-out",
-		"alice", "--ledger", path,
-	); exit != 2 {
-		t.Errorf("opt-out without a reason exit = %d, want 2", exit)
 	}
 }
