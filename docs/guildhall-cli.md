@@ -39,6 +39,7 @@ them, put a reverse proxy in front.
 | `--sweep-keepback`     | 0       | groats kept exempt from the sweep                                    |
 | `--draw-cap-default`   | 0       | the draw cap, in groats, per sweep interval                          |
 | `--max-tokens`         | 2048    | the worst case a request with no `max_tokens` is priced at           |
+| `--max-tok-s`          | 1e6     | the tokens-per-second ceiling for uncataloged models (0: unjudged)   |
 
 The assembly sets these numbers. The hall executes.
 
@@ -104,14 +105,20 @@ Challenges need `--catalog-key`.
 | `--backup-interval` | 24h     | time between snapshots                      |
 | `--backup-keep`     | 14      | snapshots kept                              |
 
+Three flags seed the pre-#232 credential files into the ledger:
+`--node-tokens`, `--member-tokens`, and `--api-keys`. The seed lands
+once.
+
 ## One-shot acts
 
 Each reads the ledger directly. `--ledger <path>` is required.
+`catalog keygen` is the exception. It takes `--output <path>` and
+never opens the ledger.
 
 | Command                                         | What it does                                     |
 | ----------------------------------------------- | ------------------------------------------------ |
 | `catalog keygen`                                | mint the catalog's ed25519 signing key           |
-| `token issue`                                   | mint the first member token, or repair one       |
+| `token issue --member <name>`                   | mint a member token, or repair one               |
 | `member list`                                   | one line per member, the founding cohort tagged  |
 | `member disable <name>`                         | sweep a member out of the credential stores      |
 | `member elevate <name> --reason "<why>"`        | record a late founding-cohort elevation          |
@@ -128,6 +135,11 @@ Each reads the ledger directly. `--ledger <path>` is required.
 
 The assembly's reason is recorded verbatim. The hall can stay up
 while you run one.
+
+`sweep` also takes `--interval`, `--slice-bp`, and `--keepback`, the
+sweep's numbers for this run. `gift` takes `--note` for the journal
+entry and `--floor` for a giver with no floors row. Run
+`guildhall <command> --help` for every flag.
 
 ## Next
 

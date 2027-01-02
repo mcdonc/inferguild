@@ -6,14 +6,14 @@ member's map of it.
 Every verb that talks to the hall finds its URL the same way.
 `--hall <url>` wins for one call. Next is the config file's `hall`
 key, then `$GUILD_HALL`, then the dev hall. A URL with no port uses
-the scheme's standard port. `serve` and `status` also take `--state`,
-the daemon's own state directory. `serve` connects to the hall's
-`/node` socket: it derives the URL from the base, http to ws and
-https to wss.
+the scheme's standard port. `serve`, `status`, and `attach` also
+take `--state`, the daemon's own state directory. `serve` connects
+to the hall's `/node` socket: it derives the URL from the base,
+http to ws and https to wss.
 
 ## The config file
 
-Every verb reads one file. It lives at
+Every verb that talks to the hall reads one file. It lives at
 `~/.config/guild/config.yaml`, or at `$XDG_CONFIG_HOME/guild/config.yaml`.
 It holds three keys:
 
@@ -31,7 +31,7 @@ explicit flag wins over the file. `--config <path>` selects another
 file.
 
 A config that holds `token` belongs at mode 600. The verbs warn
-when it is not.
+when the file is not owner-only.
 
 ## Member verbs
 
@@ -49,10 +49,10 @@ when it is not.
 | `catalog list`   | the hall's accepted Book of Rates.                        |
 | `catalog delist` | pull a model out of the Book of Rates (yours; the founder's: any). |
 | `attach`         | mint this machine's identity and configure the engine.    |
-| `invite`         | draft, cosign, list, and show invitations.                |
+| `invite`         | draft, pending, cosign, list, and show invitations.       |
 
 `--json` prints the hall's answer verbatim on `tab`, `leaderboard`,
-`fleet`, `members`, and `nodes`.
+`fleet`, `members`, `nodes`, and `catalog list`.
 
 ## Serving verbs
 
@@ -67,7 +67,7 @@ when it is not.
 
 The serving verbs read the state directory, `~/.local/state/guild`
 by default, or `$XDG_STATE_HOME/guild` when that variable is set.
-`--state <dir>` selects another. Both also read the
+`--state <dir>` selects another. Serve and status also read the
 config file's `hall`, the way the member verbs do.
 
 ## Invitations
@@ -92,8 +92,9 @@ sends nothing, and `pending` stays the way to hear of drafts.
 
 ## Founder verbs
 
-The founder uses the same binary. The founder's token from
-`$GUILD_TOKEN` unlocks the extra acts:
+The founding cohort uses the same binary. A founder's member token
+unlocks the extra acts. The hall knows the founder as the
+`--founder` name or the ledger's founding-cohort mark:
 
 - `guild catalog proposals`, `approve`, `deny`, and `list` work the
   proposal queue and the catalog.
