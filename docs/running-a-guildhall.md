@@ -186,7 +186,9 @@ guild catalog deny <member> <model> --reason "<why>"
 ```
 
 The reason goes to the member. Keep the catalog key private. It is
-the club's trust root.
+the club's trust root. The hall derives the public half from this
+key and serves it at `/release/guild-engine-signing.pub`. That is
+the file `guild attach` pins.
 
 ## Next
 

@@ -117,6 +117,14 @@ tagged `vX.Y.Z`.
   attach` still pins it from the hall's release route, so each
   guild's key still travels with that guild.
 
+- The hall derives the catalog trust root it serves (#596): with
+  `--catalog-key`, the hall serves the public half of that key at
+  `/release/guild-engine-signing.pub`, with or without a staged
+  release dir. The derived half is the half that signs, so a
+  staged copy cannot drift from the key. When both are up, the
+  derived route wins for that one name. A key file that will not
+  load refuses the boot.
+
 - The agent recipe moved to a dedicated docs page (#596):
   `docs/recipe.md`, a new nav entry. The invite mail and the
   joined page point at the docs page, and the recipe keeps the
@@ -230,9 +238,9 @@ tagged `vX.Y.Z`.
   attached to the GitHub releases, so the in-tree path that kept a
   hall's directory fresh is gone. The hall's release-channel code
   stays: `internal/release`, the `--release-dir` flag, and the
-  module's `releaseDir` option still serve the catalog trust root
-  that `guild attach` pins from the hall's `/release/` route, and
-  the binaries for members on older pages.
+  module's `releaseDir` option still serve the binaries for
+  members on older pages. The catalog trust root comes from
+  `--catalog-key` instead (see Changed).
 
 - The `guildhall` one-shots for the five governance acts (#580):
   `member elevate`, `member opt-out`, `member opt-in`, `member

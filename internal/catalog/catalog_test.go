@@ -717,6 +717,46 @@ func TestGenerateKey(t *testing.T) {
 	}
 }
 
+// TestPublicKeyPEM pins the derived trust root: the PEM
+// PublicKeyPEM returns is byte-identical to the public half
+// GenerateKey prints, and it parses back to the private key's
+// public half. The hall serves this PEM at the trust-root route,
+// so the half members pin is always the half that signs.
+func TestPublicKeyPEM(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "key.pem")
+	pubPEM, err := catalog.GenerateKey(path)
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	priv, err := catalog.LoadPrivateKey(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	got := catalog.PublicKeyPEM(priv)
+	if !bytes.Equal(got, pubPEM) {
+		t.Fatalf(
+			"derived half differs from the half keygen printed:\n%s\n%s",
+			got, pubPEM,
+		)
+	}
+	blk, _ := pem.Decode(got)
+	if blk == nil || blk.Type != "PUBLIC KEY" {
+		t.Fatalf("not a PUBLIC KEY PEM block: %q", got)
+	}
+	pub, err := x509.ParsePKIXPublicKey(blk.Bytes)
+	if err != nil {
+		t.Fatalf("parse public half: %v", err)
+	}
+	ed, ok := pub.(ed25519.PublicKey)
+	if !ok {
+		t.Fatalf("public half is %T, want ed25519", pub)
+	}
+	if !ed.Equal(priv.Public().(ed25519.PublicKey)) {
+		t.Fatal("derived half does not match the private key's public half")
+	}
+}
+
 func challengeFixture() *protocol.ChallengeDispatch {
 	zero := 0.0
 	var templated protocol.ChatMessage

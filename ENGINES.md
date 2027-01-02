@@ -321,11 +321,17 @@ The guildhall can also serve a staged dir: `--release-dir` names
 it, and the hall verifies the whole set at boot — every artifact
 must match its checksum, and the dir must hold nothing unlisted.
 The channel reads its dir and never writes one. A Nix store path
-therefore serves as well as a mutable directory. Member binary downloads no longer come through this channel. It
-still serves the catalog trust root that `guild attach` pins from
-the hall's `/release/` route, and the binaries that members on
-older pages still fetch from the hall. The NixOS module's
-`releaseDir` option is the same flag.
+therefore serves as well as a mutable directory. Member binary
+downloads no longer come through this channel. It still serves
+the binaries that members on older pages fetch from the hall.
+The NixOS module's `releaseDir` option is the same flag.
+
+The catalog trust root comes from the signing key, not the staged
+dir. With `--catalog-key`, the hall derives the public half and
+serves it at `/release/guild-engine-signing.pub`, the route
+`guild attach` pins. The derived half is the half that signs, so a
+staged copy cannot drift from the key. When both are up, the
+derived route wins for that one name.
 
 Upgrading from a pre-#170 set means deleting the old
 `SHA256SUMS.sig`: the channel refuses any file it does not know.
