@@ -96,8 +96,8 @@ func daemonOnly(cmd *cobra.Command, args []string) error {
 // The help tree's two scopes, the structure usageText carried. The
 // founder's acts are flags and sub-verbs of the member verbs (the
 // --member on issue, the pair on revoke, the queue under catalog),
-// plus the governance acts under member and gift (#580); the
-// member group carries them all.
+// plus the governance acts under member and gift (#580) and the
+// box's depth read (#582); the member group carries them all.
 const (
 	memberGroup  = "member"
 	servingGroup = "serving"
@@ -112,9 +112,9 @@ func newRootCmd() *cobra.Command {
 
 Member verbs act on the hall's Bearer API from the member's own
 machine: join, attach, nodes, fleet, members, address, issue,
-revoke, tab, leaderboard, and invite. The member token is typed,
-piped, or read from the config — its token or tokenfile — never
-argv.
+revoke, tab, leaderboard, box, and invite. The member token is
+typed, piped, or read from the config — its token or tokenfile —
+never argv.
 
 Founder verbs act on the same API, the founding cohort alone —
 the founder's member token from $GUILD_TOKEN, the config's
@@ -174,6 +174,7 @@ names another.`,
 		newTabCmd(),
 		newLeaderboardCmd(),
 		newInviteCmd(),
+		newBoxCmd(),
 		newServeCmd(),
 		newSetupCmd(),
 		newCatalogCmd(),

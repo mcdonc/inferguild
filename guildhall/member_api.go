@@ -129,6 +129,11 @@ func mountMemberRoutes(mux *http.ServeMux, s *memberSurface) {
 		s.founderAuth(s.memberDrawCapHandler))
 	mux.Handle("POST /gift", s.founderAuth(s.giftHandler))
 	mux.Handle("GET /members", s.auth(s.memberListHandler))
+	// The common box's depth (#582): the club's own account's number
+	// on the member surface. Any member reads it, the way any member
+	// reads the roster — the depth is the guild's shared number, not
+	// a secret, but it is not for the street either.
+	mux.Handle("GET /box", s.auth(s.boxHandler))
 	mux.Handle("GET /account/tab", s.auth(s.tabHandler))
 }
 
