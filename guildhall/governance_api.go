@@ -228,7 +228,7 @@ func (s *memberSurface) memberDrawCapHandler(
 	}
 	reason := strings.TrimSpace(body.Reason)
 	if reason == "" {
-		http.Error(w, "the draw-cap carries its reason — the "+
+		http.Error(w, "the draw-cap call carries its reason — the "+
 			"assembly's decision is the record",
 			http.StatusBadRequest)
 		return
