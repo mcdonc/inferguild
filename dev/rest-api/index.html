@@ -1112,7 +1112,10 @@ operator who wants to see what the CLI sends.</p>
 </tbody>
 </table>
 <p>The two OpenAI routes need an API key, not a member token. The
-invite routes need the code itself.</p>
+invite routes need the code itself. The box route is not on this
+surface. The depth is the guild's shared number, but it is not for
+the street either. It reads on the member routes below, under any
+member's token.</p>
 <p>A chat request may carry <code>X-Guild-Assurance-Min</code>. The value is
 <code>declared</code> or <code>challenge-verified</code>, and any other value is a 400.
 The header tightens the dispatch floor for that one request. The
@@ -1159,6 +1162,10 @@ header can never loosen it.</p>
 <tr>
 <td><code>GET /members</code></td>
 <td>the guild's current members — names and who vouched</td>
+</tr>
+<tr>
+<td><code>GET /box</code></td>
+<td>the common box's depth — the club's account (#582)</td>
 </tr>
 <tr>
 <td><code>GET /fleet</code></td>
