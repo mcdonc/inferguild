@@ -43,6 +43,7 @@ when the file is not owner-only.
 | `address set`    | re-point the club's mail for you.                         |
 | `tab`            | your balance, floor, entries, and standing.               |
 | `leaderboard`    | the guild's one board.                                    |
+| `box`            | the common box's depth — the club's account.              |
 | `fleet`          | the nodes online and the models they serve.               |
 | `members`        | the guild's current members — names and who vouched.      |
 | `nodes`          | the machines holding identities on your account.          |
@@ -52,7 +53,7 @@ when the file is not owner-only.
 | `invite`         | draft, pending, cosign, list, and show invitations.       |
 
 `--json` prints the hall's answer verbatim on `tab`, `leaderboard`,
-`fleet`, `members`, `nodes`, and `catalog list`.
+`box`, `fleet`, `members`, `nodes`, and `catalog list`.
 
 ## Serving verbs
 

@@ -1063,6 +1063,7 @@ and a refusal is the fixed 401 or the route's own honest status.
 | mint an API key | `POST /tokens` | member token | one labeled token for one app (#133), plaintext in the reply alone |
 | revoke an API key | `POST /tokens/revoke` | member token | one of the caller's own tokens, by its plaintext |
 | the tab | `GET /account/tab` | member token | the balance, floor, earnings, address, invitation badges, newest entries capped at 20 (#334), proposal records, and member events in one pull |
+| the box's depth | `GET /box` | member token | the common box's balance, the club's own account's number: fed by the sweep, drawn down by floor exhaustion. Any member reads it, the way any member reads the roster, and the sweep log cannot reconstruct it: draws debit the box and gifts can credit it (#582) |
 
 The founder acts through the same API under the founder gate
 (#191): the member `--founder` pins, or a member the assembly

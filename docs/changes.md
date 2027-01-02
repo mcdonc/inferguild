@@ -7,6 +7,16 @@ tagged `vX.Y.Z`.
 ## \[Unreleased]
 
 ### Added
+- The common box's depth on a member route and a guild verb
+  (#582). `GET /box` answers the box's balance as JSON to any
+  member's token. The depth is the guild's shared number, but it
+  is not for the street. `guild box` reads it from the running
+  hall, the token resolving and traveling the way every member
+  verb's does. The sweep log cannot reconstruct the depth: draws
+  debit the box and gifts can credit it. `guildhall box` and
+  `guildhall sweep --preview` stay, reading the ledger file with
+  the hall down.
+
 - The founder governance acts moved to the guild command (#580):
   `guild member elevate`, `guild member opt-out`, `guild member
   opt-in`, `guild member draw-cap`, and `guild gift`. The hall

@@ -33,7 +33,10 @@ operator who wants to see what the CLI sends.
 | `GET /sweeps`                 | the sweep log. The books are open.              |
 
 The two OpenAI routes need an API key, not a member token. The
-invite routes need the code itself.
+invite routes need the code itself. The box route is not on this
+surface. The depth is the guild's shared number, but it is not for
+the street either. It reads on the member routes below, under any
+member's token.
 
 A chat request may carry `X-Guild-Assurance-Min`. The value is
 `declared` or `challenge-verified`, and any other value is a 400.
@@ -55,6 +58,7 @@ The member token authorizes every route here.
 | `GET /nodes`                    | the machines holding identities on your account      |
 | `POST /nodes/{id}/revoke`       | kill one of your node identities                     |
 | `GET /members`                  | the guild's current members — names and who vouched  |
+| `GET /box`                      | the common box's depth — the club's account (#582)   |
 | `GET /fleet`                    | the nodes online and the models they serve           |
 | `POST /catalog/delist`          | pull your own model out of the Book of Rates         |
 | `GET /leaderboard`              | the guild's one board                                |
