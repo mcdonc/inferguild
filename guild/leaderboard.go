@@ -11,13 +11,14 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
 
 func runLeaderboard(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	return memberGet(log, cmd, args, "/leaderboard",
 		func(body []byte) int {
-			var board leaderboardReply
+			var board memberapi.Leaderboard
 			if err := json.Unmarshal(body, &board); err != nil {
 				log.Error("guild: leaderboard: the hall's answer is not a "+
 					"board", "err", err)
@@ -28,18 +29,9 @@ func runLeaderboard(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		})
 }
 
-// leaderboardReply mirrors the hall's GET /leaderboard shape (#267's
-// wire) — the fields `guild leaderboard` renders.
-type leaderboardReply struct {
-	WindowDays int `json:"window_days"`
-	Ranked     []struct {
-		Member   string `json:"member"`
-		Released int64  `json:"released"`
-	} `json:"ranked"`
-	NotShown int `json:"not_shown"`
-}
-
-func printLeaderboard(b leaderboardReply) {
+// printLeaderboard renders the hall's GET /leaderboard reply
+// (#267's wire, shared as memberapi.Leaderboard).
+func printLeaderboard(b memberapi.Leaderboard) {
 	fmt.Printf("the leaderboard — groats released, rolling %d days\n",
 		b.WindowDays)
 	if len(b.Ranked) == 0 {

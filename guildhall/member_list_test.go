@@ -7,18 +7,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mcdonc/inferguild/internal/memberapi"
 )
 
-func decodeMemberList(t *testing.T, body string) memberListReply {
+func decodeMemberList(t *testing.T, body string) memberapi.MembersView {
 	t.Helper()
-	var r memberListReply
+	var r memberapi.MembersView
 	if err := json.Unmarshal([]byte(body), &r); err != nil {
 		t.Fatalf("the list is not JSON: %v (%s)", err, body)
 	}
 	return r
 }
 
-func rowOf(t *testing.T, r memberListReply, name string) (
+func rowOf(t *testing.T, r memberapi.MembersView, name string) (
 	sponsor, cosigner string,
 ) {
 	t.Helper()

@@ -17,6 +17,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
 )
@@ -221,11 +222,11 @@ func TestLeaderboardFaultsAndFormatting(t *testing.T) {
 	}
 	// The formatting arms: never advertised, no jobs, and both.
 	if got := formatReliability(
-		reliabilityRowJSON{}); got != "(never advertised)" {
+		memberapi.Reliability{}); got != "(never advertised)" {
 		t.Fatalf("format: %s", got)
 	}
 	bp := 9900
-	if got := formatReliability(reliabilityRowJSON{UptimeBP: &bp}); got !=
+	if got := formatReliability(memberapi.Reliability{UptimeBP: &bp}); got !=
 		"(uptime 99.00%, no jobs)" {
 		t.Fatalf("format: %s", got)
 	}

@@ -25,13 +25,13 @@ import (
 
 	"log/slog"
 
-	"github.com/mcdonc/inferguild/internal/account"
 	"github.com/mcdonc/inferguild/internal/apikey"
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
@@ -59,7 +59,7 @@ type memberSurface struct {
 	// member may do (#117) — the tab's eligibility badges. Nil
 	// leaves the section out of the tab: the ledgerless shapes
 	// that mint no invitations show none.
-	invitesOf func(context.Context, string) account.Invites
+	invitesOf func(context.Context, string) memberapi.Invites
 	// maxMembers is the guild's size cap (#280): the redeem's
 	// backstop refuses a mint that would grow the guild at the
 	// cap. 0 means no cap.
@@ -76,7 +76,7 @@ func memberWiringOf(
 	led *ledger.Store,
 	founder string,
 	floorDefault int64,
-	invitesOf func(context.Context, string) account.Invites,
+	invitesOf func(context.Context, string) memberapi.Invites,
 	maxMembers int,
 	onRedeem *onRedeemHook,
 	log *slog.Logger,
@@ -94,7 +94,7 @@ func memberWiringOf(
 
 func invitesOfOf(
 	isurf *inviteSurface,
-) func(context.Context, string) account.Invites {
+) func(context.Context, string) memberapi.Invites {
 	if isurf == nil {
 		return nil
 	}
@@ -287,22 +287,6 @@ func decodeOptionalBody(
 
 // ---------------------------------------------------------------- join
 
-// redeemBody is POST /invite/{code}/redeem's shape: the display
-// name the new member goes by. It must be the attested invitee —
-// the sponsor vouched for that person, and the invitation mints
-// that member, not another (#120's rule).
-type redeemBody struct {
-	Name string `json:"name"`
-}
-
-// redeemReply is the mint's answer. The token is in it once — this
-// response is the only place the plaintext ever travels after the
-// mint, and the route never logs it.
-type redeemReply struct {
-	Member string `json:"member"`
-	Token  string `json:"token"`
-}
-
 func (s *memberSurface) redeemHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
@@ -320,7 +304,7 @@ func (s *memberSurface) redeemHandler() http.Handler {
 		if !ok {
 			return
 		}
-		var body redeemBody
+		var body memberapi.Redeem
 		if !decodeBody(w, req, &body, "the body is one JSON object") {
 			return
 		}
@@ -455,7 +439,9 @@ func (s *memberSurface) grantRedeemed(
 	// The grant is committed; the hook runs off the reply
 	// (#573). A nil hook is the flag's absence, not a fault.
 	s.onRedeem.redeem(inv)
-	writeJSON(w, http.StatusCreated, redeemReply{Member: name, Token: tok})
+	writeJSON(w, http.StatusCreated, memberapi.RedeemReply{
+		Member: name, Token: tok,
+	})
 }
 
 // ---------------------------------------------------------------- nodes
@@ -473,15 +459,6 @@ const ErrNodeQuotaSentence = "this account holds its quota of " +
 	"your machines, or the founder's member disable, which also " +
 	"sweeps the member's tokens and keys"
 
-// nodeMintBody is POST /nodes's optional shape: the identity the
-// mint supersedes (#245). A re-mint over a standing identity names
-// it here, and the mint transaction revokes it — a re-attach
-// leaves one live row, not two. Absent (the ordinary fresh
-// machine), nothing is revoked.
-type nodeMintBody struct {
-	Replaces string `json:"replaces"`
-}
-
 func (s *memberSurface) nodeMintHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -495,7 +472,7 @@ func (s *memberSurface) nodeMintHandler(
 	if !s.needLedger(w) {
 		return
 	}
-	var body nodeMintBody
+	var body memberapi.NodeMint
 	if !decodeOptionalBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
@@ -519,28 +496,9 @@ func (s *memberSurface) nodeMintHandler(
 		return
 	}
 	s.log.Info("node minted", "node_id", nodeID, "member", member)
-	writeJSON(w, http.StatusCreated, map[string]string{
-		"member": member, "node_id": nodeID, "token": token,
+	writeJSON(w, http.StatusCreated, memberapi.NodeMintReply{
+		Member: member, NodeID: nodeID, Token: token,
 	})
-}
-
-// nodeEntry is one live node identity as GET /nodes carries it
-// (#245): the id, the issued stamp, and the last-seen when the
-// registry knows one. No credential material rides the read.
-type nodeEntry struct {
-	NodeID   string `json:"node_id"`
-	Issued   string `json:"issued"`
-	LastSeen string `json:"last_seen,omitempty"`
-}
-
-// nodeListReply is GET /nodes's whole answer (#245): the caller's
-// live node identities, how many, and the quota's cap — the
-// member's visibility into which machines hold identities against
-// their account and how close they sit to the cap.
-type nodeListReply struct {
-	Member string      `json:"member"`
-	Nodes  []nodeEntry `json:"nodes"`
-	Quota  int         `json:"quota"`
 }
 
 func (s *memberSurface) nodeListHandler(
@@ -565,13 +523,13 @@ func (s *memberSurface) nodeListHandler(
 			http.StatusInternalServerError)
 		return
 	}
-	nodes := make([]nodeEntry, 0, len(infos))
+	nodes := make([]memberapi.NodeEntry, 0, len(infos))
 	for _, i := range infos {
-		nodes = append(nodes, nodeEntry{
+		nodes = append(nodes, memberapi.NodeEntry{
 			NodeID: i.NodeID, Issued: i.Issued, LastSeen: i.LastSeen,
 		})
 	}
-	writeJSON(w, http.StatusOK, nodeListReply{
+	writeJSON(w, http.StatusOK, memberapi.NodeListView{
 		Member: member, Nodes: nodes,
 		Quota: credstore.MaxNodeTokensPerMember,
 	})
@@ -633,15 +591,10 @@ func (s *memberSurface) nodeRevokeHandler(
 			"the same success", "member", member, "node", id)
 	}
 	writeJSON(w, http.StatusOK,
-		map[string]string{"status": "revoked", "node_id": id})
+		memberapi.NodeRevokeReply{Status: "revoked", NodeID: id})
 }
 
 // ---------------------------------------------------------------- address
-
-// addressBody is POST /account/address's shape: the new mailbox.
-type addressBody struct {
-	Address string `json:"address"`
-}
 
 func (s *memberSurface) addressHandler(
 	w http.ResponseWriter,
@@ -656,7 +609,7 @@ func (s *memberSurface) addressHandler(
 	if !s.needLedger(w) {
 		return
 	}
-	var body addressBody
+	var body memberapi.AddressSet
 	if !decodeBody(w, req, &body, "the body is one JSON object") {
 		return
 	}
@@ -675,72 +628,18 @@ func (s *memberSurface) addressHandler(
 		return
 	}
 	writeJSON(w, http.StatusOK,
-		map[string]string{"member": member, "address": addr})
+		memberapi.AddressReply{Member: member, Address: addr})
 }
 
 // ---------------------------------------------------------------- tab
 
-// tabEntry is one journal line as the tab carries it.
-type tabEntry struct {
-	ID     int64  `json:"id"`
-	Debit  string `json:"debit"`
-	Credit string `json:"credit"`
-	Groats int64  `json:"groats"`
-	Kind   string `json:"kind"`
-	Job    string `json:"job,omitempty"`
-	Node   string `json:"node,omitempty"`
-	Model  string `json:"model,omitempty"`
-	Voided bool   `json:"voided,omitempty"`
-	Note   string `json:"note,omitempty"`
-}
-
-// tabProposal is one proposal record as the tab carries it: the
-// draft's declared facts and the decision's state.
-type tabProposal struct {
-	ID          int64  `json:"id"`
-	Model       string `json:"model"`
-	Quant       string `json:"quant"`
-	Context     int    `json:"context"`
-	Params      int    `json:"params"`
-	VRAMTotalMB int    `json:"vram_total_mb"`
-	Status      string `json:"status"`
-	Reason      string `json:"reason,omitempty"`
-	ProposedAt  string `json:"proposed_at"`
-	DecidedAt   string `json:"decided_at,omitempty"`
-}
-
-// tabEvent is one member event as the tab carries it.
-type tabEvent struct {
-	TS     string `json:"ts"`
-	Kind   string `json:"kind"`
-	Detail string `json:"detail"`
-}
-
-// tabReply is GET /account/tab's whole answer: the numbers, the
-// newest entries, the proposal records, and the member events —
-// the pull-record view (#157), the account's facts in machine
-// shape. Invitations carries the rulebook's badges (#117) when the
-// invitation surface is mounted (#158: the page that rendered them
-// is gone; the tab is the member's read).
-type tabReply struct {
-	Member      string           `json:"member"`
-	Balance     int64            `json:"balance"`
-	Floor       int64            `json:"floor"`
-	Earnings    int64            `json:"earnings"`
-	Address     string           `json:"address,omitempty"`
-	Invitations *account.Invites `json:"invitations,omitempty"`
-	Entries     []tabEntry       `json:"entries"`
-	Proposals   []tabProposal    `json:"proposals"`
-	Events      []tabEvent       `json:"events"`
-}
-
 func (s *memberSurface) badgesFor(
 	ctx context.Context, member string,
-) *account.Invites {
+) *memberapi.Invites {
 	if s.invitesOf == nil {
 		return nil
 	}
-	if b := s.invitesOf(ctx, member); b != (account.Invites{}) {
+	if b := s.invitesOf(ctx, member); b != (memberapi.Invites{}) {
 		return &b
 	}
 	return nil
@@ -793,9 +692,9 @@ func (s *memberSurface) tabHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	entries := make([]tabEntry, 0, len(rows))
+	entries := make([]memberapi.TabEntry, 0, len(rows))
 	for _, r := range rows {
-		entries = append(entries, tabEntry{
+		entries = append(entries, memberapi.TabEntry{
 			ID: r.ID, Debit: r.Debit, Credit: r.Credit, Groats: r.Groats,
 			Kind: r.Kind, Job: r.Job, Node: r.Node, Model: r.Model,
 			Voided: r.Voided, Note: r.Note,
@@ -806,9 +705,9 @@ func (s *memberSurface) tabHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	proposals := make([]tabProposal, 0, len(props))
+	proposals := make([]memberapi.TabProposal, 0, len(props))
 	for _, p := range props {
-		proposals = append(proposals, tabProposal{
+		proposals = append(proposals, memberapi.TabProposal{
 			ID: p.ID, Model: p.Model, Quant: p.Quant,
 			Context: p.Context, Params: p.Params,
 			VRAMTotalMB: p.VRAMTotalMB, Status: p.Status,
@@ -821,12 +720,14 @@ func (s *memberSurface) tabHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	evs := make([]tabEvent, 0, len(events))
+	evs := make([]memberapi.TabEvent, 0, len(events))
 	for _, e := range events {
-		evs = append(evs, tabEvent{TS: e.TS, Kind: e.Kind, Detail: e.Detail})
+		evs = append(evs, memberapi.TabEvent{
+			TS: e.TS, Kind: e.Kind, Detail: e.Detail,
+		})
 	}
 	badges := s.badgesFor(req.Context(), member)
-	writeJSON(w, http.StatusOK, tabReply{
+	writeJSON(w, http.StatusOK, memberapi.Tab{
 		Member: member, Balance: bal, Floor: floor, Earnings: earn,
 		Address:     addr,
 		Invitations: badges,

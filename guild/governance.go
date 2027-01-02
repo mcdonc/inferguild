@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
 
@@ -77,7 +78,7 @@ founding cohort; a member token outside it is refused.`,
 // are the house style: 2 bad invocation, 1 refused call, 0 success.
 func memberGovernance(
 	cmd *cobra.Command, log *slog.Logger, name, verb, act string,
-	body map[string]any, line func(string) string,
+	body any, line func(string) string,
 ) int {
 	cfg, cfgCode := applyMemberConfig(log, cmd)
 	if cfgCode != 0 {
@@ -121,7 +122,7 @@ func runMemberSweepDecision(
 		return 2
 	}
 	return memberGovernance(cmd, log, args[0], verb, act,
-		map[string]any{"reason": reason},
+		memberapi.Governance{Reason: reason},
 		func(name string) string {
 			return fmt.Sprintf(success, name)
 		})
@@ -175,7 +176,7 @@ func runMemberDrawCap(
 		return 2
 	}
 	return memberGovernance(cmd, log, args[0], "draw-cap", "draw-cap",
-		map[string]any{"cap": cap, "reason": reason},
+		memberapi.DrawCap{Cap: &cap, Reason: reason},
 		func(name string) string {
 			if cap == 0 {
 				return name + " is opted out of draws — the decision " +
@@ -202,20 +203,8 @@ enforces, and no override rides the call.`,
 	return cmd
 }
 
-// giftReply mirrors the hall's POST /gift shape — the fields
-// `guild gift` renders. The balances are the hall's best-effort
-// echo: a read that failed there leaves the field out, and the
-// committed gift stands.
-type giftReply struct {
-	Entry       int64  `json:"entry"`
-	From        string `json:"from"`
-	To          string `json:"to"`
-	Groats      int64  `json:"groats"`
-	Note        string `json:"note,omitempty"`
-	FromBalance *int64 `json:"from_balance,omitempty"`
-	ToBalance   *int64 `json:"to_balance,omitempty"`
-}
-
+// runGift renders the hall's POST /gift reply (the shared
+// memberapi.GiftReply shape).
 func runGift(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if len(args) != 3 {
 		_ = cmd.Usage()
@@ -240,8 +229,8 @@ func runGift(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	}
 	hall, _ := cmd.Flags().GetString("hall")
 	status, respBody, err := memberCall("POST", hallOf(hall), "/gift",
-		tok, map[string]any{
-			"from": from, "to": to, "groats": groats, "note": note,
+		tok, memberapi.Gift{
+			From: from, To: to, Groats: groats, Note: note,
 		})
 	if err != nil {
 		return callFailed(log, "gift", err)
@@ -249,7 +238,7 @@ func runGift(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if status != http.StatusOK {
 		return refused(log, "gift", status, respBody)
 	}
-	var reply giftReply
+	var reply memberapi.GiftReply
 	if err := json.Unmarshal(respBody, &reply); err != nil {
 		log.Error("guild: gift: the hall's answer is not a gift",
 			"err", err)

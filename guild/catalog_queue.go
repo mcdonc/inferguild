@@ -22,7 +22,7 @@ import (
 	"strings"
 
 	"github.com/mcdonc/inferguild/internal/catalogview"
-	"github.com/mcdonc/inferguild/protocol"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
 
@@ -177,9 +177,9 @@ func runCatalogApprove(
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(hall),
-		"/catalog/proposals/approve", key, map[string]any{
-			"member": member, "model": model,
-			"price_in": priceIn, "price_out": priceOut, "as": as,
+		"/catalog/proposals/approve", key, memberapi.CatalogApprove{
+			Member: member, Model: model,
+			PriceIn: priceIn, PriceOut: priceOut, As: as,
 		})
 	if err != nil {
 		return callFailed(log, "catalog approve", err)
@@ -228,8 +228,8 @@ func runCatalogDeny(cmd *cobra.Command, log *slog.Logger, args []string) int {
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(hall),
-		"/catalog/proposals/deny", key, map[string]string{
-			"member": member, "model": model, "reason": reason,
+		"/catalog/proposals/deny", key, memberapi.CatalogDeny{
+			Member: member, Model: model, Reason: reason,
 		})
 	if err != nil {
 		return callFailed(log, "catalog deny", err)
@@ -259,7 +259,7 @@ func runCatalogDelist(
 		return code
 	}
 	status, body, err := memberCall("POST", hallOf(hall),
-		"/catalog/delist", key, map[string]string{"model": model})
+		"/catalog/delist", key, memberapi.CatalogDelist{Model: model})
 	if err != nil {
 		return callFailed(log, "catalog delist", err)
 	}
@@ -293,11 +293,7 @@ func runCatalogList(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if status != http.StatusOK {
 		return refused(log, "catalog list", status, body)
 	}
-	var wire struct {
-		CatalogVersion int              `json:"catalog_version"`
-		Signature      string           `json:"signature"`
-		Catalog        protocol.Catalog `json:"catalog"`
-	}
+	var wire memberapi.CatalogView
 	if err := json.Unmarshal(body, &wire); err != nil {
 		log.Error("guild: catalog list: parse /catalog", "err", err)
 		return 1

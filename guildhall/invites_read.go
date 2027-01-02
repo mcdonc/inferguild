@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 )
 
 func (s *inviteSurface) listHandler(
@@ -36,7 +37,7 @@ func (s *inviteSurface) listHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	out := make([]attestation, 0, len(inv))
+	out := make([]memberapi.Attestation, 0, len(inv))
 	for i := range inv {
 		out = append(out, newAttestation(&inv[i], s))
 	}
@@ -58,7 +59,7 @@ func (s *inviteSurface) pendingHandler(
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	out := make([]attestation, 0, len(inv))
+	out := make([]memberapi.Attestation, 0, len(inv))
 	for i := range inv {
 		out = append(out, newAttestation(&inv[i], s))
 	}
@@ -101,31 +102,10 @@ func (s *inviteSurface) maySee(
 	return member == inv.Sponsor || member == inv.Cosigner
 }
 
-// attestation is the wire shape of one invitation row: the
-// attested fields verbatim, the code present only once minted, the
-// signup URL beside it — the sponsor's hand-off tool — and, once
-// granted, the minted token's fingerprint: the accepted account is
-// answerable down to the token (#120).
-type attestation struct {
-	ID         int64  `json:"id"`
-	Invitee    string `json:"invitee"`
-	Email      string `json:"email"`
-	Reason     string `json:"reason"`
-	Sponsor    string `json:"sponsor"`
-	Cosigner   string `json:"cosigner,omitempty"`
-	Status     string `json:"status"`
-	Code       string `json:"code,omitempty"`
-	SignupURL  string `json:"signup_url,omitempty"`
-	Expires    string `json:"expires,omitempty"`
-	Granted    bool   `json:"granted"`
-	TokenHash  string `json:"token_hash,omitempty"`
-	DraftedAt  string `json:"drafted_at"`
-	CosignedAt string `json:"cosigned_at,omitempty"`
-	MintedAt   string `json:"minted_at,omitempty"`
-}
-
-func newAttestation(inv *ledger.Invitation, s *inviteSurface) attestation {
-	a := attestation{
+func newAttestation(
+	inv *ledger.Invitation, s *inviteSurface,
+) memberapi.Attestation {
+	a := memberapi.Attestation{
 		ID: inv.ID, Invitee: inv.Invitee, Email: inv.Email,
 		Reason: inv.Reason, Sponsor: inv.Sponsor, Cosigner: inv.Cosigner,
 		Status: inv.Status, Code: inv.Code, Expires: inv.Expires,

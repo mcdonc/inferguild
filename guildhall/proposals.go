@@ -39,6 +39,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/hub"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -284,24 +285,6 @@ func proposalNote(mounted bool) string {
 		"/catalog/proposals/approve and /deny (guild catalog ...)"
 }
 
-// proposalView is the wire shape of one queued draft: the declared
-// facts pre-filled, the derived defaults spelled, and the conflicts
-// the queue can see named — the catalog's entry holding different
-// declared facts, or a rival draft stating different ones (#540).
-type proposalView struct {
-	Member         string         `json:"member"`
-	Node           string         `json:"node"`
-	Model          string         `json:"model"`
-	Quant          string         `json:"quant"`
-	Context        int            `json:"context"`
-	Params         int            `json:"params"`
-	VRAMTotalMB    int            `json:"vram_total_mb"`
-	Engine         string         `json:"engine"`
-	ProposedAt     string         `json:"proposed_at"`
-	SuggestedPrice protocol.Price `json:"suggested_price"`
-	Conflicts      []string       `json:"conflicts,omitempty"`
-}
-
 func (q *proposalQueue) listHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodGet {
@@ -319,7 +302,7 @@ func (q *proposalQueue) listHandler() http.Handler {
 			http.Error(w, derr.Error(), http.StatusInternalServerError)
 			return
 		}
-		out := make([]proposalView, 0, len(pending))
+		out := make([]memberapi.Proposal, 0, len(pending))
 		for i := range pending {
 			out = append(out, q.viewOf(req.Context(), &pending[i], doc))
 		}
@@ -331,8 +314,8 @@ func (q *proposalQueue) viewOf(
 	ctx context.Context,
 	p *ledger.ModelProposal,
 	doc catalog.Document,
-) proposalView {
-	v := proposalView{
+) memberapi.Proposal {
+	v := memberapi.Proposal{
 		Member:         p.Member,
 		Node:           p.Node,
 		Model:          p.Model,
@@ -404,10 +387,10 @@ func declaredMerge(
 	p *ledger.ModelProposal,
 	id string,
 	doc catalog.Document,
-) (approveResult, bool) {
+) (memberapi.ApproveResult, bool) {
 	if (e.Quant == "" || strings.EqualFold(e.Quant, p.Quant)) &&
 		(e.Context == 0 || e.Context == p.Context) {
-		return approveResult{
+		return memberapi.ApproveResult{
 			Approved:       true,
 			AlreadyBlessed: true,
 			Member:         p.Member,
@@ -427,19 +410,7 @@ func declaredMerge(
 			"facts differ from the proposal's — deny the proposal "+
 			"or bless it as a namespaced id (--as)",
 		http.StatusConflict)
-	return approveResult{}, false
-}
-
-// approveBody is the approve call's JSON: the member+model to
-// decide, the price fields (absent: the derived default), and the
-// collision resolution — "as" blesses under a fresh, namespaced
-// id.
-type approveBody struct {
-	Member   string `json:"member"`
-	Model    string `json:"model"`
-	PriceIn  *int64 `json:"price_in"`
-	PriceOut *int64 `json:"price_out"`
-	As       string `json:"as"`
+	return memberapi.ApproveResult{}, false
 }
 
 func (q *proposalQueue) approveHandler() http.Handler {
@@ -449,7 +420,7 @@ func (q *proposalQueue) approveHandler() http.Handler {
 			http.Error(w, "POST only", http.StatusMethodNotAllowed)
 			return
 		}
-		var body approveBody
+		var body memberapi.CatalogApprove
 		if !decodeBody(w, req, &body,
 			"the approve call is one JSON object: member, model, and "+
 				"optionally price_in, price_out, as",
@@ -519,30 +490,16 @@ func (q *proposalQueue) approveHandler() http.Handler {
 	})
 }
 
-// approveResult is the approve call's reply: what was blessed, into
-// what, and how it reaches the nodes — the watch republishes within
-// its poll interval, no restart.
-type approveResult struct {
-	Approved       bool           `json:"approved"`
-	AlreadyBlessed bool           `json:"already_blessed,omitempty"`
-	Member         string         `json:"member"`
-	Model          string         `json:"model"`
-	EntryID        string         `json:"entry_id"`
-	Price          protocol.Price `json:"price"`
-	CatalogVersion int            `json:"catalog_version"`
-	Note           string         `json:"note"`
-}
-
 func (q *proposalQueue) merge(
 	w http.ResponseWriter,
 	p *ledger.ModelProposal,
 	id string,
 	price protocol.Price,
-) (approveResult, bool) {
+) (memberapi.ApproveResult, bool) {
 	doc, err := catalog.Load(q.path, q.log)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return approveResult{}, false
+		return memberapi.ApproveResult{}, false
 	}
 	if e := entryByID(doc, id); e != nil {
 		// The cataloged entry's declared facts arbitrate (#540):
@@ -562,12 +519,12 @@ func (q *proposalQueue) merge(
 		http.Error(w,
 			"the merged catalog does not validate: "+err.Error(),
 			http.StatusInternalServerError)
-		return approveResult{}, false
+		return memberapi.ApproveResult{}, false
 	}
 	b, err := json.MarshalIndent(next, "", " ")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return approveResult{}, false
+		return memberapi.ApproveResult{}, false
 	}
 	mode := os.FileMode(0o644)
 	if st, serr := os.Stat(q.path); serr == nil {
@@ -575,9 +532,9 @@ func (q *proposalQueue) merge(
 	}
 	if err := atomicfile.WriteMode(q.path, b, mode); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return approveResult{}, false
+		return memberapi.ApproveResult{}, false
 	}
-	return approveResult{
+	return memberapi.ApproveResult{
 		Approved:       true,
 		Member:         p.Member,
 		Model:          p.Model,
@@ -590,14 +547,6 @@ func (q *proposalQueue) merge(
 	}, true
 }
 
-// denyBody is the deny call's JSON: the member+model and the
-// required reason — the honest no says why.
-type denyBody struct {
-	Member string `json:"member"`
-	Model  string `json:"model"`
-	Reason string `json:"reason"`
-}
-
 func (q *proposalQueue) denyHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
@@ -605,7 +554,7 @@ func (q *proposalQueue) denyHandler() http.Handler {
 			http.Error(w, "POST only", http.StatusMethodNotAllowed)
 			return
 		}
-		var body denyBody
+		var body memberapi.CatalogDeny
 		if !decodeBody(w, req, &body,
 			"the deny call is one JSON object: member, model, reason",
 		) {
@@ -643,11 +592,11 @@ func (q *proposalQueue) denyHandler() http.Handler {
 		q.vm.denied(body.Member, body.Model, body.Reason)
 		q.log.Info("model proposal denied",
 			"member", body.Member, "model", body.Model, "reason", body.Reason)
-		writeJSON(w, http.StatusOK, map[string]any{
-			"denied": true,
-			"member": body.Member,
-			"model":  body.Model,
-			"reason": body.Reason,
+		writeJSON(w, http.StatusOK, memberapi.DenyResult{
+			Denied: true,
+			Member: body.Member,
+			Model:  body.Model,
+			Reason: body.Reason,
 		})
 	})
 }
@@ -673,7 +622,7 @@ func (q *proposalQueue) pending(
 
 func resolvePolicy(
 	w http.ResponseWriter,
-	body *approveBody,
+	body *memberapi.CatalogApprove,
 ) (protocol.Price, bool) {
 	price := catalog.DefaultPrice
 	if body.PriceIn != nil {

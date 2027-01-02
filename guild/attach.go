@@ -34,6 +34,7 @@ import (
 
 	"github.com/mcdonc/inferguild/guild/internal/creds"
 	"github.com/mcdonc/inferguild/internal/catalog"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
 
@@ -489,10 +490,7 @@ func mintIdentity(
 		log.Error("guild: attach", "err", err)
 		return "", 2
 	}
-	body := map[string]string{}
-	if replaces != "" {
-		body["replaces"] = replaces
-	}
+	body := memberapi.NodeMint{Replaces: replaces}
 	status, respBody, err := memberCall("POST", hallOf(hall), "/nodes",
 		tok, body)
 	if err != nil {
@@ -501,11 +499,7 @@ func mintIdentity(
 	if status != http.StatusCreated {
 		return "", refused(log, "attach", status, respBody)
 	}
-	var reply struct {
-		Member string `json:"member"`
-		NodeID string `json:"node_id"`
-		Token  string `json:"token"`
-	}
+	var reply memberapi.NodeMintReply
 	if err := json.Unmarshal(respBody, &reply); err != nil {
 		log.Error("guild: attach: the hall's answer is not a mint", "err", err)
 		return "", 1

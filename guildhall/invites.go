@@ -19,11 +19,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mcdonc/inferguild/internal/account"
 	"github.com/mcdonc/inferguild/internal/foyer"
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
 	"github.com/mcdonc/inferguild/internal/mail"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/release"
 	"github.com/spf13/pflag"
@@ -416,14 +416,6 @@ func (s *inviteSurface) unauthorized(w http.ResponseWriter) {
 	http.Error(w, "invalid or missing member token", http.StatusUnauthorized)
 }
 
-// draftBody is the draft's JSON shape: the invitee identity and the
-// reason the invitee and the founder will both read.
-type draftBody struct {
-	Invitee string `json:"invitee"`
-	Email   string `json:"email"`
-	Reason  string `json:"reason"`
-}
-
 func (s *inviteSurface) draftHandler(
 	w http.ResponseWriter,
 	req *http.Request,
@@ -434,7 +426,7 @@ func (s *inviteSurface) draftHandler(
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	var body draftBody
+	var body memberapi.InviteDraft
 	if !decodeBody(w, req, &body, "the draft is one JSON object: invitee, email, "+
 		"reason") {
 		return
@@ -682,7 +674,7 @@ func (s *inviteSurface) recipeURL() string {
 
 func (s *inviteSurface) badgesOf(
 	ctx context.Context, member string,
-) account.Invites {
+) memberapi.Invites {
 	frame, err := s.frame(ctx)
 	if err != nil {
 		return refuseAll("the ledger has no genesis (" + err.Error() + ")")
@@ -691,7 +683,7 @@ func (s *inviteSurface) badgesOf(
 	if err != nil {
 		return refuseAll(err.Error())
 	}
-	var b account.Invites
+	var b memberapi.Invites
 	// The cap rides the invite badge (#280): a full guild offers
 	// no draft to anyone, the founder included, and the badge
 	// says the same word the API would. The cosign badge is
@@ -716,8 +708,8 @@ func (s *inviteSurface) badgesOf(
 	return b
 }
 
-func refuseAll(why string) account.Invites {
-	return account.Invites{NotInvite: why, NotCosign: why}
+func refuseAll(why string) memberapi.Invites {
+	return memberapi.Invites{NotInvite: why, NotCosign: why}
 }
 
 func signupOf(

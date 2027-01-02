@@ -14,6 +14,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/invite"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/internal/membertoken"
 )
 
@@ -554,7 +555,7 @@ func TestPendingQueue(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("pending: %d %s", status, body)
 	}
-	var queue []attestation
+	var queue []memberapi.Attestation
 	if err := json.Unmarshal([]byte(body), &queue); err != nil {
 		t.Fatalf("decode pending: %v", err)
 	}

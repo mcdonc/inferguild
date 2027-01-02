@@ -17,26 +17,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
-
-// inviteView is the hall's JSON attestation (GET /invite/{code}
-// without an HTML Accept): who vouched, for whom, until when.
-type inviteView struct {
-	Invitee  string `json:"invitee"`
-	Email    string `json:"email"`
-	Sponsor  string `json:"sponsor"`
-	Cosigner string `json:"cosigner"`
-	Reason   string `json:"reason"`
-	Expires  string `json:"expires"`
-}
-
-// redeemReply is POST /invite/{code}/redeem's answer. Token is shown
-// once — this print is its only appearance outside the mint.
-type redeemReply struct {
-	Member string `json:"member"`
-	Token  string `json:"token"`
-}
 
 func runJoin(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	if _, cfgCode := applyMemberConfig(log, cmd); cfgCode != 0 {
@@ -68,7 +51,7 @@ func runJoin(cmd *cobra.Command, log *slog.Logger, args []string) int {
 
 func joinAttestation(
 	log *slog.Logger, base, code string,
-) (*inviteView, int) {
+) (*memberapi.InviteView, int) {
 	status, body, err := memberCall("GET", base, "/invite/"+code, "", nil)
 	if err != nil {
 		return nil, callFailed(log, "join", err)
@@ -76,7 +59,7 @@ func joinAttestation(
 	if status != 200 {
 		return nil, refused(log, "join", status, body)
 	}
-	var att inviteView
+	var att memberapi.InviteView
 	if err := json.Unmarshal(body, &att); err != nil {
 		log.Error("guild: join: the hall's answer is not an attestation",
 			"err", err)
@@ -96,7 +79,7 @@ func joinAttestation(
 }
 
 func joinName(
-	log *slog.Logger, flagName string, att *inviteView,
+	log *slog.Logger, flagName string, att *memberapi.InviteView,
 ) (string, int) {
 	display := flagName
 	if display == "" {
@@ -113,14 +96,14 @@ func joinName(
 
 func joinMint(log *slog.Logger, base, code, display string) int {
 	status, body, err := memberCall("POST", base, "/invite/"+code+"/redeem",
-		"", map[string]string{"name": display})
+		"", memberapi.Redeem{Name: display})
 	if err != nil {
 		return callFailed(log, "join", err)
 	}
 	if status != 201 {
 		return refused(log, "join", status, body)
 	}
-	var reply redeemReply
+	var reply memberapi.RedeemReply
 	if err := json.Unmarshal(body, &reply); err != nil {
 		log.Error("guild: join: the hall's answer is not a mint", "err", err)
 		return 1

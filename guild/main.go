@@ -93,6 +93,7 @@ import (
 	"github.com/mcdonc/inferguild/guild/internal/verify"
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/halladdr"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/protocol"
 	"github.com/spf13/cobra"
 )
@@ -531,16 +532,10 @@ func runControl(
 	return 0
 }
 
-// statusAccount is the ledger half's shape, decoded from the
-// guildhall's GET /account/status (#55). Nodes are the page's
+// The ledger half decodes the hall's GET /account/status (#55)
+// into the shared memberapi.Status shape. Nodes are the page's
 // business — the CLI's serving block is the daemon's own, read
 // locally.
-type statusAccount struct {
-	Member   string `json:"member"`
-	Balance  int64  `json:"balance"`
-	Floor    int64  `json:"floor"`
-	Earnings int64  `json:"earnings"`
-}
 
 func runStatus(cmd *cobra.Command, log *slog.Logger, args []string) int {
 	// The config file's hall fills --hall when the command line
@@ -600,13 +595,13 @@ func statusServing(stateDir string) (ctl.Response, error) {
 
 func statusLedger(
 	hall, stateDir string,
-) (statusAccount, error) {
+) (memberapi.Status, error) {
 	id, tok, ok, err := statusIdentity(stateDir)
 	if err != nil {
-		return statusAccount{}, err
+		return memberapi.Status{}, err
 	}
 	if !ok {
-		return statusAccount{}, errNoIdentity
+		return memberapi.Status{}, errNoIdentity
 	}
 	req, err := http.NewRequest(
 		http.MethodGet,
@@ -614,7 +609,7 @@ func statusLedger(
 		nil,
 	)
 	if err != nil {
-		return statusAccount{}, err
+		return memberapi.Status{}, err
 	}
 	req.Header.Set("X-Guild-Node", id)
 	req.Header.Set("Authorization", "GuildNode "+tok)
@@ -623,20 +618,20 @@ func statusLedger(
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return statusAccount{}, err
+		return memberapi.Status{}, err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != http.StatusOK {
-		return statusAccount{}, fmt.Errorf(
+		return memberapi.Status{}, fmt.Errorf(
 			"%s: %s",
 			resp.Status,
 			strings.TrimSpace(string(body)),
 		)
 	}
-	var acct statusAccount
+	var acct memberapi.Status
 	if err := json.Unmarshal(body, &acct); err != nil {
-		return statusAccount{}, fmt.Errorf("reply is not account JSON: %w", err)
+		return memberapi.Status{}, fmt.Errorf("reply is not account JSON: %w", err)
 	}
 	return acct, nil
 }
@@ -686,7 +681,7 @@ func printServing(resp ctl.Response) {
 	fmt.Fprintf(statusOut, "queue:    %d jobs\n", resp.QueueDepth)
 }
 
-func printAccount(acct statusAccount) {
+func printAccount(acct memberapi.Status) {
 	fmt.Fprintf(statusOut, "\nmember:   %s\n", acct.Member)
 	fmt.Fprintf(statusOut, "balance:  %d groats\n", acct.Balance)
 	fmt.Fprintf(statusOut, "floor:    %d groats\n", acct.Floor)

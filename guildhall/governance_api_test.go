@@ -16,6 +16,7 @@ import (
 
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 )
 
 // governanceRoutes is the five acts as one table: the path, the
@@ -286,7 +287,7 @@ func TestGovernanceGiftShape(t *testing.T) {
 	if sc != http.StatusOK {
 		t.Fatalf("gift: %d %s", sc, body)
 	}
-	var reply giftReply
+	var reply memberapi.GiftReply
 	if err := json.Unmarshal([]byte(body), &reply); err != nil {
 		t.Fatalf("decode gift reply: %v (%s)", err, body)
 	}
@@ -342,7 +343,7 @@ func TestGovernanceGiftBalanceEchoIsBestEffort(t *testing.T) {
 	if sc != http.StatusOK {
 		t.Fatalf("gift under fault: %d %s", sc, body)
 	}
-	var reply giftReply
+	var reply memberapi.GiftReply
 	if err := json.Unmarshal([]byte(body), &reply); err != nil {
 		t.Fatalf("decode gift reply: %v (%s)", err, body)
 	}

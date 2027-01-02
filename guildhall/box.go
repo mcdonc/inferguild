@@ -19,6 +19,7 @@ import (
 	"net/http"
 
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/spf13/cobra"
 )
 
@@ -72,5 +73,5 @@ func (s *memberSurface) boxHandler(
 			http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"balance": bal})
+	writeJSON(w, http.StatusOK, memberapi.Box{Balance: bal})
 }

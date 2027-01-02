@@ -19,31 +19,9 @@ import (
 	"github.com/mcdonc/inferguild/internal/atomicfile"
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/hub"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/protocol"
 )
-
-// delistBody is the delist call's JSON (#473): the model id to
-// pull from the Book of Rates. The member's name is the token's,
-// never the body's — a delist is the member's own act, and the
-// body carrying a name would make it a forgery surface.
-type delistBody struct {
-	Model string `json:"model"`
-}
-
-// delistResult is the delist call's reply: what left the book, at
-// what version, how many machines were reached with the drop
-// directive, what happens next on the nodes, and whether the founder
-// pulled an entry no proposal of theirs stood behind (#504).
-type delistResult struct {
-	Delisted       bool   `json:"delisted"`
-	Member         string `json:"member"`
-	Model          string `json:"model"`
-	CatalogVersion int    `json:"catalog_version"`
-	Notified       int    `json:"notified"`
-	Machines       int    `json:"machines"`
-	Founder        bool   `json:"founder"`
-	Note           string `json:"note"`
-}
 
 // delistOutcome is what delistFromCatalog's file and record steps
 // produced. The handler turns it into the directive, the founder
@@ -52,7 +30,7 @@ type delistResult struct {
 // non-nil recordErr means the entry left the file but the member's
 // event did not land; the directive still goes out.
 type delistOutcome struct {
-	result    delistResult
+	result    memberapi.DelistResult
 	recordErr error
 	answered  bool
 }
@@ -87,7 +65,7 @@ func (q *proposalQueue) delistHandler(
 		http.Error(w, "POST only", http.StatusMethodNotAllowed)
 		return
 	}
-	var body delistBody
+	var body memberapi.CatalogDelist
 	if !decodeBody(w, req, &body,
 		"the delist call is one JSON object: model",
 	) {
@@ -167,7 +145,7 @@ func (q *proposalQueue) delistHandler(
 // alone. A failed send never unmakes the delist: the note says so
 // instead of a count that was never enumerated.
 func (q *proposalQueue) notifyDirective(
-	req *http.Request, res *delistResult, member, model string,
+	req *http.Request, res *memberapi.DelistResult, member, model string,
 	send func(context.Context) (int, int, error),
 ) {
 	ctx, cancel := context.WithTimeout(
@@ -251,7 +229,7 @@ func (q *proposalQueue) delistFromCatalog(
 	// The act landed. The record follows; a failed record does not
 	// unsend the directive — the handler fires it on the file write
 	// and answers the honest 500.
-	result := delistResult{
+	result := memberapi.DelistResult{
 		Delisted:       true,
 		Member:         member,
 		Model:          model,

@@ -18,6 +18,7 @@ import (
 	"github.com/mcdonc/inferguild/internal/catalog"
 	"github.com/mcdonc/inferguild/internal/identity"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/internal/membertoken"
 	"github.com/mcdonc/inferguild/internal/testutil"
 	"github.com/mcdonc/inferguild/protocol"
@@ -175,7 +176,7 @@ func TestApproveLoop(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("list: %d: %s", status, body)
 	}
-	var views []proposalView
+	var views []memberapi.Proposal
 	if err := json.Unmarshal(body, &views); err != nil {
 		t.Fatalf("list body: %v: %s", err, body)
 	}
@@ -199,7 +200,7 @@ func TestApproveLoop(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("approve: %d: %s", status, body)
 	}
-	var result approveResult
+	var result memberapi.ApproveResult
 	if err := json.Unmarshal(body, &result); err != nil {
 		t.Fatalf("approve body: %v: %s", err, body)
 	}
@@ -356,7 +357,7 @@ func TestApproveAlreadyBlessed(t *testing.T) {
 	s.propose("daemon", "glm-4.7-flash", "q3_k_xl", 131072, 0, 0)
 
 	_, body := s.listProposals()
-	var views []proposalView
+	var views []memberapi.Proposal
 	if err := json.Unmarshal(body, &views); err != nil {
 		t.Fatalf("list body: %v: %s", err, body)
 	}
@@ -370,7 +371,7 @@ func TestApproveAlreadyBlessed(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("approve: %d: %s", status, body)
 	}
-	var result approveResult
+	var result memberapi.ApproveResult
 	if err := json.Unmarshal(body, &result); err != nil {
 		t.Fatalf("approve body: %v", err)
 	}
@@ -432,7 +433,7 @@ func TestQueueShowsCollision(t *testing.T) {
 	s.propose("other", "glm-4.7-flash", "q4_k_m", 131072, 0, 0)
 
 	_, body := s.listProposals()
-	var views []proposalView
+	var views []memberapi.Proposal
 	if err := json.Unmarshal(body, &views); err != nil {
 		t.Fatalf("list body: %v: %s", err, body)
 	}
@@ -698,7 +699,7 @@ func TestDeclaredFactsDifferConflict(t *testing.T) {
 	// facts — the only facts they carry — and each sees the
 	// divergence.
 	_, body := s.listProposals()
-	var views []proposalView
+	var views []memberapi.Proposal
 	if err := json.Unmarshal(body, &views); err != nil {
 		t.Fatalf("list body: %v: %s", err, body)
 	}

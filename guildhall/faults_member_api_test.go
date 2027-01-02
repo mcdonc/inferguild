@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mcdonc/inferguild/internal/account"
 	"github.com/mcdonc/inferguild/internal/credstore"
 	"github.com/mcdonc/inferguild/internal/ledger"
+	"github.com/mcdonc/inferguild/internal/memberapi"
 	"github.com/mcdonc/inferguild/protocol"
 )
 
@@ -329,8 +329,8 @@ func TestMemberTabBadgesTakeTheEmptyInviteCount(t *testing.T) {
 	mt := credstore.NewMemberTokens(led)
 	toks := credstore.NewAPIKeys(led)
 	msurf := memberWiringOf(mt, toks, led, "", -100,
-		func(context.Context, string) account.Invites {
-			return account.Invites{}
+		func(context.Context, string) memberapi.Invites {
+			return memberapi.Invites{}
 		}, 0, nil, discardLogger())
 	mux := http.NewServeMux()
 	mountMemberRoutes(mux, msurf)
