@@ -1081,7 +1081,7 @@ scopes (serving, member, founder):
 | exempt from the sweep | `POST /members/{name}/opt-out` | the assembly's decision, recorded verbatim (#580) |
 | end the exemption | `POST /members/{name}/opt-in` | the assembly's decision, recorded verbatim (#580) |
 | set the draw cap | `POST /members/{name}/draw-cap` | the per-cycle cap, the assembly's reason verbatim (#580) |
-| move groats | `POST /gift` | one journal entry between members; the hall's floor gates the giver (#580) |
+| move groats | `POST /gift` | one journal entry between members; the hall's floor gates the giver, and the box is not a giver (#580) |
 
 The queue verbs were phase-0's locality-gated surface; the gate
 replaces the locality, so a hall exposed past localhost keeps its

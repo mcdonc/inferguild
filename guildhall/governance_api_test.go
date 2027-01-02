@@ -20,7 +20,9 @@ import (
 
 // governanceRoutes is the five acts as one table: the path, the
 // body the cohort's call carries, and the target member the act
-// names. The gate test walks it route by route.
+// names. The gate test walks it route by route. The order matters:
+// opt-out runs before opt-in, so the opt-in call has an exemption
+// to clear when the cohort's arm acts on it.
 func governanceRoutes() []struct {
 	path string
 	body string

@@ -321,8 +321,8 @@ in
         dir without sudo (#174): they join the service group, and
         the state dir becomes 2770 for it. The ledger file itself
         stays 0600 — the CLI verbs that read it (member list,
-        member elevate) still need root or membership in the
-        service user. A backup.dir override outside the state dir
+        box, leaderboard, sweep, flagged, reverse) still need root
+        or membership in the service user. A backup.dir override outside the state dir
         joins StateDirectory and inherits the same shared mode.
         Founder-adjacent power: members mint and revoke credentials
         for any member. Grant to admins only.

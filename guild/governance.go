@@ -170,7 +170,7 @@ func runMemberDrawCap(
 	}
 	cap, err := strconv.ParseInt(args[1], 10, 64)
 	if err != nil {
-		log.Error("guild: member draw-cap: the cap is a whole number "+
+		log.Error("guild: draw-cap: the cap is a whole number "+
 			"of groats", "cap", args[1])
 		return 2
 	}

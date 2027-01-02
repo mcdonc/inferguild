@@ -84,6 +84,11 @@ The founder's member token authorizes these. Any other member gets
 | `POST /members/{name}/draw-cap`      | set the per-cycle draw cap, the reason verbatim       |
 | `POST /gift`                         | move groats between members; the hall's floor gates the giver |
 
+The gift's giver must be a member. The box is not a giver: the store
+refuses a system account, and the refusal answers 500. Two state
+refusals answer 409: a second elevation, and an opt-in of a member
+who is not opted out.
+
 ## The node route
 
 A machine reads its own numbers with its node token. The scheme is
@@ -138,11 +143,16 @@ CLI needs no cookie and keeps working.
 - **402** when the floor would be crossed. The body states the
   worst case.
 - **403** for a founder route under a plain member token.
-- **404** for an unknown or spent invite code, or a node that is
-  not yours.
+- **404** for an unknown or spent invite code, a node that is
+  not yours, or an unknown member.
+- **409** on the two governance refusals a pre-check can see: a
+  second elevation, and an opt-in of a member who is not opted
+  out.
 - **410** for an expired invite code.
 - **500** when the hall's own store breaks mid-request, on the
-  read or the write leg. The body is a fixed sentence. The log
+  read or the write leg. The body is a fixed sentence. The
+  governance routes are the exception: the body carries the
+  store's own words, naming the member or the number. The log
   carries the fault, and a code the hall could not read is not
   called spent.
 - **503** when a route's store is missing. The body says which one.

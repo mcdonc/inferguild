@@ -83,7 +83,7 @@ func governanceReason(
 	}
 	reason := strings.TrimSpace(body.Reason)
 	if reason == "" {
-		http.Error(w, "the "+what+" carries its reason — the "+
+		http.Error(w, "the "+what+" call carries its reason — the "+
 			"assembly's decision is the record",
 			http.StatusBadRequest)
 		return "", false
@@ -180,8 +180,10 @@ func (s *memberSurface) memberOptInHandler(
 		return
 	}
 	// The clear of nothing is a typo, not a decision: the
-	// pre-check answers it 409, so the store's refusal never has to
-	// ride the wire as a fault.
+	// pre-check answers the common case 409. Two concurrent clears
+	// race past the check and the loser's refusal rides the wire as
+	// a 500 — the store deletes then counts in one transaction, so
+	// the outcome stays safe either way.
 	exempt, err := s.led.SweepOptOuts(req.Context())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
