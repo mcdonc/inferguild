@@ -67,20 +67,28 @@ def deploy_version(version: str) -> None:
         utils.build(None, version)
 
 
-def set_default_redirect(version: str) -> str:
+def set_default_redirect(version: str) -> None:
     """Point the gh-pages root index.html at the latest alias —
     or, before any release has created it, at the deployed view:
     the first deploy is main's dev, and the root must land
-    somewhere. Returns the view the root now serves."""
+    somewhere."""
     try:
         commands.set_default(LATEST_ALIAS)
-        return LATEST_ALIAS
     except ValueError:
         commands.set_default(version)
-        return version
 
 
-def refresh_recipe_redirect(default_view: str) -> None:
+def default_view(version: str) -> str:
+    """The view the pointer pages aim at: the latest alias when a
+    release has created it, else the deployed view. This reads the
+    alias state; set_default_redirect writes the root index."""
+    for info in commands.list_versions():
+        if LATEST_ALIAS in info.aliases:
+            return LATEST_ALIAS
+    return version
+
+
+def refresh_recipe_redirect(view: str) -> None:
     """Keep the root-level /recipe/ redirect in step with the root.
 
     The hall's signup page, the invite mails, and the docs fences
@@ -93,11 +101,11 @@ def refresh_recipe_redirect(default_view: str) -> None:
     same shape. The workflow pins mike by commit SHA, so the
     template's surface is stable for the pin's life."""
     t = commands._redirect_template()
-    page = t.render(href="../{}/recipe/".format(default_view))
+    page = t.render(href="../{}/recipe/".format(view))
     with git_utils.Commit(
         GH_PAGES_BRANCH,
         "Refreshed the /recipe/ redirect to {} with mike {}".format(
-            default_view, commands.app_version
+            view, commands.app_version
         ),
     ) as commit:
         commit.add_file(git_utils.FileInfo("recipe/index.html", page))
@@ -116,14 +124,15 @@ def main() -> int:
     sync_gh_pages()
     try:
         deploy_version(version)
-        default_view = set_default_redirect(version)
+        set_default_redirect(version)
     except git_utils.GitEmptyCommit:
         # Re-deploying unchanged docs makes mike roll back the empty
-        # commit; that is a successful no-op, not an error.
+        # commit; that is a successful no-op, not an error. The
+        # pointer page below still gets its check: the docs can sit
+        # still while a redirect drifts.
         print("docs unchanged since the last deploy — nothing to commit")
-        return 0
     try:
-        refresh_recipe_redirect(default_view)
+        refresh_recipe_redirect(default_view(version))
     except git_utils.GitEmptyCommit:
         # The redirect already points where the root points.
         pass
