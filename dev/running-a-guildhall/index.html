@@ -358,6 +358,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../recipe/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The agent recipe
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../credit-rules/" class="md-nav__link">
         
   
@@ -1286,7 +1312,9 @@ and a model:</p>
 </span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>guild<span class="w"> </span>catalog<span class="w"> </span>deny<span class="w"> </span>&lt;member&gt;<span class="w"> </span>&lt;model&gt;<span class="w"> </span>--reason<span class="w"> </span><span class="s2">"&lt;why&gt;"</span>
 </span></code></pre></div>
 <p>The reason goes to the member. Keep the catalog key private. It is
-the club's trust root.</p>
+the club's trust root. The hall derives the public half from this
+key and serves it at <code>/release/guild-engine-signing.pub</code>. That is
+the file <code>guild attach</code> pins.</p>
 <h2 id="next">Next<a class="headerlink" href="#next" title="Permanent link">&para;</a></h2>
 <ul>
 <li><a href="../guildhall-cli/">The guildhall CLI</a></li>

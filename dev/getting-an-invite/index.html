@@ -521,6 +521,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../recipe/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The agent recipe
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../credit-rules/" class="md-nav__link">
         
   
@@ -1139,23 +1165,21 @@ private:</p>
 </span></code></pre></div>
 <p>You are a member now.</p>
 <h2 id="get-the-guild-binary">Get the guild binary<a class="headerlink" href="#get-the-guild-binary" title="Permanent link">&para;</a></h2>
-<p>The member verbs live in the <code>guild</code> binary. The hall serves a
-release set under <code>/release</code>. The index page at <code>/release/</code> lists
-it. The set holds one <code>guild</code> and one
-<code>guildhall</code> tarball per platform, plus the <code>SHA256SUMS</code> checksum
-file. Linux x86, Linux ARM, Apple Silicon Macs, and Windows x86
-and ARM machines get a tarball. An Intel Mac does not.</p>
+<p>The member verbs live in the <code>guild</code> binary. The GitHub
+releases carry it: one <code>guild</code> and one <code>guildhall</code> tarball per
+platform, plus the <code>SHA256SUMS</code> checksum file. Linux x86, Linux
+ARM, Apple Silicon Macs, and Windows x86 and ARM machines get a
+tarball. An Intel Mac does not.</p>
 <p>The invite mail carries a signup link. The link starts with
 the hall's URL. It also points at the agent recipe — the
-<code>/guild-recipe</code> page on the hall's URL — which a coding agent
-follows to set up the machine after you sign up. Halls with no
-release set serve no recipe, and their mail omits the pointer.
+<a href="../recipe/">recipe page</a> on the docs site — which a coding agent
+follows to set up the machine after you sign up.
 The mail carries the docs link too: <a href="https://mcdonc.github.io/inferguild/">the docs
 site</a>. It is the same link
 in every hall.
 The page after you join shows a one-liner for
-the fetch. Swap the hall's URL in:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://guildhall.example/release/guild-<span class="k">$(</span>uname<span class="w"> </span>-s<span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span>A-Z<span class="w"> </span>a-z<span class="k">)</span>-<span class="k">$(</span>uname<span class="w"> </span>-m<span class="w"> </span><span class="p">|</span><span class="w"> </span>sed<span class="w"> </span><span class="s1">'s/x86_64/amd64/;s/aarch64\|arm64/arm64/'</span><span class="k">)</span>.tar.gz<span class="w"> </span><span class="p">|</span><span class="w"> </span>tar<span class="w"> </span>-xz<span class="w"> </span>guild
+the fetch:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://github.com/mcdonc/inferguild/releases/latest/download/guild-<span class="k">$(</span>uname<span class="w"> </span>-s<span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span>A-Z<span class="w"> </span>a-z<span class="k">)</span>-<span class="k">$(</span>uname<span class="w"> </span>-m<span class="w"> </span><span class="p">|</span><span class="w"> </span>sed<span class="w"> </span><span class="s1">'s/x86_64/amd64/;s/aarch64\|arm64/arm64/'</span><span class="k">)</span>.tar.gz<span class="w"> </span><span class="p">|</span><span class="w"> </span>tar<span class="w"> </span>-xz<span class="w"> </span>guild
 </span></code></pre></div>
 <p>The <code>guild</code> binary unpacks into the current directory. Move it
 somewhere on your <code>PATH</code>, or run it as <code>./guild</code>.</p>
@@ -1163,15 +1187,13 @@ somewhere on your <code>PATH</code>, or run it as <code>./guild</code>.</p>
 <p>The same fetch in PowerShell. The Windows tarball holds
 <code>guild.exe</code>, and the commands below call it that way. An ARM
 machine swaps every <code>amd64</code> for <code>arm64</code>:</p>
-<div class="language-powershell highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">curl</span><span class="p">.</span><span class="n">exe</span> <span class="n">-fsSL</span> <span class="n">https</span><span class="p">://</span><span class="n">guildhall</span><span class="p">.</span><span class="n">example</span><span class="p">/</span><span class="n">release</span><span class="p">/</span><span class="n">guild-windows-amd64</span><span class="p">.</span><span class="n">tar</span><span class="p">.</span><span class="n">gz</span> <span class="n">-o</span> <span class="n">guild-windows-amd64</span><span class="p">.</span><span class="n">tar</span><span class="p">.</span><span class="n">gz</span>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">curl</span><span class="p">.</span><span class="n">exe</span> <span class="n">-fsSL</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">mcdonc</span><span class="p">/</span><span class="n">inferguild</span><span class="p">/</span><span class="n">releases</span><span class="p">/</span><span class="n">latest</span><span class="p">/</span><span class="n">download</span><span class="p">/</span><span class="n">guild-windows-amd64</span><span class="p">.</span><span class="n">tar</span><span class="p">.</span><span class="n">gz</span> <span class="n">-o</span> <span class="n">guild-windows-amd64</span><span class="p">.</span><span class="n">tar</span><span class="p">.</span><span class="n">gz</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">tar</span> <span class="n">-xzf</span> <span class="n">guild-windows-amd64</span><span class="p">.</span><span class="n">tar</span><span class="p">.</span><span class="n">gz</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="p">.\</span><span class="n">guild</span><span class="p">.</span><span class="n">exe</span> <span class="p">-</span><span class="n">-version</span>
 </span></code></pre></div>
 <p>Windows 10 from the April 2018 update on ships <code>curl.exe</code> and
 <code>tar.exe</code> with the system, and the commands above use them. Move
 <code>guild.exe</code> somewhere on your <code>PATH</code>, or run it as <code>.\guild.exe</code>.</p>
-<p>Some halls serve no release set. Ask the founder for the install
-command.</p>
 <h3 id="check-the-sums-optional">Check the sums (optional)<a class="headerlink" href="#check-the-sums-optional" title="Permanent link">&para;</a></h3>
 <p>The one-liner above skips the checksum check. To check the
 download, fetch the tarball and the sums as files first, then
@@ -1180,9 +1202,9 @@ unpack. One file is checked, not the whole set. macOS ships
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nv">goos</span><span class="o">=</span><span class="k">$(</span>uname<span class="w"> </span>-s<span class="w"> </span><span class="p">|</span><span class="w"> </span>tr<span class="w"> </span>A-Z<span class="w"> </span>a-z<span class="k">)</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="k">case</span><span class="w"> </span><span class="k">$(</span>uname<span class="w"> </span>-m<span class="k">)</span><span class="w"> </span><span class="k">in</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span>x86_64<span class="o">)</span><span class="w"> </span><span class="nv">goarch</span><span class="o">=</span>amd64<span class="w"> </span><span class="p">;;</span><span class="w"> </span>aarch64<span class="p">|</span>arm64<span class="o">)</span><span class="w"> </span><span class="nv">goarch</span><span class="o">=</span>arm64<span class="w"> </span><span class="p">;;</span><span class="w"> </span><span class="k">esac</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://guildhall.example/release/guild-<span class="nv">$goos</span>-<span class="nv">$goarch</span>.tar.gz<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://github.com/mcdonc/inferguild/releases/latest/download/guild-<span class="nv">$goos</span>-<span class="nv">$goarch</span>.tar.gz<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span>-o<span class="w"> </span>guild-<span class="nv">$goos</span>-<span class="nv">$goarch</span>.tar.gz
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://guildhall.example/release/SHA256SUMS<span class="w"> </span>-o<span class="w"> </span>SHA256SUMS
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://github.com/mcdonc/inferguild/releases/latest/download/SHA256SUMS<span class="w"> </span>-o<span class="w"> </span>SHA256SUMS
 </span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="nv">sum</span><span class="o">=</span><span class="s2">"sha256sum -c -"</span>
 </span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="nb">command</span><span class="w"> </span>-v<span class="w"> </span>sha256sum<span class="w"> </span>&gt;/dev/null<span class="w"> </span><span class="m">2</span>&gt;<span class="p">&amp;</span><span class="m">1</span><span class="w"> </span><span class="o">||</span><span class="w"> </span><span class="nv">sum</span><span class="o">=</span><span class="s2">"shasum -a 256 -c -"</span>
 </span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="k">if</span><span class="w"> </span>grep<span class="w"> </span><span class="s2">"guild-</span><span class="nv">$goos</span><span class="s2">-</span><span class="nv">$goarch</span><span class="s2">.tar.gz</span>$<span class="s2">"</span><span class="w"> </span>SHA256SUMS<span class="w"> </span><span class="p">|</span><span class="w"> </span><span class="nv">$sum</span><span class="p">;</span><span class="w"> </span><span class="k">then</span>
@@ -1195,8 +1217,8 @@ unpack. One file is checked, not the whole set. macOS ships
 runs nothing.</p>
 <p>On Windows the same check, in PowerShell — <code>Get-FileHash</code> stands
 in for <code>sha256sum</code>:</p>
-<div class="language-powershell highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">curl</span><span class="p">.</span><span class="n">exe</span> <span class="n">-fsSL</span> <span class="n">https</span><span class="p">://</span><span class="n">guildhall</span><span class="p">.</span><span class="n">example</span><span class="p">/</span><span class="n">release</span><span class="p">/</span><span class="n">guild-windows-amd64</span><span class="p">.</span><span class="n">tar</span><span class="p">.</span><span class="n">gz</span> <span class="n">-o</span> <span class="n">guild-windows-amd64</span><span class="p">.</span><span class="n">tar</span><span class="p">.</span><span class="n">gz</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">curl</span><span class="p">.</span><span class="n">exe</span> <span class="n">-fsSL</span> <span class="n">https</span><span class="p">://</span><span class="n">guildhall</span><span class="p">.</span><span class="n">example</span><span class="p">/</span><span class="n">release</span><span class="p">/</span><span class="n">SHA256SUMS</span> <span class="n">-o</span> <span class="n">SHA256SUMS</span>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">curl</span><span class="p">.</span><span class="n">exe</span> <span class="n">-fsSL</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">mcdonc</span><span class="p">/</span><span class="n">inferguild</span><span class="p">/</span><span class="n">releases</span><span class="p">/</span><span class="n">latest</span><span class="p">/</span><span class="n">download</span><span class="p">/</span><span class="n">guild-windows-amd64</span><span class="p">.</span><span class="n">tar</span><span class="p">.</span><span class="n">gz</span> <span class="n">-o</span> <span class="n">guild-windows-amd64</span><span class="p">.</span><span class="n">tar</span><span class="p">.</span><span class="n">gz</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="n">curl</span><span class="p">.</span><span class="n">exe</span> <span class="n">-fsSL</span> <span class="n">https</span><span class="p">://</span><span class="n">github</span><span class="p">.</span><span class="n">com</span><span class="p">/</span><span class="n">mcdonc</span><span class="p">/</span><span class="n">inferguild</span><span class="p">/</span><span class="n">releases</span><span class="p">/</span><span class="n">latest</span><span class="p">/</span><span class="n">download</span><span class="p">/</span><span class="n">SHA256SUMS</span> <span class="n">-o</span> <span class="n">SHA256SUMS</span>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="nv">$sum</span> <span class="p">=</span> <span class="p">(</span><span class="nb">Get-FileHash</span> <span class="n">guild-windows-amd64</span><span class="p">.</span><span class="n">tar</span><span class="p">.</span><span class="n">gz</span> <span class="n">-Algorithm</span> <span class="n">SHA256</span><span class="p">).</span><span class="n">Hash</span><span class="p">.</span><span class="n">ToLower</span><span class="p">()</span>
 </span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="nv">$m</span> <span class="p">=</span> <span class="nb">Select-String</span> <span class="n">-Path</span> <span class="n">SHA256SUMS</span> <span class="n">-Pattern</span> <span class="s1">'guild-windows-amd64\.tar\.gz$'</span>
 </span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="nv">$want</span> <span class="p">=</span> <span class="s2">""</span>

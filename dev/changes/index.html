@@ -356,6 +356,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../recipe/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The agent recipe
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../credit-rules/" class="md-nav__link">
         
   
@@ -1085,6 +1111,35 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p>Member binary downloads come from the GitHub releases (#596):
+  the joined page's one-liner and the docs' fences point at
+  <code>releases/latest/download/</code>, and every hall serves the same
+  pointer — the pages no longer gate the fetch line on the hall's
+  release channel. The checksum verify step survives: the release
+  workflow already attaches the stable asset names and
+  SHA256SUMS. The catalog trust root stays on the hall: <code>guild attach</code> still pins it from the hall's release route, so each
+  guild's key still travels with that guild.</p>
+</li>
+<li>
+<p>The hall derives the catalog trust root it serves (#596): with
+  <code>--catalog-key</code>, the hall serves the public half of that key at
+  <code>/release/guild-engine-signing.pub</code>, with or without a staged
+  release dir. The derived half is the half that signs, so a
+  staged copy cannot drift from the key. When both are up, the
+  derived route wins for that one name. A key file that will not
+  load refuses the boot.</p>
+</li>
+<li>
+<p>The agent recipe moved to a dedicated docs page (#596):
+  <code>docs/recipe.md</code>, a new nav entry. The invite mail and the
+  joined page point at the docs page, and the recipe keeps the
+  <code>&lt;guildhall&gt;</code> placeholder for the attach step — the page cannot
+  know a member's hall URL. The hall's <code>/guild-recipe</code> route
+  301-redirects to the docs page instead of serving a stamped
+  copy, so no second copy drifts. JOINING.md's intake section
+  links to the page instead of carrying a second copy.</p>
+</li>
+<li>
 <p><code>guild gift</code> no longer takes <code>--floor</code> (#580): the hall's own
   <code>--floor</code> gates the giver, the same number the daemon enforces.
   An override on the call could only disagree with the daemon.</p>
@@ -1190,6 +1245,16 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="removed">Removed<a class="headerlink" href="#removed" title="Permanent link">&para;</a></h3>
 <ul>
+<li>
+<p>The flake's <code>releaseSet</code> output and <code>nix/release-set.nix</code>
+  (#596): the binaries members download are built by CI and
+  attached to the GitHub releases, so the in-tree path that kept a
+  hall's directory fresh is gone. The hall's release-channel code
+  stays: <code>internal/release</code>, the <code>--release-dir</code> flag, and the
+  module's <code>releaseDir</code> option still serve the binaries for
+  members on older pages. The catalog trust root comes from
+  <code>--catalog-key</code> instead (see Changed).</p>
+</li>
 <li>
 <p>The <code>guildhall</code> one-shots for the five governance acts (#580):
   <code>member elevate</code>, <code>member opt-out</code>, <code>member opt-in</code>, <code>member draw-cap</code>, and <code>gift</code>. One way to do each act. <code>member disable</code>
