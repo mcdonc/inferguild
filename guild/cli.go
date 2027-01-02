@@ -96,7 +96,8 @@ func daemonOnly(cmd *cobra.Command, args []string) error {
 // The help tree's two scopes, the structure usageText carried. The
 // founder's acts are flags and sub-verbs of the member verbs (the
 // --member on issue, the pair on revoke, the queue under catalog),
-// so they carry no group of their own.
+// plus the governance acts under member and gift (#580); the
+// member group carries them all.
 const (
 	memberGroup  = "member"
 	servingGroup = "serving"
@@ -118,7 +119,8 @@ argv.
 Founder verbs act on the same API, the founding cohort alone —
 the founder's member token from $GUILD_TOKEN, the config's
 token or tokenfile, stdin, or the prompt: the catalog queue under
-catalog, and the founder's halves of issue and revoke.
+catalog, the founder's halves of issue and revoke, and the
+governance acts under member and gift (#580).
 
 Serving verbs run the daemon under the same roof: serve is the
 daemon proper, setup the guided intake, catalog the offline
@@ -164,6 +166,8 @@ names another.`,
 		newNodesCmd(),
 		newFleetCmd(),
 		newMembersCmd(),
+		newMemberCmd(),
+		newGiftCmd(),
 		newAddressCmd(),
 		newIssueCmd(),
 		newRevokeCmd(),

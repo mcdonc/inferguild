@@ -211,57 +211,6 @@ func TestInviteBadges(t *testing.T) {
 	}
 }
 
-func TestMemberElevateCLI(t *testing.T) {
-	ctx := context.Background()
-	store := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(ctx, store)
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	if err := led.EnsureMember(ctx, "late"); err != nil {
-		t.Fatalf("EnsureMember: %v", err)
-	}
-	_ = led.Close()
-
-	code, _, errText := execGuildhall(t, "member", "elevate", "late",
-		"--reason", "contributed the disk shelf", "--ledger", store)
-	if code != 0 || !strings.Contains(errText, "founding cohort") {
-		t.Fatalf("elevate: exit %d, stderr %s", code, errText)
-	}
-	led2, err := ledger.Open(ctx, store)
-	if err != nil {
-		t.Fatalf("reopen: %v", err)
-	}
-	t.Cleanup(func() { _ = led2.Close() })
-	_, elevated, ok, err := led2.MemberFacts(ctx, "late")
-	if err != nil || !ok || !elevated {
-		t.Fatalf("MemberFacts = ok %t elevated %t err %v", ok, elevated, err)
-	}
-	events, err := led2.Events(ctx, "late")
-	if err != nil || len(events) != 1 ||
-		events[0].Detail != "contributed the disk shelf" {
-		t.Fatalf("events = %+v, %v", events, err)
-	}
-
-	if code, _, _ := execGuildhall(t, "member", "elevate", "late",
-		"--reason", "again", "--ledger", store); code != 1 {
-		t.Fatalf("second elevate exit = %d, want 1", code)
-	}
-
-	if code, _, _ := execGuildhall(t, "member", "elevate", "ghost",
-		"--reason", "why", "--ledger", store); code != 1 {
-		t.Fatalf("ghost elevate exit = %d, want 1", code)
-	}
-	if code, _, _ := execGuildhall(t, "member", "elevate", "late",
-		"--ledger", store); code != 2 {
-		t.Fatalf("reasonless elevate exit = %d, want 2", code)
-	}
-	if code, _, _ := execGuildhall(t, "member", "elevate", "late",
-		"--reason", "why"); code != 2 {
-		t.Fatalf("ledgerless elevate exit = %d, want 2", code)
-	}
-}
-
 func TestInviteFlagValidation(t *testing.T) {
 	day := 24 * time.Hour
 	for name, c := range map[string]*inviteCfg{

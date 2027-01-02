@@ -72,43 +72,17 @@ func TestMemberCommandsRefuseBadLedgers(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		args []string
-	}{{"elevate", []string{"member", "elevate", "ada",
-		"--reason", "late cohort", "--ledger", bad}},
-		{"list", []string{"member", "list", "--ledger", bad}},
+	}{{"list", []string{"member", "list", "--ledger", bad}},
 		{"disable", []string{"member", "disable", "ada",
 			"--ledger", bad}},
-		{"opt-out", []string{"member", "opt-out", "ada",
-			"--reason", "x", "--ledger", bad}},
-		{"opt-in", []string{"member", "opt-in", "ada",
-			"--reason", "x", "--ledger", bad}},
-		{"draw-cap", []string{"member", "draw-cap", "ada", "5",
-			"--reason", "x", "--ledger", bad}},
 		{"box", []string{"box", "--ledger", bad}},
 		{"flagged", []string{"flagged", "--ledger", bad}},
-		{"gift", []string{"gift", "a", "b", "5", "--ledger", bad}},
 		{"leaderboard", []string{"leaderboard", "--ledger", bad}},
 		{"reverse", []string{"reverse", "j_1", "--ledger", bad}},
 		{"sweep", []string{"sweep", "--ledger", bad}},
 	} {
 		if code, _, _ := execGuildhall(t, tc.args...); code != 1 {
 			t.Fatalf("%s: code %d, want 1", tc.name, code)
-		}
-	}
-}
-
-func TestMemberCommandsRefuseStrayArguments(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		args []string
-	}{{"elevate", []string{"member", "elevate"}},
-		{"gift", []string{"gift", "a", "b"}},
-		{"opt-out", []string{"member", "opt-out"}},
-		{"opt-in", []string{"member", "opt-in"}},
-		{"draw-cap", []string{"member", "draw-cap", "ada", "5",
-			"stray"}},
-	} {
-		if code, _, _ := execGuildhall(t, tc.args...); code != 2 {
-			t.Fatalf("%s: code %d, want 2", tc.name, code)
 		}
 	}
 }
@@ -218,40 +192,6 @@ func TestBoxAndFlaggedSurviveFaultedReads(t *testing.T) {
 	if code, _, _ := execGuildhall(t, "flagged", "--ledger",
 		path); code != 1 {
 		t.Fatalf("flagged fault: code %d, want 1", code)
-	}
-}
-
-func TestGiftSurvivesTheBalanceFault(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ledger.db")
-	led, err := ledger.Open(context.Background(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	for _, m := range []string{"a", "b"} {
-		if err := led.EnsureMember(ctx, m); err != nil {
-			t.Fatal(err)
-		}
-	}
-	led.Close()
-
-	db, err := sql.Open("sqlite", fmt.Sprintf(
-		"file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)",
-		path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.Exec(`INSERT INTO journal
-		(ts, debit, credit, groats, kind)
-		VALUES ('2025-01-01T00:00:00Z', 'b', 'op', 9.0e18, 'gift'),
-		       ('2025-01-01T00:00:01Z', 'b', 'op', 9.0e18, 'gift')`); err != nil {
-		t.Fatal(err)
-	}
-	// The gift commits; the balance echo warns, not fails.
-	if code, _, _ := execGuildhall(t, "gift", "a", "b", "1",
-		"--ledger", path); code != 0 {
-		t.Fatalf("gift under fault: code %d, want 0", code)
 	}
 }
 

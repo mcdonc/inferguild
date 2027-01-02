@@ -71,13 +71,18 @@ The member token authorizes every route here.
 The founder's member token authorizes these. Any other member gets
 403.
 
-| Route                                | What it does                                  |
-| ------------------------------------ | --------------------------------------------- |
+| Route                                | What it does                                          |
+| ------------------------------------ | ----------------------------------------------------- |
 | `GET /catalog/proposals`             | every open model draft                        |
 | `POST /catalog/proposals/approve`    | bless one                                     |
 | `POST /catalog/proposals/deny`       | refuse one with a reason                      |
 | `POST /members/{name}/tokens`        | mint an API key for another member            |
 | `POST /members/{name}/tokens/revoke` | revoke one by name, with no plaintext         |
+| `POST /members/{name}/elevate`       | record a late founding-cohort elevation, the reason verbatim |
+| `POST /members/{name}/opt-out`       | exempt a member from the sweep, the reason verbatim   |
+| `POST /members/{name}/opt-in`        | end the exemption, the reason verbatim               |
+| `POST /members/{name}/draw-cap`      | set the per-cycle draw cap, the reason verbatim       |
+| `POST /gift`                         | move groats between members; the hall's floor gates the giver |
 
 ## The node route
 

@@ -121,8 +121,8 @@ routing, and the ledger. No subcommand, the daemon runs; the
 one-shot operators below run instead of it.
 
 the founder's and the members' HTTP acts — the catalog queue,
-token mint and revoke, invitations — live in the "guild" command
-(#191).`,
+token mint and revoke, invitations, and the governance acts —
+live in the "guild" command (#191, #580).`,
 		Args: daemonArgs,
 		RunE: wrapPlain(func(c *cobra.Command, _ []string) int {
 			return runDaemon(c, opts)
@@ -137,7 +137,6 @@ token mint and revoke, invitations — live in the "guild" command
 		newCatalogCmd(),
 		newTokenCmd(),
 		newMemberCmd(),
-		newGiftCmd(),
 		newBoxCmd(),
 		newFlaggedCmd(),
 		newReverseCmd(),
@@ -194,83 +193,28 @@ func newTokenCmd() *cobra.Command {
 func newMemberCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "member",
-		Short: "the ledger acts that define the privilege set",
+		Short: "the founder's local member acts",
 		Args:  refuseUnknown,
 		RunE:  parentUsage,
 	}
-	memberFlags := func(c *cobra.Command, withReason bool) {
+	memberFlags := func(c *cobra.Command) {
 		c.Flags().String(
 			"ledger", "", "path to the ledger store (required)",
 		)
-		if withReason {
-			c.Flags().String(
-				"reason", "",
-				"the assembly's decision, recorded verbatim (required)",
-			)
-		}
 	}
-	elevate := &cobra.Command{
-		Use:   "elevate <name>",
-		Short: "record a late founding-cohort elevation",
-		RunE:  wrap(runMemberElevate),
-	}
-	memberFlags(elevate, true)
 	list := &cobra.Command{
 		Use:   "list",
 		Short: "one line per member, with provenance",
 		RunE:  wrap(runMemberList),
 	}
-	memberFlags(list, false)
+	memberFlags(list)
 	disable := &cobra.Command{
 		Use:   "disable <name>",
 		Short: "sweep a member out of the credential stores",
 		RunE:  wrap(runMemberDisable),
 	}
-	memberFlags(disable, false)
-	cmd.AddCommand(elevate, list, disable)
-	optOut := &cobra.Command{
-		Use:   "opt-out <name>",
-		Short: "exempt a member from the surplus sweep (#265)",
-		RunE: wrap(func(c *cobra.Command, l *slog.Logger, a []string) int {
-			return runMemberSweepOptOut(c, l, a, true)
-		}),
-	}
-	memberFlags(optOut, true)
-	optIn := &cobra.Command{
-		Use:   "opt-in <name>",
-		Short: "end the sweep exemption (#265)",
-		RunE: wrap(func(c *cobra.Command, l *slog.Logger, a []string) int {
-			return runMemberSweepOptOut(c, l, a, false)
-		}),
-	}
-	memberFlags(optIn, true)
-	drawCap := &cobra.Command{
-		Use:   "draw-cap <name> <cap>",
-		Short: "set the per-cycle draw cap (#266)",
-		RunE:  wrap(runMemberDrawCap),
-	}
-	memberFlags(drawCap, true)
-	cmd.AddCommand(optOut, optIn, drawCap)
-	return cmd
-}
-
-func newGiftCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "gift <from> <to> <amount>",
-		Short: "move groats between members — books open",
-		RunE:  wrap(runGift),
-	}
-	cmd.Flags().String(
-		"ledger", "", "path to the ledger store (required)",
-	)
-	cmd.Flags().String(
-		"note", "", "one-line note for the journal entry",
-	)
-	cmd.Flags().Int64(
-		"floor", -100,
-		"the floor for a giver without a floors row — the assembly's "+
-			"number, matching the daemon's --floor; ≤ 0",
-	)
+	memberFlags(disable)
+	cmd.AddCommand(list, disable)
 	return cmd
 }
 

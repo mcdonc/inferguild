@@ -7,6 +7,18 @@ tagged `vX.Y.Z`.
 ## \[Unreleased]
 
 ### Added
+- The founder governance acts moved to the guild command (#580):
+  `guild member elevate`, `guild member opt-out`, `guild member
+  opt-in`, `guild member draw-cap`, and `guild gift`. The hall
+  answers them on five founding-cohort-gated routes —
+  `POST /members/{name}/elevate`, `POST /members/{name}/opt-out`,
+  `POST /members/{name}/opt-in`, `POST /members/{name}/draw-cap`,
+  and `POST /gift` — each reusing the founder gate and calling the
+  same ledger method the one-shot called, so the assembly's reason
+  lands in `member_events` verbatim. The five now require the hall
+  to be up; the story for a decision made while it is down is to
+  bring it up first.
+
 - The joined page links the docs (#575): the welcome page after an
   invite is accepted carries a link to the published docs near the
   top, above the member token. The URL is the same fixed address the
@@ -84,6 +96,10 @@ tagged `vX.Y.Z`.
   a control character, a query, or a fragment.
 
 ### Changed
+
+- `guild gift` no longer takes `--floor` (#580): the hall's own
+  `--floor` gates the giver, the same number the daemon enforces.
+  An override on the call could only disagree with the daemon.
 
 - The performance-tier system is gone (#577): the t1-t5 tier
   table no longer prices, admits, or bands models. A blessed
@@ -179,6 +195,13 @@ tagged `vX.Y.Z`.
   `/slots`. An explicit `parallel: 1` still advertises one slot.
 
 ### Removed
+
+- The `guildhall` one-shots for the five governance acts (#580):
+  `member elevate`, `member opt-out`, `member opt-in`, `member
+  draw-cap`, and `gift`. One way to do each act. `member disable`
+  and `token issue` stay local by decision: the disable sweep is
+  credential surgery that keeps working with the hall down, and an
+  API that needs a token cannot mint the first token.
 
 - The login page's explanatory paragraphs (#503). The page shows
   the header, the member token field, and the log in button. The

@@ -80,6 +80,12 @@ func TestMemberRoutesSurviveNoLedger(t *testing.T) {
 		{"POST", "/nodes", "{}", tok},
 		{"POST", "/nodes/n1/revoke", "{}", tok},
 		{"GET", "/account/tab", "", tok},
+		{"POST", "/members/ada/elevate", `{"reason": "x"}`, tok},
+		{"POST", "/members/ada/opt-out", `{"reason": "x"}`, tok},
+		{"POST", "/members/ada/opt-in", `{"reason": "x"}`, tok},
+		{"POST", "/members/ada/draw-cap", `{"cap": 1, "reason": "x"}`, tok},
+		{"POST", "/gift",
+			`{"from": "ada", "to": "brin", "groats": 1}`, tok},
 	} {
 		sc, body := memberDo(t, srv, tc.key, tc.method, tc.path,
 			tc.body)
