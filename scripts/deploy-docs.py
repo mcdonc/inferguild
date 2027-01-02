@@ -16,7 +16,11 @@ published on PyPI). This script drives that fork's Python API:
    refresh the ``latest`` alias as HTML redirect pages (GitHub
    Pages does not serve symlinks), and rewrite ``versions.json``,
 4. write a root ``index.html`` redirecting to the ``latest``
-   alias.
+   alias, and
+5. keep the root ``recipe/index.html`` redirect in step with that
+   default: the hall's signup page, the invite mails, and the docs
+   fences carry the bare recipe URL, and mike keeps every page
+   under its version directory (#596).
 
 The version comes from the ``MIKE_DOCS_VERSION`` environment
 variable (set by the docs workflow from the pushed tag, or
@@ -63,15 +67,40 @@ def deploy_version(version: str) -> None:
         utils.build(None, version)
 
 
-def set_default_redirect(version: str) -> None:
+def set_default_redirect(version: str) -> str:
     """Point the gh-pages root index.html at the latest alias —
     or, before any release has created it, at the deployed view:
     the first deploy is main's dev, and the root must land
-    somewhere."""
+    somewhere. Returns the view the root now serves."""
     try:
         commands.set_default(LATEST_ALIAS)
+        return LATEST_ALIAS
     except ValueError:
         commands.set_default(version)
+        return version
+
+
+def refresh_recipe_redirect(default_view: str) -> None:
+    """Keep the root-level /recipe/ redirect in step with the root.
+
+    The hall's signup page, the invite mails, and the docs fences
+    carry the bare recipe URL: the docs site's /recipe/ path. Mike
+    keeps every page under its version directory, so the site
+    itself never serves that path. This commits the root redirect
+    page that lands readers on the recipe in the view the root
+    serves, so old links keep landing. The page uses mike's own
+    redirect template — the root index and the alias pages are the
+    same shape. The workflow pins mike by commit SHA, so the
+    template's surface is stable for the pin's life."""
+    t = commands._redirect_template()
+    page = t.render(href="../{}/recipe/".format(default_view))
+    with git_utils.Commit(
+        GH_PAGES_BRANCH,
+        "Refreshed the /recipe/ redirect to {} with mike {}".format(
+            default_view, commands.app_version
+        ),
+    ) as commit:
+        commit.add_file(git_utils.FileInfo("recipe/index.html", page))
 
 
 def main() -> int:
@@ -87,11 +116,17 @@ def main() -> int:
     sync_gh_pages()
     try:
         deploy_version(version)
-        set_default_redirect(version)
+        default_view = set_default_redirect(version)
     except git_utils.GitEmptyCommit:
         # Re-deploying unchanged docs makes mike roll back the empty
         # commit; that is a successful no-op, not an error.
         print("docs unchanged since the last deploy — nothing to commit")
+        return 0
+    try:
+        refresh_recipe_redirect(default_view)
+    except git_utils.GitEmptyCommit:
+        # The redirect already points where the root points.
+        pass
     return 0
 
 
